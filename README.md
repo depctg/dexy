@@ -14,7 +14,7 @@ Use Xcode 27.1 or later and an iPhone simulator. Open `Dexy.xcodeproj`, select t
 ./scripts/check 'platform=iOS Simulator,name=iPhone Duo,OS=latest'
 ```
 
-The checks cover Codex message decoding, UI interpretation, preview link handling, and navigation through the example app. Read the [design](docs/design.md), [Codex protocol notes](docs/backends/codex.md), and [compatibility matrix](docs/compatibility.md) before changing those areas.
+The checks run SwiftPM core tests and the iOS app suite. For backend-only work, run `swift test --package-path Packages/DexyCore` without Xcode or a simulator open. Read the [design](docs/design.md), [Codex protocol notes](docs/backends/codex.md), and [compatibility matrix](docs/compatibility.md) before changing those areas.
 
 ## Operator setup for a compatible endpoint
 

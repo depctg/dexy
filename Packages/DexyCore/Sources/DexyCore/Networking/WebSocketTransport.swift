@@ -1,17 +1,17 @@
 import Foundation
 import Network
 
-protocol BackendTransport: Sendable {
+public protocol BackendTransport: Sendable {
     func send(_ frame: Data) async throws
     func receive() async throws -> Data
     func close()
 }
 
-struct WebSocketTransport: BackendTransport {
+public struct WebSocketTransport: BackendTransport {
     private let session: URLSession
     private let socket: URLSessionWebSocketTask
 
-    init(target: TargetServer, credentials: TargetCredentials) throws {
+    public init(target: TargetServer, credentials: TargetCredentials) throws {
         let request = try Self.request(for: target, credentials: credentials)
         session = URLSession(configuration: Self.configuration(for: target.proxy), delegate: RefuseRedirects(), delegateQueue: nil)
         socket = session.webSocketTask(with: request)
@@ -19,7 +19,7 @@ struct WebSocketTransport: BackendTransport {
         socket.resume()
     }
 
-    static func request(for target: TargetServer, credentials: TargetCredentials) throws -> URLRequest {
+    public static func request(for target: TargetServer, credentials: TargetCredentials) throws -> URLRequest {
         let endpoint = try TargetServer.webSocketURL(target.endpoint.absoluteString)
         if endpoint.scheme == "ws" && target.proxy != nil {
             throw TargetConfigurationError.insecureProxy
@@ -46,11 +46,11 @@ struct WebSocketTransport: BackendTransport {
         return configuration
     }
 
-    func send(_ frame: Data) async throws {
+    public func send(_ frame: Data) async throws {
         try await socket.send(.string(String(decoding: frame, as: UTF8.self)))
     }
 
-    func receive() async throws -> Data {
+    public func receive() async throws -> Data {
         switch try await socket.receive() {
         case let .string(frame):
             return Data(frame.utf8)
@@ -61,7 +61,7 @@ struct WebSocketTransport: BackendTransport {
         }
     }
 
-    func close() {
+    public func close() {
         socket.cancel(with: .goingAway, reason: nil)
         session.invalidateAndCancel()
     }

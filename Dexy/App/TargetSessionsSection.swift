@@ -1,3 +1,4 @@
+import DexyCore
 import SwiftUI
 
 struct TargetSessionsSection: View {
@@ -6,9 +7,10 @@ struct TargetSessionsSection: View {
     var archived = false
 
     @Environment(ServerStore.self) private var store
-    @State private var threads: [CodexThread] = []
+    @State private var threads: [BackendSession] = []
     @State private var cursor: String?
     @State private var loaded = false
+    @State private var capabilities: BackendCapabilities = []
     @State private var loading = true
     @State private var failure: String?
     @State private var retry = 0
@@ -34,9 +36,9 @@ struct TargetSessionsSection: View {
                             .lineLimit(2)
                         HStack {
                             Text(Date(timeIntervalSince1970: thread.updatedAt), style: .relative)
-                            if thread.status?.type == "active" {
+                            if thread.status == .running {
                                 Label("Running", systemImage: "circle.dotted")
-                            } else if thread.status?.type == "systemError" {
+                            } else if thread.status == .error {
                                 Label("Error", systemImage: "exclamationmark.circle")
                             }
                         }
@@ -62,7 +64,7 @@ struct TargetSessionsSection: View {
                     pageTask = Task { await load(cursor: cursor) }
                 }
             }
-            if !archived {
+            if !archived && capabilities.contains(.archivedSessions) {
                 NavigationLink {
                     List {
                         TargetSessionsSection(target: target, archived: true)
@@ -91,14 +93,15 @@ struct TargetSessionsSection: View {
         do {
             let backend = try await store.connect(to: target)
             do {
-                let page = try await backend.listThreads(cursor: cursor, archived: archived)
+                let page = try await backend.listSessions(.init(cursor: cursor, archived: archived))
                 await backend.close()
                 guard !Task.isCancelled, loadID == id else { return }
+                capabilities = backend.capabilities
                 if cursor != nil {
                     var known = Set(threads.map(\.id))
-                    threads.append(contentsOf: page.data.filter { known.insert($0.id).inserted })
+                    threads.append(contentsOf: page.items.filter { known.insert($0.id).inserted })
                 } else {
-                    threads = page.data
+                    threads = page.items
                 }
                 self.cursor = page.nextCursor == cursor ? nil : page.nextCursor
                 loaded = true
@@ -121,7 +124,7 @@ struct TargetSessionsSection: View {
     }
 }
 
-extension CodexThread {
+extension BackendSession {
     var displayTitle: String {
         let title = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if !title.isEmpty { return title }

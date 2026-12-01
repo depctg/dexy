@@ -83,6 +83,8 @@ Describes **what native UI should be rendered**.
 
 This separation is the main architectural invariant of the project.
 
+Keep networking and backend implementations in a separate, UI-free Swift package. The package owns the backend contract, transports, native protocol adapters, and core tests. The SwiftUI app owns session plugins, the app message tree, and presentation.
+
 ---
 
 # 3. Networking
@@ -139,7 +141,7 @@ How that endpoint is exposed is an operator/deployment concern.
 
 # 4. Backend Model
 
-Define a small backend abstraction around the operations the app actually needs:
+Expose a single app-facing backend contract across all backends. The contract is the superset of operations and capabilities the app and session plugins use:
 
 ```text
 connect
@@ -149,15 +151,18 @@ resume session
 send input
 interrupt
 receive messages
+reply to session interactions
+retrieve session resources
 ```
 
-Do not attempt to invent a universal agent protocol.
+Each backend declares the capabilities it supports so the UI can show available actions. A backend translates shared operations into its native protocol. Use common event types for turn lifecycle, streaming deltas, and interactive requests. Preserve the native payload alongside the common event so the session plugin can interpret provider-specific items and keep unknown events visible. The shared contract does not require servers to adopt a common wire protocol.
 
 Initial implementation:
 
 ```text
-Backends/
-    Codex/
+Packages/DexyCore/
+    Sources/DexyCore/Backends/Codex/
+    Tests/DexyCoreTests/
 ```
 
 Codex uses `app-server`.
@@ -700,6 +705,8 @@ Do not ask the reviewer to redesign working code solely for style.
 # 17. Testing
 
 Keep the normal test train fast and obvious.
+
+Keep core transport and backend tests in the Swift package so they run without the iOS app or a simulator. Keep plugin, presentation, and simulator workflow tests in the app project, and exercise their integration with a local app-server.
 
 Provide one command:
 

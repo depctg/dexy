@@ -5,16 +5,21 @@ struct SessionView<Footer: View>: View {
     let entries: [TranscriptEntry]
     var loadEarlier: (() -> Void)?
     var atLatest = false
-    var followTurn = false
+    var interactions: SessionInteractions?
     @ViewBuilder let footer: () -> Footer
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var preview: AppPreview?
-    @State private var scrollPosition: String?
-    @State private var nearLatest = true
+    @State private var scrollPosition = ScrollPosition(idType: String.self)
+    @State private var followingLatest = true
+    @State private var scrollingByTouch = false
+    @State private var inputDrafts: [String: InputPromptDraft] = [:]
 
     var body: some View {
         sessionLayout
+            .onChange(of: pendingInputIDs) {
+                inputDrafts = inputDrafts.filter { pendingInputIDs.contains($0.key) }
+            }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: compactPreviewPresented) {
@@ -72,13 +77,16 @@ struct SessionView<Footer: View>: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
                 if let loadEarlier {
-                    Button("Load Earlier Messages", action: loadEarlier)
+                    Button("Load Earlier Messages") {
+                        followingLatest = false
+                        loadEarlier()
+                    }
                         .frame(maxWidth: .infinity)
                 }
                 ForEach(entries) { entry in
                     VStack(alignment: .leading, spacing: 16) {
                         if entry.id != entries.first?.id { Divider() }
-                        MessageView(message: entry.message) { preview = $0 }
+                        MessageView(message: entry.message, interactions: interactions, inputDraft: inputDraft) { preview = $0 }
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
@@ -87,20 +95,49 @@ struct SessionView<Footer: View>: View {
             .padding(20)
         }
         .defaultScrollAnchor(atLatest ? .bottom : .top, for: .initialOffset)
-        .scrollPosition(id: $scrollPosition)
-        .onScrollGeometryChange(for: Bool.self) { geometry in
-            geometry.contentSize.height - geometry.visibleRect.maxY <= 72
-        } action: { _, nearLatest in
-            self.nearLatest = nearLatest
+        .scrollPosition($scrollPosition, anchor: .top)
+        .onScrollPhaseChange { _, phase, context in
+            let wasScrolling = scrollingByTouch
+            scrollingByTouch = phase == .tracking || phase == .interacting || phase == .decelerating
+            if scrollingByTouch || wasScrolling {
+                followingLatest = geometry(context.geometry).nearLatest
+            }
         }
-        .onChange(of: entries.last?.id) { previous, id in
-            if let id, (followTurn && nearLatest) || (atLatest && previous == nil) {
-                scrollPosition = id
+        .onScrollGeometryChange(for: TranscriptGeometry.self) { geometry($0) } action: { old, new in
+            if scrollingByTouch {
+                followingLatest = new.nearLatest
+            } else if atLatest && followingLatest && old.height != new.height {
+                scrollPosition.scrollTo(edge: .bottom)
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0, content: footer)
         .scrollDismissesKeyboard(.interactively)
         .accessibilityIdentifier("transcript")
+    }
+
+    private struct TranscriptGeometry: Equatable {
+        let height: CGFloat
+        let nearLatest: Bool
+    }
+
+    private func geometry(_ scroll: ScrollGeometry) -> TranscriptGeometry {
+        TranscriptGeometry(height: scroll.contentSize.height, nearLatest: scroll.contentSize.height - scroll.visibleRect.maxY <= 72)
+    }
+
+    private var pendingInputIDs: Set<String> {
+        guard interactions?.inputEnabled == true else { return [] }
+        return Set(entries.compactMap { entry in
+            if case let .inputRequest(prompt) = entry.message, prompt.resolution == nil { return prompt.id }
+            return nil
+        })
+    }
+
+    private func inputDraft(_ id: String) -> Binding<InputPromptDraft> {
+        Binding {
+            inputDrafts[id] ?? InputPromptDraft()
+        } set: {
+            inputDrafts[id] = $0
+        }
     }
 
     private func previewColumn(_ preview: AppPreview) -> some View {

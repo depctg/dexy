@@ -1,0 +1,165 @@
+import Foundation
+
+public protocol AgentBackend: Sendable {
+    var serverVersion: String? { get }
+    var capabilities: BackendCapabilities { get }
+    var events: AsyncThrowingStream<BackendMessage, any Error> { get }
+
+    func listSessions(_ query: BackendSessionQuery) async throws -> BackendPage<BackendSession>
+    func createSession(workingDirectory: String?) async throws -> BackendSession
+    func resumeSession(id: String) async throws -> BackendSession
+    func readSession(id: String) async throws -> BackendSession
+    func history(for session: BackendSession, cursor: String?, limit: Int) async throws -> BackendPage<BackendMessage>
+    func latestTurn(sessionID: String) async throws -> BackendTurn?
+    func send(_ text: String, to sessionID: String) async throws -> BackendTurn
+    func interrupt(sessionID: String, turnID: String) async throws
+    func respond(to reply: BackendInteractionReply) async throws
+    func close() async
+}
+
+public struct BackendCapabilities: OptionSet, Sendable {
+    public let rawValue: UInt8
+
+    public init(rawValue: UInt8) { self.rawValue = rawValue }
+
+    public static let archivedSessions = Self(rawValue: 1 << 0)
+    public static let interrupt = Self(rawValue: 1 << 1)
+    public static let approvals = Self(rawValue: 1 << 2)
+    public static let structuredInput = Self(rawValue: 1 << 3)
+}
+
+public enum BackendKind: String, Codable, CaseIterable, Sendable {
+    case codex
+}
+
+public struct BackendMessage: Sendable {
+    public enum Event: Sendable {
+        case turnStarted(BackendTurn)
+        case turnCompleted(BackendTurn, error: String?)
+        case sessionNameChanged(String?)
+        case itemStarted
+        case itemCompleted
+        case assistantTextDelta(String)
+        case toolOutputDelta(String)
+        case reasoningSummaryDelta(index: Int, text: String)
+        case interactionRequested(BackendRequestID)
+        case interactionResolved(BackendRequestID)
+        case notice(String)
+        case metadata
+        case native
+    }
+
+    public let backend: BackendKind
+    public let payload: Data
+    public let event: Event
+    public let sessionID: String?
+    public let turnID: String?
+    public let itemID: String?
+
+    public init(
+        backend: BackendKind, payload: Data, event: Event = .native,
+        sessionID: String? = nil, turnID: String? = nil, itemID: String? = nil
+    ) {
+        self.backend = backend
+        self.payload = payload
+        self.event = event
+        self.sessionID = sessionID
+        self.turnID = turnID
+        self.itemID = itemID
+    }
+}
+
+public struct BackendSessionQuery: Sendable {
+    public let cursor: String?
+    public let archived: Bool
+    public let limit: Int
+
+    public init(cursor: String? = nil, archived: Bool = false, limit: Int = 30) {
+        self.cursor = cursor
+        self.archived = archived
+        self.limit = limit
+    }
+}
+
+public struct BackendPage<Item: Sendable>: Sendable {
+    public let items: [Item]
+    public let nextCursor: String?
+
+    public init(items: [Item], nextCursor: String?) {
+        self.items = items
+        self.nextCursor = nextCursor
+    }
+}
+
+public struct BackendSession: Identifiable, Sendable {
+    public enum Status: Sendable { case idle, running, error, unknown }
+
+    public let id: String
+    public let name: String?
+    public let preview: String
+    public let updatedAt: TimeInterval
+    public let status: Status
+    public let workingDirectory: String?
+    public let originator: String?
+    let historyFormat: String?
+
+    public init(
+        id: String, name: String?, preview: String, updatedAt: TimeInterval, status: Status,
+        workingDirectory: String? = nil, originator: String? = nil, historyFormat: String? = nil
+    ) {
+        self.id = id
+        self.name = name
+        self.preview = preview
+        self.updatedAt = updatedAt
+        self.status = status
+        self.workingDirectory = workingDirectory
+        self.originator = originator
+        self.historyFormat = historyFormat
+    }
+}
+
+public struct BackendTurn: Sendable {
+    public enum Status: Sendable { case queued, running, completed, interrupted, failed, unknown }
+
+    public let id: String
+    public let status: Status
+
+    public init(id: String, status: Status) {
+        self.id = id
+        self.status = status
+    }
+}
+
+public enum BackendInteractionReply: Sendable {
+    case decision(id: BackendRequestID, value: String)
+    case input(id: BackendRequestID, answers: [String: String])
+}
+
+public enum BackendRequestID: Codable, Hashable, Sendable {
+    case string(String)
+    case number(Int64)
+
+    public init(from decoder: any Decoder) throws {
+        let value = try decoder.singleValueContainer()
+        if let id = try? value.decode(Int64.self) {
+            self = .number(id)
+        } else {
+            self = .string(try value.decode(String.self))
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var value = encoder.singleValueContainer()
+        switch self {
+        case let .string(id): try value.encode(id)
+        case let .number(id): try value.encode(id)
+        }
+    }
+
+    public var key: String {
+        switch self {
+        case let .string(id): "string:\(id)"
+        case let .number(id): "number:\(id)"
+        }
+    }
+}

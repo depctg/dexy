@@ -1,3 +1,4 @@
+import DexyCore
 import Foundation
 import Testing
 @testable import Dexy
@@ -65,6 +66,33 @@ struct CodexSessionPluginTests {
         #expect(messages.count == 5)
         #expect(messages.first == .text(author: "You", body: "Check the release build and summarize the results."))
         #expect(messages.contains(.activity(command: "swift test -c release", status: "completed", output: "18 tests passed")))
+    }
+
+    @Test func preservesMarkdownBlocksAndPreventsAutomaticImageRequests() throws {
+        let message = try decode(###"{"method":"item/completed","params":{"item":{"type":"agentMessage","text":"## Result\n\n![Alt text](https://example.com/untrusted.png)\n\n```swift\nlet status = true\n```"}}}"###)
+        guard case let .markdown(_, body) = CodexSessionPlugin().interpret(message) else {
+            Issue.record("Expected structured Markdown")
+            return
+        }
+        #expect(body.runs.allSatisfy { $0.imageURL == nil })
+        #expect(String(body.characters).contains("let status = true"))
+        #expect(body.runs.contains { run in
+            run.presentationIntent?.components.contains { component in
+                if case .codeBlock = component.kind { return true }
+                return false
+            } == true
+        })
+    }
+
+    @Test func anUnscopedInteractiveRequestRemainsInert() throws {
+        let request = try decode(#"{"id":1,"method":"item/commandExecution/requestApproval","params":{"turnId":"turn","itemId":"item","command":"printf fixture"}}"#)
+        var transcript = CodexTranscript()
+        transcript.receive(request.backendMessage(), sessionID: "open-session")
+        guard case .unsupported = transcript.entries.first?.message else {
+            Issue.record("Expected an inert representation of the unscoped request")
+            return
+        }
+        #expect(transcript.reply(for: .approval(id: "number:1", choice: .approve)) == nil)
     }
 
     @Test func loadsEachJSONLFrameEvenWhenItsTextContainsAUnicodeLineSeparator() {

@@ -1,36 +1,14 @@
 import Foundation
 
-enum CodexRequestID: Codable, Hashable, Sendable {
-    case string(String)
-    case number(Int64)
-
-    init(from decoder: any Decoder) throws {
-        let value = try decoder.singleValueContainer()
-        if let id = try? value.decode(Int64.self) {
-            self = .number(id)
-        } else {
-            self = .string(try value.decode(String.self))
-        }
-    }
-
-    func encode(to encoder: any Encoder) throws {
-        var value = encoder.singleValueContainer()
-        switch self {
-        case let .string(id): try value.encode(id)
-        case let .number(id): try value.encode(id)
-        }
-    }
-}
-
 actor CodexConnection {
     private static let eventLimit = 128
     private static let eventByteLimit = 24 * 1024 * 1024
 
     private let transport: any BackendTransport
-    nonisolated let events: AsyncThrowingStream<Data, any Error>
-    private let eventContinuation: AsyncThrowingStream<Data, any Error>.Continuation
+    nonisolated let events: AsyncThrowingStream<BackendMessage, any Error>
+    private let eventContinuation: AsyncThrowingStream<BackendMessage, any Error>.Continuation
     private var reader: Task<Void, Never>?
-    private var pending: [CodexRequestID: PendingRequest] = [:]
+    private var pending: [BackendRequestID: PendingRequest] = [:]
     private var failure: CodexConnectionFailure?
     private var queuedFrameSizes: [Int] = []
 
@@ -74,7 +52,7 @@ actor CodexConnection {
 
     func requestFrame<Params: Encodable & Sendable>(_ method: String, params: Params) async throws -> Data {
         if let failure { throw failure }
-        let id = CodexRequestID.string(UUID().uuidString)
+        let id = BackendRequestID.string(UUID().uuidString)
         let frame = try JSONEncoder().encode(Request(id: id, method: method, params: params))
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (reply: CheckedContinuation<Data, any Error>) in
@@ -105,11 +83,16 @@ actor CodexConnection {
         try await send(JSONEncoder().encode(Request(id: nil, method: method, params: params)))
     }
 
+    func respond<Result: Encodable & Sendable>(to id: BackendRequestID, result: Result) async throws {
+        if let failure { throw failure }
+        try await send(JSONEncoder().encode(OutgoingReply(id: id, result: result)))
+    }
+
     func close() {
         finish(with: .closed)
     }
 
-    private func sendRequest(_ frame: Data, id: CodexRequestID) async {
+    private func sendRequest(_ frame: Data, id: BackendRequestID) async {
         guard pending[id] != nil else { return }
         do {
             try await send(frame)
@@ -143,7 +126,8 @@ actor CodexConnection {
     }
 
     private func enqueue(_ frame: Data) {
-        switch eventContinuation.yield(frame) {
+        let event = (try? CodexMessage(frame: frame))?.backendMessage() ?? BackendMessage(backend: .codex, payload: frame)
+        switch eventContinuation.yield(event) {
         case let .enqueued(remainingCapacity):
             queuedFrameSizes.append(frame.count)
             // Capacity is sampled after the yield. Earlier frames have already
@@ -162,7 +146,7 @@ actor CodexConnection {
         }
     }
 
-    private func resolve(_ id: CodexRequestID, with result: Result<Data, any Error>) {
+    private func resolve(_ id: BackendRequestID, with result: Result<Data, any Error>) {
         guard let request = pending.removeValue(forKey: id) else { return }
         request.timer.cancel()
         request.reply.resume(with: result)
@@ -189,7 +173,7 @@ actor CodexConnection {
     }
 
     private struct Request<Params: Encodable>: Encodable {
-        let id: CodexRequestID?
+        let id: BackendRequestID?
         let method: String
         let params: Params
     }
@@ -197,7 +181,7 @@ actor CodexConnection {
     private struct Header: Decodable {
         struct RemoteError: Decodable { let code: Int }
 
-        let id: CodexRequestID?
+        let id: BackendRequestID?
         let method: String?
         let error: RemoteError?
     }
@@ -205,9 +189,14 @@ actor CodexConnection {
     private struct Reply<Result: Decodable>: Decodable {
         let result: Result
     }
+
+    private struct OutgoingReply<Result: Encodable>: Encodable {
+        let id: BackendRequestID
+        let result: Result
+    }
 }
 
-enum CodexConnectionFailure: LocalizedError {
+public enum CodexConnectionFailure: LocalizedError {
     case timeout
     case network(URLError.Code?)
     case invalidResponse
@@ -215,7 +204,7 @@ enum CodexConnectionFailure: LocalizedError {
     case rejected(Int)
     case closed
 
-    var errorDescription: String? {
+    public var errorDescription: String? {
         switch self {
         case .timeout, .network(.timedOut):
             "Codex didn’t respond in time."

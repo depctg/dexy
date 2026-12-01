@@ -1,10 +1,11 @@
 import Foundation
 
-struct CodexBackend: Sendable {
+public struct CodexBackend: AgentBackend {
     let connection: CodexConnection
-    let serverVersion: String?
+    public let serverVersion: String?
+    public var capabilities: BackendCapabilities { [.archivedSessions, .interrupt, .approvals, .structuredInput] }
 
-    static func connect(transport: any BackendTransport, clientVersion: String) async throws -> Self {
+    public static func connect(transport: any BackendTransport, clientVersion: String) async throws -> Self {
         let connection = CodexConnection(transport: transport)
         await connection.start()
 
@@ -19,10 +20,22 @@ struct CodexBackend: Sendable {
         }
     }
 
-    var events: AsyncThrowingStream<Data, any Error> { connection.events }
+    public var events: AsyncThrowingStream<BackendMessage, any Error> { connection.events }
 
-    func close() async {
+    public func close() async {
         await connection.close()
+    }
+
+    public func respond(to reply: BackendInteractionReply) async throws {
+        switch reply {
+        case let .decision(id, value):
+            struct Decision: Encodable { let decision: String }
+            try await connection.respond(to: id, result: Decision(decision: value))
+        case let .input(id, answers):
+            struct Answer: Encodable { let answers: [String] }
+            struct Answers: Encodable { let answers: [String: Answer] }
+            try await connection.respond(to: id, result: Answers(answers: answers.mapValues { Answer(answers: [$0]) }))
+        }
     }
 
     private struct InitializeParams: Encodable {
@@ -33,6 +46,11 @@ struct CodexBackend: Sendable {
         }
 
         let clientInfo: ClientInfo
+        let capabilities = Capabilities()
+
+        struct Capabilities: Encodable {
+            let experimentalApi = true
+        }
     }
 
     private struct InitializeReply: Decodable {

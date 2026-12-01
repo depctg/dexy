@@ -1,3 +1,4 @@
+import DexyCore
 import Foundation
 import Observation
 
@@ -54,7 +55,7 @@ final class ServerStore {
         revision += 1
     }
 
-    func connect(to target: TargetServer) async throws -> CodexBackend {
+    func connect(to target: TargetServer) async throws -> any AgentBackend {
         do {
             let backend = try await connect(to: target, credentials: credentials(for: target))
             if targets.contains(target) { diagnostics[target.id] = .connected(version: backend.serverVersion) }
@@ -67,7 +68,7 @@ final class ServerStore {
         }
     }
 
-    func connect(to target: TargetServer, credentials: TargetCredentials) async throws -> CodexBackend {
+    func connect(to target: TargetServer, credentials: TargetCredentials) async throws -> any AgentBackend {
         let transport = try WebSocketTransport(target: target, credentials: credentials)
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.0"
         switch target.backend {

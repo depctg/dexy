@@ -18,6 +18,7 @@ class FixtureModel(BaseHTTPRequestHandler):
             {},
         )
         slow_turn = "Dexy integration wait" in json.dumps(latest_user)
+        prompt = json.dumps(latest_user)
         text = "Dexy fixture response from local Codex."
         item = {
             "id": f"msg_{uuid.uuid4().hex}",
@@ -26,19 +27,51 @@ class FixtureModel(BaseHTTPRequestHandler):
             "phase": "final_answer",
             "content": [],
         }
+        tool_output = any(
+            entry.get("type") in {"function_call_output", "custom_tool_call_output"}
+            for entry in payload.get("input", [])
+        )
+        if not tool_output:
+            tool = self.fixture_tool(prompt)
+            if tool is not None:
+                name, arguments = tool
+                item = {
+                    "id": f"fc_{uuid.uuid4().hex}", "type": "function_call",
+                    "call_id": f"call_{uuid.uuid4().hex}", "name": name,
+                    "arguments": json.dumps(arguments),
+                }
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
         try:
             self.event(type="response.output_item.added", item=item)
-            self.event(type="response.output_text.delta", delta=text)
-            if slow_turn:
-                time.sleep(10)
-            item["content"] = [{"type": "output_text", "text": text}]
+            if item["type"] == "message":
+                self.event(type="response.output_text.delta", delta=text)
+                if slow_turn:
+                    time.sleep(10)
+                item["content"] = [{"type": "output_text", "text": text}]
             self.event(type="response.output_item.done", item=item)
             self.event(type="response.completed", response={"id": f"resp_{uuid.uuid4().hex}", "end_turn": True})
         except (BrokenPipeError, ConnectionResetError):
             return
+
+    @staticmethod
+    def fixture_tool(prompt):
+        if "Dexy approval fixture" in prompt:
+            return "exec_command", {
+                "cmd": "printf dexy-command-fixture",
+                "sandbox_permissions": "require_escalated",
+                "justification": "Run the Dexy test fixture command.",
+            }
+        if "Dexy input fixture" in prompt:
+            return "request_user_input", {"questions": [{
+                "id": "variant", "header": "Variant", "question": "Which fixture variant?",
+                "isSecret": False, "isOther": False, "options": [
+                    {"label": "First", "description": "Use the first fixture."},
+                    {"label": "Second", "description": "Use the second fixture."},
+                ],
+            }]}
+        return None
 
     def event(self, **event):
         self.wfile.write(f"data: {json.dumps(event)}\n\n".encode())
@@ -51,11 +84,12 @@ with ThreadingHTTPServer(("127.0.0.1", 0), FixtureModel) as server:
         f"""
 model = "gpt-5.4"
 model_provider = "dexy_fixture"
-approval_policy = "never"
+approval_policy = "on-request"
 sandbox_mode = "read-only"
 
 [features]
 plugins = false
+default_mode_request_user_input = true
 
 [model_providers.dexy_fixture]
 name = "Dexy test model"

@@ -5,6 +5,11 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		1A0000000000000000000082 /* DexyCore in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000081 /* DexyCore */; };
+		1A0000000000000000000085 /* Textual in Frameworks */ = {isa = PBXBuildFile; productRef = 1A0000000000000000000084 /* Textual */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXContainerItemProxy section */
 		1A0000000000000000000011 /* Unit test app proxy */ = {
 			isa = PBXContainerItemProxy;
@@ -35,7 +40,7 @@
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
-		1A0000000000000000000053 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		1A0000000000000000000053 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (1A0000000000000000000082 /* DexyCore in Frameworks */, 1A0000000000000000000085 /* Textual in Frameworks */); runOnlyForDeploymentPostprocessing = 0; };
 		1A0000000000000000000054 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 		1A0000000000000000000055 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXFrameworksBuildPhase section */
@@ -76,6 +81,7 @@
 			dependencies = ();
 			fileSystemSynchronizedGroups = (1A0000000000000000000030 /* Dexy */);
 			name = Dexy;
+			packageProductDependencies = (1A0000000000000000000081 /* DexyCore */, 1A0000000000000000000084 /* Textual */);
 			productName = Dexy;
 			productReference = 1A0000000000000000000020 /* Dexy.app */;
 			productType = "com.apple.product-type.application";
@@ -129,6 +135,7 @@
 			hasScannedForEncodings = 0;
 			knownRegions = (en, Base);
 			mainGroup = 1A0000000000000000000002;
+			packageReferences = (1A0000000000000000000080 /* DexyCore */, 1A0000000000000000000083 /* Textual */);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 1A0000000000000000000003 /* Products */;
 			projectDirPath = "";
@@ -163,6 +170,7 @@
 				CLANG_ENABLE_MODULES = YES;
 				ENABLE_TESTABILITY = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = iphoneos;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
@@ -285,6 +293,23 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		1A0000000000000000000080 /* DexyCore */ = {isa = XCLocalSwiftPackageReference; relativePath = Packages/DexyCore; };
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		1A0000000000000000000083 /* Textual */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/gonzalezreal/textual.git";
+			requirement = { kind = upToNextMinorVersion; minimumVersion = 0.5.0; };
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		1A0000000000000000000081 /* DexyCore */ = {isa = XCSwiftPackageProductDependency; package = 1A0000000000000000000080 /* DexyCore */; productName = DexyCore; };
+		1A0000000000000000000084 /* Textual */ = {isa = XCSwiftPackageProductDependency; package = 1A0000000000000000000083 /* Textual */; productName = Textual; };
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 1A0000000000000000000001 /* Project object */;
 }

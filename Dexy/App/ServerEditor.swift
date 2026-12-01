@@ -1,3 +1,4 @@
+import DexyCore
 import SwiftUI
 
 struct ServerEditor: View {
@@ -150,7 +151,7 @@ struct ServerEditor: View {
 
     private struct Draft: Equatable {
         let id: UUID
-        let backend: TargetServer.Backend
+        let backend: BackendKind
         var name: String
         var endpoint: String
         var credentials = TargetCredentials()
@@ -176,6 +177,23 @@ struct ServerEditor: View {
                 return try TargetProxy(kind: kind, host: proxyHost, port: port)
             }
             return try TargetServer(id: id, name: name, endpoint: endpoint, backend: backend, proxy: proxy)
+        }
+    }
+}
+
+private extension BackendKind {
+    var title: String {
+        switch self {
+        case .codex: "Codex app-server"
+        }
+    }
+}
+
+private extension TargetProxy.Kind {
+    var title: String {
+        switch self {
+        case .httpConnect: "HTTP CONNECT"
+        case .socks5: "SOCKS5"
         }
     }
 }

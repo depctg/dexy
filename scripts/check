@@ -100,6 +100,10 @@ if $local_codex; then
     export TEST_RUNNER_DEXY_LOCAL_CODEX_WORKSPACE="$dexy_local_dir/workspace"
 fi
 
+DEXY_LOCAL_CODEX_ENDPOINT="${TEST_RUNNER_DEXY_LOCAL_CODEX_ENDPOINT:-}" \
+DEXY_LOCAL_CODEX_TOKEN="${TEST_RUNNER_DEXY_LOCAL_CODEX_TOKEN:-}" \
+    swift test --package-path Packages/DexyCore --scratch-path .build/Core
+
 xcodebuild test \
     -project Dexy.xcodeproj \
     -scheme Dexy \

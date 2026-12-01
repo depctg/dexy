@@ -1,6 +1,6 @@
 import Foundation
 
-struct CodexThread: Decodable, Identifiable, Sendable {
+private struct CodexThread: Decodable, Sendable {
     struct Status: Decodable, Sendable { let type: String }
 
     let id: String
@@ -10,58 +10,63 @@ struct CodexThread: Decodable, Identifiable, Sendable {
     let status: Status?
     let originator: String?
     let historyMode: String?
-}
+    let cwd: String?
 
-struct CodexThreadPage: Decodable, Sendable {
-    let data: [CodexThread]
-    let nextCursor: String?
-}
-
-struct CodexTurn: Decodable, Sendable {
-    let id: String
-    let status: String
-}
-
-struct CodexHistoryPage: Sendable {
-    let frames: [Data]
-    let nextCursor: String?
+    var session: BackendSession {
+        let state: BackendSession.Status = switch status?.type {
+        case "idle", "notLoaded": .idle
+        case "active": .running
+        case "systemError": .error
+        default: .unknown
+        }
+        return BackendSession(
+            id: id, name: name, preview: preview, updatedAt: updatedAt, status: state,
+            workingDirectory: cwd, originator: originator, historyFormat: historyMode
+        )
+    }
 }
 
 extension CodexBackend {
-    func listThreads(cursor: String? = nil, archived: Bool = false, limit: Int = 30) async throws -> CodexThreadPage {
+    public func listSessions(_ query: BackendSessionQuery) async throws -> BackendPage<BackendSession> {
         struct Params: Encodable {
             let cursor: String?
             let archived: Bool
             let limit: Int
             let sortKey = "updated_at"
         }
-        return try await connection.request("thread/list", params: Params(cursor: cursor, archived: archived, limit: limit))
+        struct Threads: Decodable { let data: [CodexThread]; let nextCursor: String? }
+        let reply = try await connection.request(
+            "thread/list",
+            params: Params(cursor: query.cursor, archived: query.archived, limit: query.limit),
+            as: Threads.self
+        )
+        return BackendPage(items: reply.data.map(\.session), nextCursor: reply.nextCursor)
     }
 
-    func createThread(workingDirectory: String? = nil) async throws -> CodexThread {
+    public func createSession(workingDirectory: String?) async throws -> BackendSession {
         struct Params: Encodable { let cwd: String? }
         let result = try await connection.request("thread/start", params: Params(cwd: workingDirectory), as: ThreadReply.self)
-        return result.thread
+        return result.thread.session
     }
 
-    func resumeThread(id: String) async throws -> CodexThread {
+    public func resumeSession(id: String) async throws -> BackendSession {
         struct Params: Encodable {
             let threadId: String
             let excludeTurns = true
         }
         let result = try await connection.request("thread/resume", params: Params(threadId: id), as: ThreadReply.self)
-        return result.thread
+        return result.thread.session
     }
 
-    func readThread(id: String) async throws -> CodexThread {
+    public func readSession(id: String) async throws -> BackendSession {
         struct Params: Encodable { let threadId: String }
         let result = try await connection.request("thread/read", params: Params(threadId: id), as: ThreadReply.self)
-        return result.thread
+        return result.thread.session
     }
 
-    func history(for thread: CodexThread, cursor: String? = nil, limit: Int = 30) async throws -> CodexHistoryPage {
-        if thread.historyMode == "legacy" {
-            return try await turnHistory(for: thread.id, cursor: cursor, limit: limit)
+    public func history(for session: BackendSession, cursor: String?, limit: Int) async throws -> BackendPage<BackendMessage> {
+        if session.historyFormat == "legacy" {
+            return try await turnHistory(for: session.id, cursor: cursor, limit: limit)
         }
         struct Params: Encodable {
             let threadId: String
@@ -71,19 +76,19 @@ extension CodexBackend {
         }
         let frame = try await connection.requestFrame(
             "thread/items/list",
-            params: Params(threadId: thread.id, cursor: cursor, limit: limit)
+            params: Params(threadId: session.id, cursor: cursor, limit: limit)
         )
         let (entries, nextCursor) = try Self.page(from: frame)
-        let frames = try entries.reversed().map { entry in
+        let messages = try entries.reversed().map { entry in
             guard let turnID = entry["turnId"] as? String, let item = entry["item"] as? [String: Any] else {
                 throw CodexConnectionFailure.invalidResponse
             }
-            return try Self.historyEvent(threadID: thread.id, turnID: turnID, item: item)
+            return try Self.historyEvent(threadID: session.id, turnID: turnID, item: item)
         }
-        return CodexHistoryPage(frames: frames, nextCursor: nextCursor)
+        return BackendPage(items: messages, nextCursor: nextCursor)
     }
 
-    func latestTurn(threadID: String) async throws -> CodexTurn? {
+    public func latestTurn(sessionID: String) async throws -> BackendTurn? {
         struct Params: Encodable {
             let threadId: String
             let limit = 1
@@ -91,11 +96,11 @@ extension CodexBackend {
             let itemsView = "notLoaded"
         }
         struct Turns: Decodable { let data: [CodexTurn] }
-        let result = try await connection.request("thread/turns/list", params: Params(threadId: threadID), as: Turns.self)
-        return result.data.first
+        let result = try await connection.request("thread/turns/list", params: Params(threadId: sessionID), as: Turns.self)
+        return result.data.first?.turn
     }
 
-    func send(_ text: String, to threadID: String) async throws -> CodexTurn {
+    public func send(_ text: String, to sessionID: String) async throws -> BackendTurn {
         struct Input: Encodable {
             let type = "text"
             let text: String
@@ -105,19 +110,20 @@ extension CodexBackend {
         struct TurnReply: Decodable { let turn: CodexTurn }
         let reply = try await connection.request(
             "turn/start",
-            params: Params(threadId: threadID, input: [Input(text: text)]),
+            params: Params(threadId: sessionID, input: [Input(text: text)]),
             as: TurnReply.self
         )
-        return reply.turn
+        let turn = reply.turn.turn
+        return turn.status == .running ? BackendTurn(id: turn.id, status: .queued) : turn
     }
 
-    func interrupt(threadID: String, turnID: String) async throws {
+    public func interrupt(sessionID: String, turnID: String) async throws {
         struct Params: Encodable { let threadId: String; let turnId: String }
         struct EmptyReply: Decodable {}
-        _ = try await connection.request("turn/interrupt", params: Params(threadId: threadID, turnId: turnID), as: EmptyReply.self)
+        _ = try await connection.request("turn/interrupt", params: Params(threadId: sessionID, turnId: turnID), as: EmptyReply.self)
     }
 
-    private func turnHistory(for threadID: String, cursor: String?, limit: Int) async throws -> CodexHistoryPage {
+    private func turnHistory(for threadID: String, cursor: String?, limit: Int) async throws -> BackendPage<BackendMessage> {
         struct Params: Encodable {
             let threadId: String
             let cursor: String?
@@ -130,13 +136,13 @@ extension CodexBackend {
             params: Params(threadId: threadID, cursor: cursor, limit: limit)
         )
         let (turns, nextCursor) = try Self.page(from: frame)
-        let frames = try turns.reversed().flatMap { turn in
+        let messages = try turns.reversed().flatMap { turn in
             guard let turnID = turn["id"] as? String, let items = turn["items"] as? [[String: Any]] else {
                 throw CodexConnectionFailure.invalidResponse
             }
             return try items.map { try Self.historyEvent(threadID: threadID, turnID: turnID, item: $0) }
         }
-        return CodexHistoryPage(frames: frames, nextCursor: nextCursor)
+        return BackendPage(items: messages, nextCursor: nextCursor)
     }
 
     private static func page(from frame: Data) throws -> ([[String: Any]], String?) {
@@ -148,12 +154,22 @@ extension CodexBackend {
         return (entries, result["nextCursor"] as? String)
     }
 
-    private static func historyEvent(threadID: String, turnID: String, item: [String: Any]) throws -> Data {
-        try JSONSerialization.data(withJSONObject: [
+    private static func historyEvent(threadID: String, turnID: String, item: [String: Any]) throws -> BackendMessage {
+        let payload = try JSONSerialization.data(withJSONObject: [
             "method": "item/completed",
             "params": ["threadId": threadID, "turnId": turnID, "item": item]
         ])
+        return try CodexMessage(frame: payload).backendMessage()
     }
 
     private struct ThreadReply: Decodable { let thread: CodexThread }
+
+    private struct CodexTurn: Decodable {
+        let id: String
+        let status: String
+
+        var turn: BackendTurn {
+            BackendTurn(id: id, status: BackendTurn.Status(codexState: status))
+        }
+    }
 }

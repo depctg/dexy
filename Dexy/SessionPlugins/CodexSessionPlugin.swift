@@ -1,3 +1,4 @@
+import DexyCore
 import Foundation
 
 struct CodexSessionPlugin {
@@ -6,11 +7,11 @@ struct CodexSessionPlugin {
     func interpret(_ message: CodexMessage) -> AppMessage {
         let params = message.params ?? [:]
         switch message.method {
-        case "item/completed":
+        case "item/started", "item/completed":
             if let item = params["item"] as? [String: Any] {
                 if let rendered = interpretItem(item) { return rendered }
                 if let type = item["type"] as? String {
-                    return .unsupported(type: "item/completed · \(type)", payload: message.readablePayload)
+                    return .unsupported(type: "\(message.type) · \(type)", payload: message.readablePayload)
                 }
             }
         case "item/commandExecution/requestApproval" where message.isRequest:
@@ -51,12 +52,12 @@ struct CodexSessionPlugin {
     }
 
     private func interpretMarkdown(_ text: String) -> AppMessage {
-        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .full)
         var markdown = (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
         var attachments: [AppMessage] = []
         var seen: Set<URL> = []
         for run in markdown.runs {
-            guard let link = run.link, let preview = previews[link] else { continue }
+            guard let link = run.link ?? run.imageURL, let preview = previews[link] else { continue }
             if seen.insert(link).inserted {
                 attachments.append(.preview(preview))
             }
@@ -65,6 +66,7 @@ struct CodexSessionPlugin {
             guard let url = attribute.value, url.scheme != "https" || url.host == nil || previews[url] != nil else { return }
             attribute.value = nil
         }
+        markdown = markdown.transformingAttributes(\.imageURL) { $0.value = nil }
         let message = AppMessage.markdown(author: "Codex", body: markdown)
         return attachments.isEmpty ? message : .group([message] + attachments)
     }

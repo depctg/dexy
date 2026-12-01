@@ -1,19 +1,13 @@
 import Foundation
 
-struct TargetServer: Identifiable, Codable, Equatable, Sendable {
-    enum Backend: String, Codable, CaseIterable, Sendable {
-        case codex
+public struct TargetServer: Identifiable, Codable, Equatable, Sendable {
+    public let id: UUID
+    public let name: String
+    public let endpoint: URL
+    public let backend: BackendKind
+    public let proxy: TargetProxy?
 
-        var title: String { "Codex app-server" }
-    }
-
-    let id: UUID
-    let name: String
-    let endpoint: URL
-    let backend: Backend
-    let proxy: TargetProxy?
-
-    init(id: UUID = UUID(), name: String, endpoint: String, backend: Backend = .codex, proxy: TargetProxy? = nil) throws {
+    public init(id: UUID = UUID(), name: String, endpoint: String, backend: BackendKind = .codex, proxy: TargetProxy? = nil) throws {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { throw TargetConfigurationError.missingName }
         self.id = id
@@ -23,7 +17,7 @@ struct TargetServer: Identifiable, Codable, Equatable, Sendable {
         self.proxy = proxy
     }
 
-    static func webSocketURL(_ value: String) throws -> URL {
+    public static func webSocketURL(_ value: String) throws -> URL {
         let value = value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard var components = URLComponents(string: value),
               let host = components.host?.lowercased(), !host.isEmpty,
@@ -53,24 +47,17 @@ struct TargetServer: Identifiable, Codable, Equatable, Sendable {
     }
 }
 
-struct TargetProxy: Codable, Equatable, Sendable {
-    enum Kind: String, CaseIterable, Codable, Sendable {
+public struct TargetProxy: Codable, Equatable, Sendable {
+    public enum Kind: String, CaseIterable, Codable, Sendable {
         case httpConnect
         case socks5
-
-        var title: String {
-            switch self {
-            case .httpConnect: "HTTP CONNECT"
-            case .socks5: "SOCKS5"
-            }
-        }
     }
 
-    let kind: Kind
-    let host: String
-    let port: UInt16
+    public let kind: Kind
+    public let host: String
+    public let port: UInt16
 
-    init(kind: Kind, host: String, port: UInt16) throws {
+    public init(kind: Kind, host: String, port: UInt16) throws {
         let host = host.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !host.isEmpty, port > 0,
               host.utf8.allSatisfy({ (33...126).contains($0) }),
@@ -83,12 +70,18 @@ struct TargetProxy: Codable, Equatable, Sendable {
     }
 }
 
-struct TargetCredentials: Codable, Equatable, Sendable {
-    var accessClientID = ""
-    var accessClientSecret = ""
-    var bearerToken = ""
+public struct TargetCredentials: Codable, Equatable, Sendable {
+    public var accessClientID: String
+    public var accessClientSecret: String
+    public var bearerToken: String
 
-    var isEmpty: Bool {
+    public init(accessClientID: String = "", accessClientSecret: String = "", bearerToken: String = "") {
+        self.accessClientID = accessClientID
+        self.accessClientSecret = accessClientSecret
+        self.bearerToken = bearerToken
+    }
+
+    public var isEmpty: Bool {
         accessClientID.isEmpty && accessClientSecret.isEmpty && bearerToken.isEmpty
     }
 
@@ -111,7 +104,7 @@ struct TargetCredentials: Codable, Equatable, Sendable {
     }
 }
 
-enum TargetConfigurationError: LocalizedError {
+public enum TargetConfigurationError: LocalizedError {
     case missingName
     case invalidEndpoint
     case invalidProxy
@@ -119,7 +112,7 @@ enum TargetConfigurationError: LocalizedError {
     case incompleteAccessToken
     case invalidCredential
 
-    var errorDescription: String? {
+    public var errorDescription: String? {
         switch self {
         case .missingName: "Enter a server name."
         case .invalidEndpoint: "Enter a WSS or HTTPS endpoint, or a loopback WS address for local development."

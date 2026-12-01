@@ -1,90 +1,191 @@
+import DexyCore
 import Foundation
 
-struct CodexTranscript {
+struct CodexTranscript: SessionPlugin {
     private let plugin = CodexSessionPlugin()
     private var completedTurns: Set<String> = []
+    private var assistantText: [String: String] = [:]
+    private var reasoningParts: [String: [Int: String]] = [:]
+    private var fileChanges: [String: String] = [:]
+    private var interactions: [String: CodexInteraction] = [:]
     private(set) var entries: [TranscriptEntry] = []
     private(set) var activeTurnID: String?
     private(set) var awaitingTurnStart: String?
+    private(set) var threadName: String?
 
-    mutating func prepend(_ frames: [Data]) {
+    mutating func prepend(_ messages: [BackendMessage]) {
         var known = Set(entries.map(\.id))
-        let earlier = frames.compactMap { frame -> TranscriptEntry? in
-            guard let message = try? CodexMessage(frame: frame) else {
+        let earlier = messages.compactMap { received -> TranscriptEntry? in
+            guard let message = try? CodexMessage(frame: received.payload) else {
                 return TranscriptEntry(id: UUID().uuidString, message: .error("An earlier message couldn’t be read."))
             }
-            let entry = entry(for: message)
+            let entry = entry(for: message, received: received)
             return known.insert(entry.id).inserted ? entry : nil
         }
         entries.insert(contentsOf: earlier, at: 0)
     }
 
-    mutating func started(_ turn: CodexTurn) {
-        if turn.status == "inProgress", !completedTurns.contains(turn.id), activeTurnID == nil {
+    mutating func started(_ turn: BackendTurn) {
+        if turn.status == .running, !completedTurns.contains(turn.id), activeTurnID == nil {
             activeTurnID = turn.id
             if awaitingTurnStart == turn.id { awaitingTurnStart = nil }
         }
     }
 
-    mutating func submitted(_ turn: CodexTurn) {
-        if turn.status == "inProgress", activeTurnID != turn.id, !completedTurns.contains(turn.id) {
+    mutating func submitted(_ turn: BackendTurn) {
+        if turn.status == .running { started(turn) }
+        if turn.status == .queued, activeTurnID != turn.id, !completedTurns.contains(turn.id) {
             awaitingTurnStart = turn.id
         }
     }
 
-    mutating func receive(_ frame: Data, threadID: String) {
-        guard let message = try? CodexMessage(frame: frame) else {
-            append(.error("A message from Codex couldn’t be read."))
+    mutating func receive(_ received: BackendMessage, sessionID: String) {
+        if let scope = received.sessionID, scope != sessionID { return }
+        let id = itemID(received)
+        switch received.event {
+        case let .turnStarted(turn):
+            started(turn)
             return
-        }
-        let params = message.params ?? [:]
-        if let eventThread = params["threadId"] as? String, eventThread != threadID { return }
-
-        switch message.method {
-        case "turn/started":
-            if let turn = params["turn"] as? [String: Any], let id = turn["id"] as? String {
-                started(CodexTurn(id: id, status: "inProgress"))
+        case let .turnCompleted(turn, error):
+            completedTurns.insert(turn.id)
+            if activeTurnID == turn.id { activeTurnID = nil }
+            if awaitingTurnStart == turn.id { awaitingTurnStart = nil }
+            clearInteractions(for: turn.id)
+            assistantText = assistantText.filter { !$0.key.hasPrefix("\(turn.id)/") }
+            reasoningParts = reasoningParts.filter { !$0.key.hasPrefix("\(turn.id)/") }
+            fileChanges = fileChanges.filter { !$0.key.hasPrefix("\(turn.id)/") }
+            if turn.status == .failed {
+                append(.error(error ?? "Codex couldn’t finish the turn."))
+            }
+            return
+        case let .sessionNameChanged(name):
+            threadName = name
+            return
+        case .metadata:
+            return
+        case let .interactionRequested(requestID):
+            if received.sessionID == sessionID,
+               let message = try? CodexMessage(frame: received.payload),
+               let interaction = CodexInteraction(message, fileChange: id.flatMap { fileChanges[$0] }),
+               !completedTurns.contains(interaction.turnID) {
+                interactions[requestID.key] = interaction
+                upsert(TranscriptEntry(id: interactionEntryID(requestID.key), message: interaction.message()))
                 return
             }
-        case "turn/completed":
-            if let turn = params["turn"] as? [String: Any], let id = turn["id"] as? String {
-                completedTurns.insert(id)
-                if activeTurnID == id { activeTurnID = nil }
-                if awaitingTurnStart == id { awaitingTurnStart = nil }
-                if turn["status"] as? String == "failed" {
-                    let error = turn["error"] as? [String: Any]
-                    append(.error(error?["message"] as? String ?? "Codex couldn’t finish the turn."))
+        case let .interactionResolved(requestID):
+            if received.sessionID == sessionID {
+                if interactions[requestID.key] != nil { resolve(requestID.key, status: "Resolved") }
+                return
+            }
+        case .itemStarted:
+            if let message = try? CodexMessage(frame: received.payload),
+               let item = message.params?["item"] as? [String: Any], let id {
+                if received.sessionID == sessionID, item["type"] as? String == "fileChange", let patch = filePatch(item) {
+                    fileChanges[id] = patch
+                }
+                if item["type"] as? String == "agentMessage" {
+                    if let text = item["text"] as? String, !text.isEmpty {
+                        assistantText[id] = text
+                        upsert(TranscriptEntry(id: id, message: .text(author: "Codex", body: text)))
+                    }
+                } else if item["type"] as? String != "reasoning" || (item["summary"] as? [String])?.isEmpty == false {
+                    upsert(entry(for: message, received: received))
                 }
                 return
             }
-        case "thread/started", "thread/status/changed", "thread/tokenUsage/updated":
-            return
-        case "item/started", "item/agentMessage/delta", "item/commandExecution/outputDelta",
-             "item/reasoning/summaryTextDelta", "item/reasoning/summaryPartAdded", "item/reasoning/textDelta":
-            return
-        case "item/completed":
-            let entry = entry(for: message)
-            if let index = entries.firstIndex(where: { $0.id == entry.id }) {
-                entries[index] = entry
-            } else {
-                entries.append(entry)
+        case let .assistantTextDelta(delta):
+            if let id {
+                assistantText[id, default: ""] += delta
+                upsert(TranscriptEntry(id: id, message: .text(author: "Codex", body: assistantText[id, default: ""])))
+                return
             }
+        case let .toolOutputDelta(delta):
+            if let id, let index = entries.firstIndex(where: { $0.id == id }),
+               case let .activity(command, status, output) = entries[index].message {
+                entries[index].message = .activity(command: command, status: status, output: (output ?? "") + delta)
+                return
+            }
+        case let .reasoningSummaryDelta(index, text):
+            if let id {
+                reasoningParts[id, default: [:]][index, default: ""] += text
+                let summary = reasoningParts[id, default: [:]].sorted { $0.key < $1.key }.map(\.value).joined(separator: "\n\n")
+                upsert(TranscriptEntry(id: id, message: .reasoning(summary)))
+                return
+            }
+        case .itemCompleted:
+            if let message = try? CodexMessage(frame: received.payload) {
+                let entry = entry(for: message, received: received)
+                assistantText.removeValue(forKey: entry.id)
+                reasoningParts.removeValue(forKey: entry.id)
+                fileChanges.removeValue(forKey: entry.id)
+                upsert(entry)
+                return
+            }
+        case let .notice(text):
+            append(.status(text))
             return
+        case .native:
+            break
+        }
+        guard let message = try? CodexMessage(frame: received.payload) else {
+            append(.error("A message from Codex couldn’t be read."))
+            return
+        }
+        append(message.isRequest ? .unsupported(type: message.type, payload: message.readablePayload) : plugin.interpret(message))
+    }
+
+    func reply(for action: SessionReply) -> BackendInteractionReply? {
+        interactions[action.id]?.reply(for: action)
+    }
+
+    mutating func resolve(_ id: String, status: String) {
+        guard interactions.removeValue(forKey: id) != nil,
+              let index = entries.firstIndex(where: { $0.id == interactionEntryID(id) }) else { return }
+        switch entries[index].message {
+        case let .approval(command, reason, prompt?):
+            var prompt = prompt
+            prompt.resolution = status
+            entries[index].message = .approval(command: command, reason: reason, prompt: prompt)
+        case var .inputRequest(prompt):
+            prompt.resolution = status
+            entries[index].message = .inputRequest(prompt)
         default:
             break
         }
-        append(plugin.interpret(message))
     }
 
-    private func entry(for message: CodexMessage) -> TranscriptEntry {
-        let item = message.params?["item"] as? [String: Any]
-        let id: String
-        if let turn = message.params?["turnId"] as? String, let itemID = item?["id"] as? String {
-            id = "\(turn)/\(itemID)"
+    private func entry(for message: CodexMessage, received: BackendMessage) -> TranscriptEntry {
+        TranscriptEntry(id: itemID(received) ?? UUID().uuidString, message: plugin.interpret(message))
+    }
+
+    private func itemID(_ received: BackendMessage) -> String? {
+        guard let turn = received.turnID, let item = received.itemID else { return nil }
+        return "\(turn)/\(item)"
+    }
+
+    private mutating func upsert(_ entry: TranscriptEntry) {
+        if let index = entries.firstIndex(where: { $0.id == entry.id }) {
+            entries[index] = entry
         } else {
-            id = UUID().uuidString
+            entries.append(entry)
         }
-        return TranscriptEntry(id: id, message: plugin.interpret(message))
+    }
+
+    private func interactionEntryID(_ id: String) -> String { "request/\(id)" }
+
+    private func filePatch(_ item: [String: Any]) -> String? {
+        guard let changes = item["changes"] as? [[String: Any]], !changes.isEmpty else { return nil }
+        let patches = changes.compactMap { change -> String? in
+            guard let path = change["path"] as? String, !path.isEmpty,
+                  let diff = change["diff"] as? String, !diff.isEmpty else { return nil }
+            return "\(path)\n\(diff)"
+        }
+        return patches.count == changes.count ? patches.joined(separator: "\n\n") : nil
+    }
+
+    private mutating func clearInteractions(for turnID: String) {
+        let ids = interactions.filter { $0.value.turnID == turnID }.map(\.key)
+        for id in ids { resolve(id, status: "Closed") }
     }
 
     private mutating func append(_ message: AppMessage) {
