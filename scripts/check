@@ -1,0 +1,36 @@
+#!/bin/bash
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+destination=${1:-}
+if [[ -z "$destination" ]]; then
+    device_id=$(xcrun simctl list devices available --json | /usr/bin/python3 -c '
+import json
+import sys
+
+devices = json.load(sys.stdin)["devices"]
+ios_runtime = "com.apple.CoreSimulator.SimRuntime.iOS-"
+iphones = [
+    device
+    for runtime, group in devices.items()
+    if runtime.startswith(ios_runtime) and int(runtime[len(ios_runtime):].split("-")[0]) >= 26
+    for device in group
+    if device.get("deviceTypeIdentifier", "").startswith("com.apple.CoreSimulator.SimDeviceType.iPhone")
+]
+device = next((item for item in iphones if item["state"] == "Booted"), None)
+if device is None and iphones:
+    device = iphones[0]
+if device is None:
+    sys.exit("Install an iPhone simulator with iOS 26 or later in Xcode before running the checks.")
+print(device["udid"])
+')
+    destination="platform=iOS Simulator,id=$device_id"
+fi
+
+exec xcodebuild test \
+    -project Dexy.xcodeproj \
+    -scheme Dexy \
+    -destination "$destination" \
+    -derivedDataPath .build/DerivedData \
+    -parallel-testing-enabled NO

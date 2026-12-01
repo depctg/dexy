@@ -1,0 +1,84 @@
+import Foundation
+import Testing
+@testable import Dexy
+
+struct CodexSessionPluginTests {
+    @Test func preservesTheFullFrameAndRendersUnknownEvents() throws {
+        let frame = Data(#"{"method":"example/future","params":{"items":[{"kind":"new"}]},"futureField":true}"#.utf8)
+        let message = try CodexMessage(frame: frame)
+        #expect(message.rawFrame == frame)
+        guard case let .unsupported(type, payload) = CodexSessionPlugin().interpret(message) else {
+            Issue.record("Expected a readable unsupported message")
+            return
+        }
+        #expect(type == "example/future")
+        #expect(payload.contains("futureField"))
+        #expect(payload.contains(#""kind" : "new""#))
+    }
+
+    @Test func distinguishesApprovalRequestsFromNotifications() throws {
+        let plugin = CodexSessionPlugin()
+        let request = try decode(#"{"id":"approval-1","method":"item/commandExecution/requestApproval","params":{"kind":"command","networkApprovalContext":null,"command":"swift test","reason":"Verify the build"}}"#)
+        let notification = try decode(#"{"method":"item/commandExecution/requestApproval","params":{"command":"swift test"}}"#)
+        #expect(request.isRequest)
+        #expect(plugin.interpret(request) == .approval(command: "swift test", reason: "Verify the build"))
+        #expect(!notification.isRequest)
+        guard case .unsupported = plugin.interpret(notification) else {
+            Issue.record("An approval without a request ID should fall back")
+            return
+        }
+    }
+
+    @Test func fallsBackForApprovalsWithDifferentSemantics() throws {
+        let plugin = CodexSessionPlugin()
+        let stdin = try decode(#"{"id":2,"method":"item/commandExecution/requestApproval","params":{"kind":"writeStdin","reason":"Confirm terminal input"}}"#)
+        let network = try decode(#"{"id":3,"method":"item/commandExecution/requestApproval","params":{"kind":"command","reason":"Connect to host","networkApprovalContext":{"host":"example.com","protocol":"https"}}}"#)
+        for message in [stdin, network] {
+            guard case .unsupported = plugin.interpret(message) else {
+                Issue.record("Expected a readable fallback for this approval kind")
+                return
+            }
+        }
+    }
+
+    @Test func convertsKnownFileLinksToPreviewsAndKeepsOtherFilePathsInert() throws {
+        let path = try #require(URL(string: "/workspace/build/summary.txt"))
+        let preview = AppPreview(title: "summary.txt", text: "18 tests passed")
+        let plugin = CodexSessionPlugin(previews: [path: preview])
+        let message = try decode(#"{"method":"item/completed","params":{"item":{"type":"agentMessage","text":"**Passed**. [Summary](/workspace/build/summary.txt) [Summary again](/workspace/build/summary.txt) [Other file](file:///private/unknown.txt) [Docs](https://example.com/docs)"}}}"#)
+
+        guard case let .group(nodes) = plugin.interpret(message),
+              case let .markdown(author, body) = nodes.first else {
+            Issue.record("Expected Markdown and a preview")
+            return
+        }
+
+        #expect(author == "Codex")
+        #expect(Array(nodes.dropFirst()) == [.preview(preview)])
+        #expect(body.runs.compactMap(\.link).map(\.absoluteString) == ["https://example.com/docs"])
+        #expect(String(body.characters).contains("Other file"))
+    }
+
+    @Test func loadsTheBundledExampleThroughTheParserAndPlugin() {
+        let session = DemoServer.examples[0].sessions[0]
+        let messages = session.messages()
+        #expect(messages.count == 5)
+        #expect(messages.first == .text(author: "You", body: "Check the release build and summarize the results."))
+        #expect(messages.contains(.activity(command: "swift test -c release", status: "completed", output: "18 tests passed")))
+    }
+
+    @Test func loadsEachJSONLFrameEvenWhenItsTextContainsAUnicodeLineSeparator() {
+        let session = DemoServer.examples[1].sessions[0]
+        let messages = session.messages()
+        #expect(messages.count == 3)
+        guard messages.count == 3, case let .markdown(_, body) = messages[1] else {
+            Issue.record("Expected the complete assistant message")
+            return
+        }
+        #expect(String(body.characters).contains("confirm the examples"))
+    }
+
+    private func decode(_ json: String) throws -> CodexMessage {
+        try CodexMessage(frame: Data(json.utf8))
+    }
+}

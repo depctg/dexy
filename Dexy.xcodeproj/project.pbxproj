@@ -1,0 +1,290 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXContainerItemProxy section */
+		1A0000000000000000000011 /* Unit test app proxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 1A0000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 1A0000000000000000000040;
+			remoteInfo = Dexy;
+		};
+		1A0000000000000000000012 /* UI test app proxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 1A0000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 1A0000000000000000000040;
+			remoteInfo = Dexy;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		1A0000000000000000000020 /* Dexy.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; path = Dexy.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		1A0000000000000000000021 /* DexyTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = DexyTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		1A0000000000000000000022 /* DexyUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = DexyUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		1A0000000000000000000030 /* Dexy */ = {isa = PBXFileSystemSynchronizedRootGroup; path = Dexy; sourceTree = "<group>"; };
+		1A0000000000000000000031 /* DexyTests */ = {isa = PBXFileSystemSynchronizedRootGroup; path = DexyTests; sourceTree = "<group>"; };
+		1A0000000000000000000032 /* DexyUITests */ = {isa = PBXFileSystemSynchronizedRootGroup; path = DexyUITests; sourceTree = "<group>"; };
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		1A0000000000000000000053 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		1A0000000000000000000054 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		1A0000000000000000000055 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		1A0000000000000000000002 = {
+			isa = PBXGroup;
+			children = (
+				1A0000000000000000000030 /* Dexy */,
+				1A0000000000000000000031 /* DexyTests */,
+				1A0000000000000000000032 /* DexyUITests */,
+				1A0000000000000000000003 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		1A0000000000000000000003 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				1A0000000000000000000020 /* Dexy.app */,
+				1A0000000000000000000021 /* DexyTests.xctest */,
+				1A0000000000000000000022 /* DexyUITests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		1A0000000000000000000040 /* Dexy */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 1A0000000000000000000061 /* Dexy build configuration list */;
+			buildPhases = (
+				1A0000000000000000000050 /* Sources */,
+				1A0000000000000000000053 /* Frameworks */,
+				1A0000000000000000000056 /* Resources */,
+			);
+			buildRules = ();
+			dependencies = ();
+			fileSystemSynchronizedGroups = (1A0000000000000000000030 /* Dexy */);
+			name = Dexy;
+			productName = Dexy;
+			productReference = 1A0000000000000000000020 /* Dexy.app */;
+			productType = "com.apple.product-type.application";
+		};
+		1A0000000000000000000041 /* DexyTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 1A0000000000000000000062 /* DexyTests build configuration list */;
+			buildPhases = (
+				1A0000000000000000000051 /* Sources */,
+				1A0000000000000000000054 /* Frameworks */,
+			);
+			buildRules = ();
+			dependencies = (1A0000000000000000000013 /* App dependency */);
+			fileSystemSynchronizedGroups = (1A0000000000000000000031 /* DexyTests */);
+			name = DexyTests;
+			productName = DexyTests;
+			productReference = 1A0000000000000000000021 /* DexyTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		1A0000000000000000000042 /* DexyUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 1A0000000000000000000063 /* DexyUITests build configuration list */;
+			buildPhases = (
+				1A0000000000000000000052 /* Sources */,
+				1A0000000000000000000055 /* Frameworks */,
+			);
+			buildRules = ();
+			dependencies = (1A0000000000000000000014 /* App dependency */);
+			fileSystemSynchronizedGroups = (1A0000000000000000000032 /* DexyUITests */);
+			name = DexyUITests;
+			productName = DexyUITests;
+			productReference = 1A0000000000000000000022 /* DexyUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		1A0000000000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				LastSwiftUpdateCheck = 2720;
+				LastUpgradeCheck = 2720;
+				TargetAttributes = {
+					1A0000000000000000000040 = {CreatedOnToolsVersion = 27.2; };
+					1A0000000000000000000041 = {TestTargetID = 1A0000000000000000000040; };
+					1A0000000000000000000042 = {TestTargetID = 1A0000000000000000000040; };
+				};
+			};
+			buildConfigurationList = 1A0000000000000000000060 /* Project build configuration list */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (en, Base);
+			mainGroup = 1A0000000000000000000002;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 1A0000000000000000000003 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				1A0000000000000000000040 /* Dexy */,
+				1A0000000000000000000041 /* DexyTests */,
+				1A0000000000000000000042 /* DexyUITests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		1A0000000000000000000056 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		1A0000000000000000000050 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		1A0000000000000000000051 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		1A0000000000000000000052 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		1A0000000000000000000013 /* App dependency */ = {isa = PBXTargetDependency; target = 1A0000000000000000000040 /* Dexy */; targetProxy = 1A0000000000000000000011 /* Unit test app proxy */; };
+		1A0000000000000000000014 /* App dependency */ = {isa = PBXTargetDependency; target = 1A0000000000000000000040 /* Dexy */; targetProxy = 1A0000000000000000000012 /* UI test app proxy */; };
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		1A0000000000000000000070 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				ENABLE_TESTABILITY = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		1A0000000000000000000071 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		1A0000000000000000000072 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.depctg.dexy;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Debug;
+		};
+		1A0000000000000000000073 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.depctg.dexy;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Release;
+		};
+		1A0000000000000000000074 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.depctg.dexy.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Dexy.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Dexy";
+			};
+			name = Debug;
+		};
+		1A0000000000000000000075 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.depctg.dexy.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Dexy.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Dexy";
+			};
+			name = Release;
+		};
+		1A0000000000000000000076 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.depctg.dexy.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_TARGET_NAME = Dexy;
+			};
+			name = Debug;
+		};
+		1A0000000000000000000077 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.depctg.dexy.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_TARGET_NAME = Dexy;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		1A0000000000000000000060 /* Project build configuration list */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (1A0000000000000000000070 /* Debug */, 1A0000000000000000000071 /* Release */);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		1A0000000000000000000061 /* Dexy build configuration list */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (1A0000000000000000000072 /* Debug */, 1A0000000000000000000073 /* Release */);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		1A0000000000000000000062 /* DexyTests build configuration list */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (1A0000000000000000000074 /* Debug */, 1A0000000000000000000075 /* Release */);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		1A0000000000000000000063 /* DexyUITests build configuration list */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (1A0000000000000000000076 /* Debug */, 1A0000000000000000000077 /* Release */);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 1A0000000000000000000001 /* Project object */;
+}

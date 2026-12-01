@@ -1,0 +1,6 @@
+Release build
+-------------
+Configuration  release
+Result         passed
+Tests          18 passed
+Warnings       0
