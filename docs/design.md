@@ -1,0 +1,753 @@
+# Native iOS Agent Client
+## Design & Implementation Goals
+
+## 1. Goal
+
+Build a minimal, native iOS client for remotely interacting with coding-agent backends.
+
+Initial backend: **Codex app-server**.
+
+Core principles:
+
+- Use native SwiftUI and Apple system controls wherever possible.
+- Follow Apple HIG closely; use Apple Music as the visual/design reference.
+- Treat iPhone Duo as a first-class form factor.
+- Keep the codebase small and understandable.
+- Support multiple target servers and future backends without building an unnecessary generic framework.
+- Maintain a small living knowledge/design base inside the repository.
+- This project is **client-only**. It does not deploy, manage, or proxy remote backends.
+
+The app should feel like a native iOS application, not a terminal or desktop UI compressed onto a phone.
+
+---
+
+# 2. Architecture
+
+The main presentation pipeline is:
+
+```text
+Remote Backend
+      │
+      ▼
+Backend Transport
+      │
+      ▼
+Backend Message
+      │
+      ▼
+Session Plugin
+ detection / interpretation
+      │
+      ▼
+App Message(s) Tree
+      │
+      ▼
+Native SwiftUI
+```
+
+Keep four responsibilities separate:
+
+```text
+Networking
+    ↓
+Backend Protocol
+    ↓
+Session Plugin
+    ↓
+App Message Tree / UI
+```
+
+### Networking
+
+Determines **how the client reaches a server**.
+
+### Backend
+
+Determines **how protocol messages are exchanged**.
+
+### Session Plugin
+
+Determines **what backend messages mean to the UI**.
+
+### App Message Tree
+
+Describes **what native UI should be rendered**.
+
+This separation is the main architectural invariant of the project.
+
+---
+
+# 3. Networking
+
+Networking is entirely client-side.
+
+Support:
+
+- direct HTTPS/WSS endpoints;
+- system proxy settings;
+- optional client-side HTTP/SOCKS proxy;
+- composable authentication.
+
+Initial authentication support:
+
+- Cloudflare Access service token;
+- backend Bearer token.
+
+A target server is conceptually:
+
+```text
+Target Server
+ ├── name
+ ├── endpoint
+ ├── backend
+ ├── authentication[]
+ └── proxy?
+```
+
+Credentials must be stored in Keychain.
+
+Backend implementations should not contain Cloudflare- or proxy-specific logic.
+
+## Explicit non-goal: server-side networking
+
+Do **not** implement:
+
+- Linux relay/proxy;
+- SSH tunnel management;
+- `cloudflared` management;
+- port forwarding;
+- Codex installation or process management;
+- server bootstrap.
+
+The application only needs a reachable endpoint such as:
+
+```text
+wss://codex.example.com
+```
+
+How that endpoint is exposed is an operator/deployment concern.
+
+---
+
+# 4. Backend Model
+
+Define a small backend abstraction around the operations the app actually needs:
+
+```text
+connect
+list sessions
+create session
+resume session
+send input
+interrupt
+receive messages
+```
+
+Do not attempt to invent a universal agent protocol.
+
+Initial implementation:
+
+```text
+Backends/
+    Codex/
+```
+
+Codex uses `app-server`.
+
+Backend implementations should preserve native backend messages as much as practical and pass them to the corresponding session plugin.
+
+Unknown protocol events must not crash the session.
+
+---
+
+# 5. Session Plugin Model
+
+The session plugin is the main backend-specific UI extension point.
+
+```text
+Backend Message
+      ↓
+Plugin Detection
+      ↓
+App Message(s) Tree
+      ↓
+SwiftUI Renderer
+```
+
+A plugin may interpret:
+
+- a complete backend message;
+- structured fields inside a message;
+- meaningful control sequences embedded in textual content;
+- links or resources referenced by a message.
+
+One backend message may produce one or multiple app-message nodes.
+
+Example:
+
+```text
+Codex approval request
+      ↓
+Codex Session Plugin
+      ↓
+Approval
+ ├── explanation
+ ├── Reject
+ └── Approve
+```
+
+Another:
+
+```text
+Codex message containing image link
+      ↓
+Codex Session Plugin
+      ↓
+Group
+ ├── Markdown
+ └── Preview
+      └── Image
+```
+
+### Unsupported messages
+
+Every backend message must remain visible.
+
+If no plugin understands it, fall back to:
+
+```text
+[unsupported: <message type>]
+
+<plain readable representation>
+```
+
+The backend message type may be shown as a subtle label.
+
+Never silently discard an unknown message.
+
+This is both a forward-compatibility mechanism and a debugging aid.
+
+---
+
+# 6. App Message Tree
+
+Keep the shared application representation deliberately small.
+
+Typical node types:
+
+```text
+text
+markdown
+code
+activity
+reasoning
+approval
+inputRequest
+status
+error
+preview
+group
+custom
+```
+
+Do not force every backend concept into this model.
+
+Backend-specific concepts may use `custom` nodes when necessary.
+
+The goal is to share native UI where useful while preserving backend-specific semantics.
+
+---
+
+# 7. Product Structure
+
+The app has three primary areas:
+
+```text
+Home
+Session
+Settings
+```
+
+## Home
+
+A simple recent-work view grouped by target server.
+
+Example:
+
+```text
+Research Server
+
+  Scheduler optimization       5 min ago
+  VDCores debugging            Yesterday
+
+
+Personal Server
+
+  Website cleanup              Monday
+```
+
+Show only useful information:
+
+- target server;
+- recent sessions;
+- lightweight running/error state where appropriate.
+
+Avoid turning Home into an infrastructure dashboard.
+
+---
+
+# 8. Session
+
+The session is a native, full-width rich conversation interface.
+
+Do not use narrow chat bubbles.
+
+Example:
+
+```text
+You
+────────────────────────────
+Please inspect scheduler.cc
+
+
+Codex
+────────────────────────────
+There are two likely races...
+
+
+Command
+────────────────────────────
+$ git diff scheduler.cc
+
+✓ completed
+
+
+Approval Required
+────────────────────────────
+Run benchmark.py
+
+Reject                 Approve
+```
+
+Use native typography, spacing, materials, symbols, and separators rather than custom chrome.
+
+## Composer
+
+Support:
+
+- multiline input;
+- Send;
+- Stop / Interrupt;
+- attachments where supported;
+- command completion.
+
+Typing `/` should show commands provided by the active backend/session plugin.
+
+Do not blindly mirror every Codex TUI command. Only expose commands that make sense in the mobile client.
+
+## Interactive messages
+
+Plugins should map structured backend interactions to native controls.
+
+For example:
+
+```text
+Approval Required
+
+python benchmark.py
+
+Reject                 Approve
+```
+
+or:
+
+```text
+Which implementation?
+
+○ Existing
+○ New
+○ Other...
+
+Submit
+```
+
+---
+
+# 9. Preview
+
+Preview is part of the **session plugin**, not a separate application subsystem.
+
+The plugin decides:
+
+1. whether content is previewable;
+2. how that resource should be retrieved;
+3. which App Message Tree node represents it;
+4. which native UI should display it.
+
+Initial useful previews:
+
+- images;
+- text;
+- PDF;
+- content naturally supported by Quick Look.
+
+For Codex, the plugin should understand file links emitted by the backend and retrieve remote resources using the appropriate app-server mechanism.
+
+A server filesystem path must never be treated as a local iOS path.
+
+---
+
+# 10. iPhone Duo
+
+iPhone Duo is a first-class layout target.
+
+Follow Apple's adaptive-layout guidance rather than building device-specific geometry. Apple recommends standard system components, size classes, safe areas, split views, and arrangement views; these adapt across the outer display, inner display, folding regions, and different poses.
+
+Compact layout:
+
+```text
+Session
+   ↓
+Preview
+```
+
+Expanded inner display:
+
+```text
+┌──────────────────┬──────────────────┐
+│                  │                  │
+│ Conversation     │ Preview          │
+│                  │                  │
+│                  │                  │
+│ Composer         │                  │
+└──────────────────┴──────────────────┘
+```
+
+When no preview is active, the conversation should naturally use the available space.
+
+Opening, closing, rotating, or folding the device must preserve the current session and interaction state.
+
+Prefer system navigation, split, arrangement, toolbar, and reserved-region behavior over manual hinge calculations.
+
+Use Apple Music as the visual reference:
+
+- strong content hierarchy;
+- generous spacing;
+- native typography;
+- subtle materials;
+- minimal custom chrome;
+- system navigation and animation.
+
+---
+
+# 11. Settings
+
+Keep Settings small.
+
+### Servers
+
+Configure:
+
+```text
+name
+endpoint
+backend
+authentication
+proxy
+connection test
+```
+
+### Diagnostics
+
+Expose useful sanitized information such as:
+
+```text
+connection state
+backend/server version
+recent protocol errors
+```
+
+Never expose credentials.
+
+---
+
+# 12. Initial Codex Scope
+
+Focus on the useful app-server surface rather than full TUI parity.
+
+Target support:
+
+```text
+multiple target servers
+session list
+create/resume session
+streaming text
+Markdown/code
+reasoning
+tool/command activity
+interrupt
+approval requests
+structured input requests
+command completion
+image/file preview
+attachments where practical
+Duo adaptive layout
+```
+
+Not initial goals:
+
+```text
+full Codex TUI parity
+terminal emulator
+SSH client
+Linux-side relay/proxy
+tunnel management
+full file browser/editor
+full Git client
+every slash command
+every Codex configuration option
+custom design system
+```
+
+Codex app-server should be treated as a versioned backend protocol. Unsupported or newly introduced message types fall back to identifiable plain text instead of breaking the session.
+
+---
+
+# 13. Code Style
+
+Keep the implementation deliberately minimal.
+
+Prefer:
+
+```text
+simple concrete code
+```
+
+over:
+
+```text
+framework built for hypothetical future requirements
+```
+
+Rules:
+
+- prefer Apple frameworks;
+- minimize dependencies;
+- use Swift concurrency;
+- keep networking independent;
+- keep protocol code inside backend modules;
+- keep presentation interpretation inside session plugins;
+- SwiftUI should never parse raw JSON-RPC;
+- avoid giant global state;
+- introduce abstractions only when they solve a real problem.
+
+---
+
+# 14. Knowledge / Design Base
+
+Maintain a small living knowledge base in the repo:
+
+```text
+docs/
+    design.md
+    compatibility.md
+    backends/
+        codex.md
+    decisions/
+
+AGENTS.md
+README.md
+```
+
+### `design.md`
+
+Current architectural truth:
+
+- module boundaries;
+- message/plugin pipeline;
+- UI principles;
+- networking boundaries;
+- security invariants.
+
+### `backends/codex.md`
+
+Durable knowledge discovered while implementing Codex:
+
+- protocol messages used;
+- message → UI mappings;
+- preview behavior;
+- protocol quirks;
+- tested versions;
+- unsupported messages.
+
+### `compatibility.md`
+
+A simple current support matrix.
+
+### `decisions/`
+
+Record only architectural decisions worth preserving.
+
+Do not turn documentation into bureaucracy.
+
+### `AGENTS.md`
+
+Coding agents should:
+
+1. read the relevant design/backend docs before implementation;
+2. preserve architectural boundaries unless intentionally changing them;
+3. update the knowledge base when discovering durable protocol or design knowledge.
+
+The knowledge base stores **current reusable knowledge**, not development diaries or copied conversations.
+
+---
+
+# 15. README Deployment Guidance
+
+Backend deployment is outside the project's scope, but README should explain the expected setup.
+
+Example:
+
+```text
+iPhone App
+     │
+     │ wss://codex.example.com
+     ▼
+Cloudflare Access
+     │
+Cloudflare Tunnel
+     │
+     ▼
+Codex app-server
+```
+
+Document a minimal operator-side example showing how a Codex app-server can listen locally and how an existing Cloudflare Tunnel can expose that endpoint.
+
+Clearly state:
+
+- this app does not install or manage `cloudflared`;
+- no project-specific Linux proxy is required;
+- deployment and tunnel configuration belong to the operator;
+- remote access should use protected transport and authentication;
+- Cloudflare Access service-token credentials can be configured in the iOS client.
+
+Do not make a particular tunnel topology part of the application architecture.
+
+Codex currently supports a WebSocket app-server transport, but its upstream documentation still labels that listener experimental/unsupported. The client should therefore depend on a **compatible reachable backend endpoint**, not on one particular deployment command remaining stable.
+
+---
+
+# 16. Development Workflow
+
+Every feature is developed on:
+
+```text
+feat/<feature-name>
+```
+
+Use small coherent commits.
+
+When a feature is complete:
+
+```text
+implement
+   ↓
+tests
+   ↓
+subagent review
+   ↓
+fix meaningful findings
+   ↓
+tests
+   ↓
+merge main
+```
+
+The feature branch must also update the knowledge/design base when it changes:
+
+- architecture;
+- protocol knowledge;
+- supported behavior;
+- important UI behavior.
+
+The review subagent should focus on:
+
+- correctness;
+- protocol compatibility;
+- concurrency/lifetime issues;
+- credential/security handling;
+- Apple HIG and Duo behavior;
+- unnecessary complexity;
+- consistency with the design base.
+
+Do not ask the reviewer to redesign working code solely for style.
+
+---
+
+# 17. Testing
+
+Keep the normal test train fast and obvious.
+
+Provide one command:
+
+```bash
+./scripts/check
+```
+
+Prioritize tests for logic that is easy to break:
+
+```text
+authentication/header injection
+backend message decoding
+message → App Message Tree mapping
+approval handling
+preview detection
+unknown-message fallback
+```
+
+Avoid excessive UI snapshot tests and mock-heavy infrastructure.
+
+UI work should receive a small manual smoke check on:
+
+```text
+normal iPhone
+Duo outer display
+Duo inner display
+fold/unfold
+session + preview
+dark/light
+Dynamic Type
+```
+
+---
+
+# 18. Core Invariants
+
+The implementation should continuously preserve these boundaries:
+
+```text
+Network
+    determines how the client reaches a backend.
+
+Backend
+    determines how protocol messages are exchanged.
+
+Session Plugin
+    determines how backend messages are interpreted.
+
+App Message Tree
+    describes what should be presented.
+
+SwiftUI
+    determines how it appears on the current device.
+```
+
+The central UI pipeline is:
+
+> **Backend Message → Plugin Detection → App Message Tree → Native UI**
+
+Unknown backend behavior degrades gracefully to identifiable plain text.
+
+And the project boundary is:
+
+> **This repository implements the iOS client. Hosting, exporting, tunneling, or operating the backend is deployment documentation, not application functionality.**
