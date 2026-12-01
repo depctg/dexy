@@ -23,16 +23,20 @@ enum CodexRequestID: Codable, Hashable, Sendable {
 }
 
 actor CodexConnection {
+    private static let eventLimit = 128
+    private static let eventByteLimit = 24 * 1024 * 1024
+
     private let transport: any BackendTransport
     nonisolated let events: AsyncThrowingStream<Data, any Error>
     private let eventContinuation: AsyncThrowingStream<Data, any Error>.Continuation
     private var reader: Task<Void, Never>?
     private var pending: [CodexRequestID: PendingRequest] = [:]
     private var failure: CodexConnectionFailure?
+    private var queuedFrameSizes: [Int] = []
 
     init(transport: any BackendTransport) {
         self.transport = transport
-        (events, eventContinuation) = AsyncThrowingStream.makeStream(bufferingPolicy: .bufferingOldest(128))
+        (events, eventContinuation) = AsyncThrowingStream.makeStream(bufferingPolicy: .bufferingOldest(Self.eventLimit))
     }
 
     deinit {
@@ -60,10 +64,19 @@ actor CodexConnection {
         params: Params,
         as type: Result.Type = Result.self
     ) async throws -> Result {
+        let reply = try await requestFrame(method, params: params)
+        do {
+            return try JSONDecoder().decode(Reply<Result>.self, from: reply).result
+        } catch {
+            throw CodexConnectionFailure.invalidResponse
+        }
+    }
+
+    func requestFrame<Params: Encodable & Sendable>(_ method: String, params: Params) async throws -> Data {
         if let failure { throw failure }
         let id = CodexRequestID.string(UUID().uuidString)
         let frame = try JSONEncoder().encode(Request(id: id, method: method, params: params))
-        let reply = try await withTaskCancellationHandler {
+        return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (reply: CheckedContinuation<Data, any Error>) in
                 if Task.isCancelled {
                     reply.resume(throwing: CancellationError())
@@ -84,12 +97,6 @@ actor CodexConnection {
             }
         } onCancel: {
             Task { await self.resolve(id, with: .failure(CancellationError())) }
-        }
-
-        do {
-            return try JSONDecoder().decode(Reply<Result>.self, from: reply).result
-        } catch {
-            throw CodexConnectionFailure.invalidResponse
         }
     }
 
@@ -130,7 +137,27 @@ actor CodexConnection {
             } else {
                 resolve(id, with: .success(frame))
             }
-        } else if case .dropped = eventContinuation.yield(frame) {
+        } else {
+            enqueue(frame)
+        }
+    }
+
+    private func enqueue(_ frame: Data) {
+        switch eventContinuation.yield(frame) {
+        case let .enqueued(remainingCapacity):
+            queuedFrameSizes.append(frame.count)
+            // Capacity is sampled after the yield. Earlier frames have already
+            // been consumed when there is more room than their recorded count.
+            let bufferedCount = Self.eventLimit - remainingCapacity
+            queuedFrameSizes.removeFirst(max(0, queuedFrameSizes.count - bufferedCount))
+            if queuedFrameSizes.reduce(0, +) > Self.eventByteLimit {
+                finish(with: .eventBufferFull)
+            }
+        case .dropped:
+            finish(with: .eventBufferFull)
+        case .terminated:
+            break
+        @unknown default:
             finish(with: .eventBufferFull)
         }
     }

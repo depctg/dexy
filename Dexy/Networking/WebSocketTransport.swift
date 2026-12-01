@@ -15,6 +15,7 @@ struct WebSocketTransport: BackendTransport {
         let request = try Self.request(for: target, credentials: credentials)
         session = URLSession(configuration: Self.configuration(for: target.proxy), delegate: RefuseRedirects(), delegateQueue: nil)
         socket = session.webSocketTask(with: request)
+        socket.maximumMessageSize = 16 * 1024 * 1024
         socket.resume()
     }
 

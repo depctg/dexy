@@ -1,6 +1,6 @@
 # Dexy
 
-Dexy is a native SwiftUI iPhone client for coding-agent backends. Settings can save targets and verify reachability by initializing a Codex app-server connection. The conversation currently displays bundled examples. See the [design milestones](docs/design.md#implementation-milestones) for live session work.
+Dexy is a native SwiftUI iPhone client for coding-agent backends. Add a Codex app-server in Settings, then open Recents to see the server’s sessions. You can start or resume a session, load older messages, send text, and stop an active turn. Bundled examples are available before you add a server. See the [design milestones](docs/design.md#implementation-milestones).
 
 ## Develop
 
@@ -8,7 +8,7 @@ Use Xcode 27.1 or later and an iPhone simulator. Open `Dexy.xcodeproj`, select t
 
 ```sh
 ./scripts/check
-# Exercise an authenticated connection to an isolated local Codex app-server
+# Exercise a local Codex app-server and its shared TUI history
 ./scripts/check --local-codex
 # Or choose a specific simulator
 ./scripts/check 'platform=iOS Simulator,name=iPhone Duo,OS=latest'
@@ -38,4 +38,4 @@ ingress:
 
 Protect `codex.example.com` with an Access Service Auth policy for a service token. In Dexy, open **Settings → Add Server**, enter `wss://codex.example.com`, the Access client ID and secret, and the backend bearer token. Select **Test Connection** before saving. The Access credentials and backend bearer token are distinct and stored in Keychain. [Cloudflare Access service tokens](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/)
 
-For development in the simulator, use `ws://127.0.0.1:4500` with a locally running server. The `--local-codex` check starts its own loopback-only app-server with an isolated history store.
+For development in the simulator, use `ws://127.0.0.1:4500` with a locally running server. To see your TUI sessions, run the server with the same Codex history store as the TUI. The `--local-codex` check runs an isolated loopback app-server and uses a real TUI to seed the shared history. A local model fixture supplies deterministic responses without an OpenAI account.

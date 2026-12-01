@@ -1,0 +1,27 @@
+set timeout 25
+set stty_init "rows 34 columns 120"
+set endpoint [lindex $argv 0]
+set workspace [lindex $argv 1]
+
+if {[llength $argv] == 3} {
+    set thread [lindex $argv 2]
+    spawn -noecho codex resume $thread --no-alt-screen --remote $endpoint --remote-auth-token-env DEXY_FIXTURE_BEARER -C $workspace
+    set expected "Dexy created this thread from the simulator."
+} else {
+    spawn -noecho codex --no-alt-screen --remote $endpoint --remote-auth-token-env DEXY_FIXTURE_BEARER -C $workspace "Dexy shared TUI history fixture"
+    set expected "Dexy fixture response from local Codex."
+}
+expect {
+    -exact $expected {}
+    timeout { exit 1 }
+    eof { exit 1 }
+}
+send -- "/exit"
+after 200
+send -- "\r"
+expect {
+    eof {}
+    timeout { exit 1 }
+}
+set status [wait]
+exit [lindex $status 3]

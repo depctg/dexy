@@ -10,6 +10,7 @@ final class ServerStore {
 
     private(set) var targets: [TargetServer]
     private(set) var diagnostics: [UUID: ConnectionDiagnostic] = [:]
+    private(set) var revision = 0
 
     init(defaults: UserDefaults = .standard, keychain: TargetKeychain = TargetKeychain()) {
         self.defaults = defaults
@@ -40,6 +41,7 @@ final class ServerStore {
         if let previous, previous.endpoint != target.endpoint {
             try? keychain.remove(for: previous)
         }
+        revision += 1
     }
 
     func remove(_ target: TargetServer) throws {
@@ -49,6 +51,20 @@ final class ServerStore {
         defaults.set(data, forKey: Self.storageKey)
         targets = updated
         diagnostics.removeValue(forKey: target.id)
+        revision += 1
+    }
+
+    func connect(to target: TargetServer) async throws -> CodexBackend {
+        do {
+            let backend = try await connect(to: target, credentials: credentials(for: target))
+            if targets.contains(target) { diagnostics[target.id] = .connected(version: backend.serverVersion) }
+            return backend
+        } catch {
+            if !Task.isCancelled, targets.contains(target) {
+                diagnostics[target.id] = .failed(error.localizedDescription)
+            }
+            throw error
+        }
     }
 
     func connect(to target: TargetServer, credentials: TargetCredentials) async throws -> CodexBackend {

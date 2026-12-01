@@ -1,12 +1,17 @@
 import SwiftUI
 
-struct SessionView: View {
+struct SessionView<Footer: View>: View {
     let title: String
-    let messages: [AppMessage]
+    let entries: [TranscriptEntry]
+    var loadEarlier: (() -> Void)?
+    var atLatest = false
+    var followTurn = false
+    @ViewBuilder let footer: () -> Footer
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var preview: AppPreview?
-    @State private var scrollPosition: Int?
+    @State private var scrollPosition: String?
+    @State private var nearLatest = true
 
     var body: some View {
         sessionLayout
@@ -66,10 +71,14 @@ struct SessionView: View {
     private var conversation: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
-                ForEach(messages.indices, id: \.self) { index in
+                if let loadEarlier {
+                    Button("Load Earlier Messages", action: loadEarlier)
+                        .frame(maxWidth: .infinity)
+                }
+                ForEach(entries) { entry in
                     VStack(alignment: .leading, spacing: 16) {
-                        if index > 0 { Divider() }
-                        MessageView(message: messages[index]) { preview = $0 }
+                        if entry.id != entries.first?.id { Divider() }
+                        MessageView(message: entry.message) { preview = $0 }
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
@@ -77,7 +86,20 @@ struct SessionView: View {
             .scrollTargetLayout()
             .padding(20)
         }
-        .scrollPosition(id: $scrollPosition, anchor: .top)
+        .defaultScrollAnchor(atLatest ? .bottom : .top, for: .initialOffset)
+        .scrollPosition(id: $scrollPosition)
+        .onScrollGeometryChange(for: Bool.self) { geometry in
+            geometry.contentSize.height - geometry.visibleRect.maxY <= 72
+        } action: { _, nearLatest in
+            self.nearLatest = nearLatest
+        }
+        .onChange(of: entries.last?.id) { previous, id in
+            if let id, (followTurn && nearLatest) || (atLatest && previous == nil) {
+                scrollPosition = id
+            }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0, content: footer)
+        .scrollDismissesKeyboard(.interactively)
         .accessibilityIdentifier("transcript")
     }
 
@@ -113,5 +135,15 @@ struct SessionView: View {
                 .accessibilityIdentifier("previewContent")
         }
         .background(.background)
+    }
+}
+
+extension SessionView where Footer == EmptyView {
+    init(title: String, messages: [AppMessage]) {
+        self.init(
+            title: title,
+            entries: messages.enumerated().map { TranscriptEntry(id: String($0.offset), message: $0.element) },
+            footer: { EmptyView() }
+        )
     }
 }

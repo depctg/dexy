@@ -4,7 +4,19 @@ The connection test sends `initialize` with Dexy’s client identity, reads the 
 
 Foundation supplies WebSocket framing and JSON encoding. The Codex connection handles its versionless envelopes directly. The evaluated [ChimeHQ JSONRPC parser](https://github.com/ChimeHQ/JSONRPC/blob/0.9.2/Sources/JSONRPC/Protocol.swift) requires the standard `jsonrpc` field on incoming frames.
 
-`CodexMessage` retains the original frame and provides a readable JSON fallback. `CodexSessionPlugin` interprets Codex methods and fields for presentation. The session renderer currently uses bundled v2 examples.
+## Shared sessions
+
+Home calls `thread/list` in updated-time order and follows server cursors. Dexy leaves the source filter at the app-server default for interactive sessions. A local TUI can persist a thread with source `vscode` and originator `codex-tui` on CLI 0.172.0, so the client avoids classifying TUI sessions by the source field. The same history store supplies both Dexy and the TUI.
+
+Dexy creates sessions with `thread/start` and opens existing sessions with `thread/resume` and `excludeTurns: true`. The transcript reads `thread/items/list` in descending pages for paginated history and `thread/turns/list` with full items for legacy history. Archived sessions use `thread/read` and are displayed read-only.
+
+History replies can exceed Foundation’s default 1 MiB WebSocket frame limit. Dexy accepts frames up to 16 MiB and bounds the unread event queue by count and bytes.
+
+`turn/start` acknowledges submission before the turn is necessarily active. Dexy waits for `turn/started` before offering Stop, then uses `turn/interrupt` with the active turn ID. A completion event that arrives before the submission reply takes precedence.
+
+## Transcript
+
+`CodexMessage` retains the original frame and provides a readable JSON fallback. `CodexSessionPlugin` interprets Codex methods and fields for presentation. Live conversations render completed items alongside the bundled v2 examples.
 
 | Backend message | App presentation |
 | --- | --- |

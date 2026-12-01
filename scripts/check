@@ -39,10 +39,15 @@ if $local_codex; then
     mkdir -p .build
     dexy_local_dir=$(mktemp -d "$PWD/.build/local-codex.XXXXXX")
     dexy_server_pid=
+    dexy_model_pid=
     cleanup() {
         if [[ -n "$dexy_server_pid" ]]; then
             kill "$dexy_server_pid" 2>/dev/null || true
             wait "$dexy_server_pid" 2>/dev/null || true
+        fi
+        if [[ -n "$dexy_model_pid" ]]; then
+            kill "$dexy_model_pid" 2>/dev/null || true
+            wait "$dexy_model_pid" 2>/dev/null || true
         fi
         rm -rf "$dexy_local_dir"
     }
@@ -50,7 +55,20 @@ if $local_codex; then
     trap 'exit 130' INT
     trap 'exit 143' TERM
 
-    mkdir "$dexy_local_dir/state"
+    mkdir "$dexy_local_dir/state" "$dexy_local_dir/workspace"
+    /usr/bin/python3 scripts/local-codex-model.py "$dexy_local_dir/state/config.toml" "$dexy_local_dir/workspace" \
+        > "$dexy_local_dir/model.ready" 2> "$dexy_local_dir/model.log" &
+    dexy_model_pid=$!
+    for ((attempt = 0; attempt < 50; attempt++)); do
+        if [[ -s "$dexy_local_dir/model.ready" ]]; then break; fi
+        if ! kill -0 "$dexy_model_pid" 2>/dev/null; then break; fi
+        sleep 0.2
+    done
+    if [[ ! -s "$dexy_local_dir/model.ready" ]]; then
+        printf '%s\n' 'The local model fixture did not start.' >&2
+        tail -20 "$dexy_local_dir/model.log" >&2
+        exit 1
+    fi
     openssl rand -hex 32 > "$dexy_local_dir/token"
     env -u OPENAI_API_KEY -u CODEX_API_KEY CODEX_HOME="$dexy_local_dir/state" codex app-server \
         --listen ws://127.0.0.1:0 --ws-auth capability-token \
@@ -69,8 +87,17 @@ if $local_codex; then
         tail -20 "$dexy_local_dir/server.log" >&2
         exit 1
     fi
+    if ! env -u OPENAI_API_KEY -u CODEX_API_KEY -u CODEX_INTERNAL_ORIGINATOR_OVERRIDE \
+        CODEX_HOME="$dexy_local_dir/state" DEXY_FIXTURE_BEARER="$(cat "$dexy_local_dir/token")" \
+        /usr/bin/expect scripts/codex-tui-history.exp "$dexy_endpoint" "$dexy_local_dir/workspace" \
+        > "$dexy_local_dir/tui.log" 2>&1; then
+        printf '%s\n' 'The Codex TUI could not seed a shared session.' >&2
+        tail -12 "$dexy_local_dir/tui.log" >&2
+        exit 1
+    fi
     export TEST_RUNNER_DEXY_LOCAL_CODEX_ENDPOINT="$dexy_endpoint"
     export TEST_RUNNER_DEXY_LOCAL_CODEX_TOKEN="$(cat "$dexy_local_dir/token")"
+    export TEST_RUNNER_DEXY_LOCAL_CODEX_WORKSPACE="$dexy_local_dir/workspace"
 fi
 
 xcodebuild test \
@@ -79,3 +106,30 @@ xcodebuild test \
     -destination "$destination" \
     -derivedDataPath .build/DerivedData \
     -parallel-testing-enabled NO
+
+if $local_codex; then
+    dexy_created_thread=$(/usr/bin/python3 - "$dexy_local_dir/state" <<'PY'
+import json
+from pathlib import Path
+import sys
+
+for rollout in (Path(sys.argv[1]) / "sessions").rglob("rollout-*.jsonl"):
+    with rollout.open(encoding="utf-8") as messages:
+        session = json.loads(next(messages))["payload"]
+        if any("Dexy created this thread from the simulator." in line for line in messages):
+            print(session["id"])
+            break
+else:
+    sys.exit("The Dexy-created thread is missing from the shared Codex store.")
+PY
+    )
+    if ! env -u OPENAI_API_KEY -u CODEX_API_KEY -u CODEX_INTERNAL_ORIGINATOR_OVERRIDE \
+        CODEX_HOME="$dexy_local_dir/state" DEXY_FIXTURE_BEARER="$(cat "$dexy_local_dir/token")" \
+        /usr/bin/expect scripts/codex-tui-history.exp "$dexy_endpoint" "$dexy_local_dir/workspace" "$dexy_created_thread" \
+        > "$dexy_local_dir/tui-resume.log" 2>&1; then
+        printf '%s\n' 'The TUI could not open the Dexy-created session.' >&2
+        tail -12 "$dexy_local_dir/tui-resume.log" >&2
+        exit 1
+    fi
+    printf '%s\n' 'The Codex TUI opened the thread created by Dexy.'
+fi

@@ -16,3 +16,8 @@ struct AppPreview: Equatable {
     let title: String
     let text: String
 }
+
+struct TranscriptEntry: Identifiable, Equatable {
+    let id: String
+    var message: AppMessage
+}
