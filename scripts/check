@@ -95,9 +95,27 @@ if $local_codex; then
         tail -12 "$dexy_local_dir/tui.log" >&2
         exit 1
     fi
+    fixture_thread() {
+        /usr/bin/python3 - "$dexy_local_dir/state" "$1" <<'PY'
+import json
+from pathlib import Path
+import sys
+
+for rollout in (Path(sys.argv[1]) / "sessions").rglob("rollout-*.jsonl"):
+    with rollout.open(encoding="utf-8") as messages:
+        session = json.loads(next(messages))["payload"]
+        if any(sys.argv[2] in line for line in messages):
+            print(session["id"])
+            break
+else:
+    sys.exit("The fixture thread is missing from the shared Codex store.")
+PY
+    }
+    dexy_tui_thread=$(fixture_thread 'Dexy shared TUI history fixture')
     export TEST_RUNNER_DEXY_LOCAL_CODEX_ENDPOINT="$dexy_endpoint"
     export TEST_RUNNER_DEXY_LOCAL_CODEX_TOKEN="$(cat "$dexy_local_dir/token")"
     export TEST_RUNNER_DEXY_LOCAL_CODEX_WORKSPACE="$dexy_local_dir/workspace"
+    export TEST_RUNNER_DEXY_LOCAL_CODEX_TUI_ID="$dexy_tui_thread"
 fi
 
 DEXY_LOCAL_CODEX_ENDPOINT="${TEST_RUNNER_DEXY_LOCAL_CODEX_ENDPOINT:-}" \
@@ -112,21 +130,7 @@ xcodebuild test \
     -parallel-testing-enabled NO
 
 if $local_codex; then
-    dexy_created_thread=$(/usr/bin/python3 - "$dexy_local_dir/state" <<'PY'
-import json
-from pathlib import Path
-import sys
-
-for rollout in (Path(sys.argv[1]) / "sessions").rglob("rollout-*.jsonl"):
-    with rollout.open(encoding="utf-8") as messages:
-        session = json.loads(next(messages))["payload"]
-        if any("Dexy created this thread from the simulator." in line for line in messages):
-            print(session["id"])
-            break
-else:
-    sys.exit("The Dexy-created thread is missing from the shared Codex store.")
-PY
-    )
+    dexy_created_thread=$(fixture_thread 'Dexy created this thread from the simulator.')
     if ! env -u OPENAI_API_KEY -u CODEX_API_KEY -u CODEX_INTERNAL_ORIGINATOR_OVERRIDE \
         CODEX_HOME="$dexy_local_dir/state" DEXY_FIXTURE_BEARER="$(cat "$dexy_local_dir/token")" \
         /usr/bin/expect scripts/codex-tui-history.exp "$dexy_endpoint" "$dexy_local_dir/workspace" "$dexy_created_thread" \

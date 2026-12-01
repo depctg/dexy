@@ -8,6 +8,7 @@ struct LiveSessionView: View {
     @State private var retry = 0
     @State private var pickedPhoto: PhotosPickerItem?
     @State private var importingPhoto = false
+    @FocusState private var composerFocused: Bool
 
     init(target: TargetServer, threadID: String? = nil, title: String = "New Session", archived: Bool = false) {
         _session = State(initialValue: LiveSession(target: target, threadID: threadID, title: title, archived: archived))
@@ -69,6 +70,7 @@ struct LiveSessionView: View {
                 }
                 ForEach(session.matchingCommands) { command in
                     Button {
+                        composerFocused = false
                         Task { await session.run(command) }
                     } label: {
                         VStack(alignment: .leading, spacing: 3) {
@@ -89,6 +91,7 @@ struct LiveSessionView: View {
                     }
                     TextField("Message", text: $session.draft, axis: .vertical)
                         .lineLimit(1...6)
+                        .focused($composerFocused)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 10)
                         .background(.fill.tertiary, in: .rect(cornerRadius: 16))
@@ -103,6 +106,7 @@ struct LiveSessionView: View {
                             .accessibilityLabel("Starting turn")
                     } else {
                         Button("Send", systemImage: "arrow.up") {
+                            composerFocused = false
                             Task { await session.send() }
                         }
                         .disabled(!session.canSend || photoPending)

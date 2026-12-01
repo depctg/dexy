@@ -10,8 +10,13 @@ struct SessionView<Footer: View>: View {
     @ViewBuilder let footer: () -> Footer
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #if DEBUG
+    @Environment(\.toggleTestLayout) private var toggleTestLayout
+    #endif
     @State private var preview: AppPreview?
     @State private var previewState: PreviewPane.State = .loading
+    @State private var showsCompactPreview = false
+    @State private var movingPreviewToColumn = false
     @State private var scrollPosition = ScrollPosition(idType: String.self)
     @State private var followingLatest = true
     @State private var scrollingByTouch = false
@@ -20,20 +25,36 @@ struct SessionView<Footer: View>: View {
     var body: some View {
         sessionLayout
             .task(id: preview) { await preparePreview() }
+            .onChange(of: horizontalSizeClass) { _, sizeClass in
+                if sizeClass == .regular, showsCompactPreview { movingPreviewToColumn = true }
+                showsCompactPreview = sizeClass != .regular && preview != nil
+            }
             .onChange(of: pendingInputIDs) {
                 inputDrafts = inputDrafts.filter { pendingInputIDs.contains($0.key) }
             }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
-            .sheet(isPresented: compactPreviewPresented) {
+            #if DEBUG
+            .toolbar {
+                if toggleTestLayout != nil, horizontalSizeClass == .regular, preview != nil {
+                    ToolbarItem(placement: .topBarTrailing) { testLayoutButton }
+                }
+            }
+            #endif
+            .sheet(isPresented: $showsCompactPreview, onDismiss: compactPreviewDismissed) {
                 if let preview {
                     NavigationStack {
                         previewContent(preview)
                             .navigationTitle(preview.title)
                             .navigationBarTitleDisplayMode(.inline)
                             .toolbar {
+                                #if DEBUG
+                                if toggleTestLayout != nil {
+                                    ToolbarItem(placement: .cancellationAction) { testLayoutButton }
+                                }
+                                #endif
                                 ToolbarItem(placement: .confirmationAction) {
-                                    Button("Done") { self.preview = nil }
+                                    Button("Done", action: closePreview)
                                         .accessibilityIdentifier("closePreview")
                                 }
                             }
@@ -42,35 +63,48 @@ struct SessionView<Footer: View>: View {
             }
     }
 
-    private var compactPreviewPresented: Binding<Bool> {
-        Binding {
-            horizontalSizeClass != .regular && preview != nil
-        } set: { isPresented in
-            if !isPresented && horizontalSizeClass != .regular {
-                preview = nil
-            }
+    #if DEBUG
+    private var testLayoutButton: some View {
+        Button("Change Layout", systemImage: "rectangle.split.2x1") { toggleTestLayout?() }
+            .labelStyle(.iconOnly)
+            .accessibilityIdentifier("testChangeLayout")
+    }
+    #endif
+
+    private func compactPreviewDismissed() {
+        if movingPreviewToColumn {
+            movingPreviewToColumn = false
+        } else if !showsCompactPreview {
+            preview = nil
         }
     }
 
     @ViewBuilder
     private var sessionLayout: some View {
         if let preview, horizontalSizeClass == .regular {
-            if #available(iOS 27.1, *) {
-                ArrangementView {
-                    conversation
-                } secondary: {
-                    previewColumn(preview)
-                }
-                .arrangementViewStyle(.split.axes(.horizontal))
-            } else {
-                HStack(spacing: 0) {
-                    conversation
-                        .frame(maxWidth: .infinity)
-                    Divider()
-                    previewColumn(preview)
-                        .frame(maxWidth: .infinity)
+            GeometryReader { proxy in
+                if #available(iOS 27.1, *),
+                   proxy.size.width > proxy.size.height || !proxy.reservedRegions(kind: .division).isEmpty {
+                    ArrangementView {
+                        conversation
+                    } secondary: {
+                        previewColumn(preview)
+                    }
+                    .arrangementViewStyle(.split)
+                } else {
+                    HStack(spacing: 0) {
+                        conversation
+                            .frame(maxWidth: .infinity)
+                        Divider()
+                        previewColumn(preview)
+                            .frame(maxWidth: .infinity)
+                    }
                 }
             }
+            #if DEBUG
+            // Give ArrangementView a wide canvas when the UI test simulates the inner display.
+            .frame(maxHeight: toggleTestLayout == nil ? .infinity : 300)
+            #endif
         } else {
             conversation
         }
@@ -113,12 +147,12 @@ struct SessionView<Footer: View>: View {
             if scrollingByTouch {
                 followingLatest = new.nearLatest
             } else if atLatest && followingLatest && old.height != new.height {
-                scrollPosition.scrollTo(edge: .bottom)
+                scrollPosition.scrollTo(y: new.height)
             }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0, content: footer)
         .scrollDismissesKeyboard(.interactively)
         .accessibilityIdentifier("transcript")
+        .safeAreaInset(edge: .bottom, spacing: 0, content: footer)
     }
 
     private struct TranscriptGeometry: Equatable {
@@ -153,9 +187,7 @@ struct SessionView<Footer: View>: View {
                     .font(.headline)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
-                Button {
-                    self.preview = nil
-                } label: {
+                Button(action: closePreview) {
                     Label("Close Preview", systemImage: "xmark")
                         .labelStyle(.iconOnly)
                         .frame(minWidth: 44, minHeight: 44)
@@ -176,6 +208,12 @@ struct SessionView<Footer: View>: View {
         guard preview != request else { return }
         previewState = .loading
         preview = request
+        showsCompactPreview = horizontalSizeClass != .regular
+    }
+
+    private func closePreview() {
+        preview = nil
+        showsCompactPreview = false
     }
 
     private func preparePreview() async {

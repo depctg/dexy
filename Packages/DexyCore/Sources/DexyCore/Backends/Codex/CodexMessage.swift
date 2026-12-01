@@ -88,7 +88,8 @@ public struct CodexMessage {
             }
         case "warning":
             if let text = params["message"] as? String { return .notice(text) }
-        case "thread/started", "thread/status/changed", "thread/tokenUsage/updated", "account/rateLimits/updated",
+        case "thread/started", "thread/status/changed", "thread/readState/changed",
+             "thread/tokenUsage/updated", "account/rateLimits/updated",
              "remoteControl/status/changed", "item/reasoning/summaryPartAdded", "item/reasoning/textDelta":
             return .metadata
         default:

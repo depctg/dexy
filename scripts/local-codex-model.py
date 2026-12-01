@@ -26,6 +26,8 @@ class FixtureModel(BaseHTTPRequestHandler):
         text = "Dexy fixture response from local Codex."
         if any(part.get("type") == "input_image" for part in latest_user.get("content", [])):
             text = "Dexy fixture received an image."
+        if "Show the preview fixture." in prompt:
+            text = "Here is the [fixture report](preview.txt)."
         item = {
             "id": f"msg_{uuid.uuid4().hex}",
             "type": "message",
