@@ -3,6 +3,12 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
+local_codex=false
+if [[ ${1:-} == --local-codex ]]; then
+    local_codex=true
+    shift
+fi
+
 destination=${1:-}
 if [[ -z "$destination" ]]; then
     device_id=$(xcrun simctl list devices available --json | /usr/bin/python3 -c '
@@ -28,7 +34,46 @@ print(device["udid"])
     destination="platform=iOS Simulator,id=$device_id"
 fi
 
-exec xcodebuild test \
+if $local_codex; then
+    umask 077
+    mkdir -p .build
+    dexy_local_dir=$(mktemp -d "$PWD/.build/local-codex.XXXXXX")
+    dexy_server_pid=
+    cleanup() {
+        if [[ -n "$dexy_server_pid" ]]; then
+            kill "$dexy_server_pid" 2>/dev/null || true
+            wait "$dexy_server_pid" 2>/dev/null || true
+        fi
+        rm -rf "$dexy_local_dir"
+    }
+    trap cleanup EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+
+    mkdir "$dexy_local_dir/state"
+    openssl rand -hex 32 > "$dexy_local_dir/token"
+    env -u OPENAI_API_KEY -u CODEX_API_KEY CODEX_HOME="$dexy_local_dir/state" codex app-server \
+        --listen ws://127.0.0.1:0 --ws-auth capability-token \
+        --ws-token-file "$dexy_local_dir/token" > "$dexy_local_dir/server.log" 2>&1 &
+    dexy_server_pid=$!
+
+    dexy_endpoint=
+    for ((attempt = 0; attempt < 50; attempt++)); do
+        dexy_endpoint=$(awk '/listening on: ws:\/\/127[.]0[.]0[.]1:/ { print $NF; exit }' "$dexy_local_dir/server.log")
+        if [[ -n "$dexy_endpoint" ]]; then break; fi
+        if ! kill -0 "$dexy_server_pid" 2>/dev/null; then break; fi
+        sleep 0.2
+    done
+    if [[ -z "$dexy_endpoint" ]]; then
+        printf '%s\n' 'The local Codex app-server did not start.' >&2
+        tail -20 "$dexy_local_dir/server.log" >&2
+        exit 1
+    fi
+    export TEST_RUNNER_DEXY_LOCAL_CODEX_ENDPOINT="$dexy_endpoint"
+    export TEST_RUNNER_DEXY_LOCAL_CODEX_TOKEN="$(cat "$dexy_local_dir/token")"
+fi
+
+xcodebuild test \
     -project Dexy.xcodeproj \
     -scheme Dexy \
     -destination "$destination" \

@@ -1,6 +1,10 @@
 # Codex app-server
 
-The initial client consumes bundled examples of the v2 message schema. `CodexMessage` retains the original frame and provides a readable JSON fallback. `CodexSessionPlugin` is the only layer that interprets Codex methods and fields for presentation.
+The connection test sends `initialize` with Dexy’s client identity, reads the server version from the returned user agent, and acknowledges with the `initialized` notification. App-server exchanges one JSON object per WebSocket text frame. It omits the `jsonrpc` field. Requests correlate with replies through integer or string IDs, while server notifications and requests arrive on the same connection.
+
+Foundation supplies WebSocket framing and JSON encoding. The Codex connection handles its versionless envelopes directly. The evaluated [ChimeHQ JSONRPC parser](https://github.com/ChimeHQ/JSONRPC/blob/0.9.2/Sources/JSONRPC/Protocol.swift) requires the standard `jsonrpc` field on incoming frames.
+
+`CodexMessage` retains the original frame and provides a readable JSON fallback. `CodexSessionPlugin` interprets Codex methods and fields for presentation. The session renderer currently uses bundled v2 examples.
 
 | Backend message | App presentation |
 | --- | --- |

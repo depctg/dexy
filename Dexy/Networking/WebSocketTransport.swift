@@ -1,0 +1,79 @@
+import Foundation
+import Network
+
+protocol BackendTransport: Sendable {
+    func send(_ frame: Data) async throws
+    func receive() async throws -> Data
+    func close()
+}
+
+struct WebSocketTransport: BackendTransport {
+    private let session: URLSession
+    private let socket: URLSessionWebSocketTask
+
+    init(target: TargetServer, credentials: TargetCredentials) throws {
+        let request = try Self.request(for: target, credentials: credentials)
+        session = URLSession(configuration: Self.configuration(for: target.proxy), delegate: RefuseRedirects(), delegateQueue: nil)
+        socket = session.webSocketTask(with: request)
+        socket.resume()
+    }
+
+    static func request(for target: TargetServer, credentials: TargetCredentials) throws -> URLRequest {
+        let endpoint = try TargetServer.webSocketURL(target.endpoint.absoluteString)
+        if endpoint.scheme == "ws" && target.proxy != nil {
+            throw TargetConfigurationError.insecureProxy
+        }
+        var request = URLRequest(url: endpoint, timeoutInterval: 15)
+        try credentials.apply(to: &request)
+        return request
+    }
+
+    static func configuration(for proxy: TargetProxy?) -> URLSessionConfiguration {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpCookieStorage = nil
+        configuration.httpShouldSetCookies = false
+        configuration.urlCredentialStorage = nil
+        if let proxy, let port = NWEndpoint.Port(rawValue: proxy.port) {
+            let endpoint = NWEndpoint.hostPort(host: NWEndpoint.Host(proxy.host), port: port)
+            var explicitProxy = switch proxy.kind {
+            case .httpConnect: ProxyConfiguration(httpCONNECTProxy: endpoint)
+            case .socks5: ProxyConfiguration(socksv5Proxy: endpoint)
+            }
+            explicitProxy.allowFailover = false
+            configuration.proxyConfigurations = [explicitProxy]
+        }
+        return configuration
+    }
+
+    func send(_ frame: Data) async throws {
+        try await socket.send(.string(String(decoding: frame, as: UTF8.self)))
+    }
+
+    func receive() async throws -> Data {
+        switch try await socket.receive() {
+        case let .string(frame):
+            return Data(frame.utf8)
+        case let .data(frame):
+            return frame
+        @unknown default:
+            throw URLError(.cannotDecodeContentData)
+        }
+    }
+
+    func close() {
+        socket.cancel(with: .goingAway, reason: nil)
+        session.invalidateAndCancel()
+    }
+}
+
+private final class RefuseRedirects: NSObject, URLSessionTaskDelegate {
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping @Sendable (URLRequest?) -> Void
+    ) {
+        completionHandler(nil)
+    }
+}

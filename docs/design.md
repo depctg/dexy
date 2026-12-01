@@ -19,6 +19,14 @@ Core principles:
 
 The app should feel like a native iOS application, not a terminal or desktop UI compressed onto a phone.
 
+### Implementation milestones
+
+1. **Reach Codex.** Add saved targets, Keychain-backed authentication, system and explicit proxies, a WebSocket transport, and a connection test that completes the app-server handshake. Verify an authenticated connection from the simulator to a local app-server.
+2. **Work with sessions.** Show recent threads grouped by target. Create and resume threads, load their full history, and send and interrupt turns. Verify each operation against the local server, including a thread persisted by the Codex TUI.
+3. **Render a live turn.** Stream assistant text and tool activity into the message tree. Render reasoning, Markdown, code, approvals, and structured input. Resolve requests and keep unknown messages readable. Verify live events and replies.
+4. **Handle resources and adapt.** Add app-server file previews, supported attachments, and mobile command completion. Verify the compact and expanded session layouts and state preservation across Duo poses.
+5. **Verify the client as a whole.** Run the standard checks, exercise the complete session workflow against local app-server, and record verified compatibility and the operator connection setup.
+
 ---
 
 # 2. Architecture
@@ -294,6 +302,10 @@ Show only useful information:
 
 Avoid turning Home into an infrastructure dashboard.
 
+### Shared local Codex history
+
+When Dexy connects to a local app-server that uses the same Codex history store as the TUI, users must be able to find, read, and resume TUI-created sessions. Sessions created in Dexy must also appear in the TUI. Use the server's persisted history and page through both the thread list and the items within a session so older threads and turns remain accessible.
+
 ---
 
 # 8. Session
@@ -531,8 +543,9 @@ framework built for hypothetical future requirements
 
 Rules:
 
-- prefer Apple frameworks;
-- minimize dependencies;
+- use Apple frameworks when they already provide the needed capability;
+- use established, actively maintained third-party libraries when they fit a common problem and avoid duplicating proven work;
+- favor dependencies with industry or community adoption, compatible licenses, and a track record of fixing issues;
 - use Swift concurrency;
 - keep networking independent;
 - keep protocol code inside backend modules;

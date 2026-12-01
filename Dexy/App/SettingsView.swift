@@ -1,19 +1,51 @@
 import SwiftUI
 
 struct SettingsView: View {
+    @Environment(ServerStore.self) private var store
+    @State private var deletionError = ""
+    @State private var showDeletionError = false
+
     var body: some View {
         Form {
             Section("Servers") {
-                ForEach(DemoServer.examples) { server in
-                    LabeledContent(server.name, value: "Example")
+                ForEach(store.targets) { target in
+                    NavigationLink {
+                        ServerEditor(target: target)
+                    } label: {
+                        Text(target.name)
+                    }
+                    .swipeActions(allowsFullSwipe: false) {
+                        Button("Delete", role: .destructive) {
+                            do {
+                                try store.remove(target)
+                            } catch {
+                                deletionError = error.localizedDescription
+                                showDeletionError = true
+                            }
+                        }
+                    }
+                }
+                NavigationLink {
+                    ServerEditor()
+                } label: {
+                    Label("Add Server", systemImage: "plus")
                 }
             }
             Section("Diagnostics") {
-                LabeledContent("Connection", value: "Offline examples")
-                    .accessibilityIdentifier("connectionStatus")
-                LabeledContent("Backend format", value: "Codex app-server")
+                if store.targets.isEmpty {
+                    LabeledContent("Connection", value: "Offline examples")
+                        .accessibilityIdentifier("connectionStatus")
+                }
+                ForEach(store.targets) { target in
+                    LabeledContent(target.name, value: store.diagnostics[target.id]?.status ?? "Connection untested")
+                }
             }
         }
         .navigationTitle("Settings")
+        .alert("Couldn’t Delete Server", isPresented: $showDeletionError) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(deletionError)
+        }
     }
 }
