@@ -1,5 +1,6 @@
 import DexyCore
 import Foundation
+import PDFKit
 import Testing
 @testable import Dexy
 
@@ -110,6 +111,105 @@ struct LocalCodexTests {
         #expect(result.streamedText)
     }
 
+    @Test @MainActor func retrievesTextImagesAndPDFFilesThroughThePreviewPlugin() async throws {
+        let backend = try await connect()
+        let workspace = try #require(ProcessInfo.processInfo.environment["DEXY_LOCAL_CODEX_WORKSPACE"])
+        let session = try await backend.createSession(workingDirectory: workspace)
+        let plugin = BackendKind.codex.makeSessionPlugin(session: session, capabilities: backend.capabilities)
+
+        for name in ["preview.txt", "preview.png", "preview.pdf"] {
+            let relativeLink = try #require(URL(string: name + "#L1"))
+            let request = try #require(CodexPreviews.reference(for: relativeLink, workingDirectory: session.workingDirectory))
+            #expect(request.title == name)
+            let document = try await plugin.loadPreview(request, backend: backend)
+            let rendered = try PreviewPane.prepare(document, title: request.title)
+            switch (name, rendered) {
+            case let ("preview.txt", .text(text)):
+                #expect(text == "Dexy fetched this text from the server.\n")
+            case let ("preview.png", .image(image)):
+                #expect(image.size.width == 1)
+            case let ("preview.pdf", .file(file)):
+                let url = try #require(file.previewItemURL)
+                #expect(url.path != workspace + "/" + name)
+                #expect(PDFDocument(url: url)?.pageCount == 1)
+            default:
+                Issue.record("Unexpected native preview for \(name)")
+            }
+        }
+        await backend.close()
+    }
+
+    @Test func sendsAnImageAndRunsTheContextCompactionCommand() async throws {
+        let backend = try await connect()
+        let workspace = try #require(ProcessInfo.processInfo.environment["DEXY_LOCAL_CODEX_WORKSPACE"])
+        let thread = try await backend.createSession(workingDirectory: workspace)
+        let image = try await backend.readResource(locator: workspace + "/preview.png")
+        let turn = try await backend.send([.text("Describe the attached test image."), .image(data: image, mimeType: "image/png")], to: thread.id)
+        #expect(try await completion(from: backend, turnID: turn.id) == "completed")
+        let history = try await backend.history(for: thread, cursor: nil, limit: 30)
+        #expect(history.items.contains { String(decoding: $0.payload, as: UTF8.self).contains("Dexy fixture received an image.") })
+        var transcript = CodexTranscript(session: thread, capabilities: backend.capabilities)
+        transcript.prepend(history.items)
+        #expect(transcript.entries.contains { entry in
+            guard case let .group(nodes) = entry.message else { return false }
+            return nodes.contains { node in
+                if case .preview = node { return true }
+                return false
+            }
+        })
+
+        let commands = CodexTranscript().commands(for: backend.capabilities)
+        let command = try #require(commands.first(where: { $0.name == "/compact" }))
+        try await backend.run(command.operation, sessionID: thread.id)
+        #expect(try await completion(from: backend, turnID: nil) == "completed")
+        await backend.close()
+    }
+
+    @Test func aLargePreviewDoesNotCloseTheLiveTurnConnection() async throws {
+        let backend = try await connect()
+        let workspace = try #require(ProcessInfo.processInfo.environment["DEXY_LOCAL_CODEX_WORKSPACE"])
+        let session = try await backend.createSession(workingDirectory: workspace)
+        let turn = try await backend.send("Dexy integration wait", to: session.id)
+        await #expect(throws: BackendContentError.resourceTooLarge) {
+            try await backend.readResource(locator: workspace + "/large.txt")
+        }
+        #expect(try await completion(from: backend, turnID: turn.id, interruptThreadID: session.id) == "interrupted")
+        await backend.close()
+    }
+
+    @Test func paginatesHistoryWhenTheDefaultPageIsTooLarge() async throws {
+        let backend = try await connect()
+        let workspace = try #require(ProcessInfo.processInfo.environment["DEXY_LOCAL_CODEX_WORKSPACE"])
+        let session = try await backend.createSession(workingDirectory: workspace)
+        let image = try await backend.readResource(locator: workspace + "/history.png")
+        let photos = Array(repeating: BackendInput.image(data: image, mimeType: "image/png"), count: 3)
+        for index in 1...3 {
+            let turn = try await backend.send([.text("Large fixture attachment \(index).")] + photos, to: session.id)
+            #expect(try await completion(from: backend, turnID: turn.id) == "completed")
+        }
+
+        var cursor: String?
+        var pages = 0
+        var prompts = Set<String>()
+        repeat {
+            let page = try await backend.history(for: session, cursor: cursor, limit: 30)
+            pages += 1
+            for message in page.items {
+                let wire = try CodexMessage(frame: message.payload)
+                let item = wire.params?["item"] as? [String: Any]
+                let content = item?["content"] as? [[String: Any]]
+                for part in content ?? [] {
+                    if let text = part["text"] as? String { prompts.insert(text) }
+                }
+            }
+            cursor = page.nextCursor
+        } while cursor != nil && pages < 6
+        #expect(pages > 1)
+        #expect(cursor == nil)
+        #expect(prompts == Set((1...3).map { "Large fixture attachment \($0)." }))
+        await backend.close()
+    }
+
     private struct InteractionResult: Sendable {
         var replied = false
         var streamedText = false
@@ -167,15 +267,16 @@ struct LocalCodexTests {
         return observed
     }
 
-    private func completion(from backend: any AgentBackend, turnID: String, interruptThreadID: String? = nil) async throws -> String {
+    private func completion(from backend: any AgentBackend, turnID: String?, interruptThreadID: String? = nil) async throws -> String {
         try await withThrowingTaskGroup(of: String.self) { group in
             group.addTask {
                 for try await frame in backend.events {
                     let message = try CodexMessage(frame: frame.payload)
                     guard let turn = message.params?["turn"] as? [String: Any],
-                          turn["id"] as? String == turnID else { continue }
+                          let notifiedID = turn["id"] as? String,
+                          turnID == nil || notifiedID == turnID else { continue }
                     if message.method == "turn/started", let interruptThreadID {
-                        try await backend.interrupt(sessionID: interruptThreadID, turnID: turnID)
+                        try await backend.interrupt(sessionID: interruptThreadID, turnID: notifiedID)
                     } else if message.method == "turn/completed", let status = turn["status"] as? String {
                         return status
                     }
@@ -193,8 +294,11 @@ struct LocalCodexTests {
 
     private func connect() async throws -> any AgentBackend {
         let token = try #require(ProcessInfo.processInfo.environment["DEXY_LOCAL_CODEX_TOKEN"])
-        let socket = try WebSocketTransport(target: localTarget(), credentials: TargetCredentials(bearerToken: token))
-        return try await CodexBackend.connect(transport: socket, clientVersion: "0.1.0")
+        let target = try localTarget()
+        return try await CodexBackend.connect(
+            makeTransport: { try WebSocketTransport(target: target, credentials: TargetCredentials(bearerToken: token)) },
+            clientVersion: "0.1.0"
+        )
     }
 
     private func localTarget() throws -> TargetServer {

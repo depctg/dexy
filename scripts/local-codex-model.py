@@ -1,7 +1,11 @@
 import json
+import random
+import shutil
+import struct
 import sys
 import time
 import uuid
+import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -20,6 +24,8 @@ class FixtureModel(BaseHTTPRequestHandler):
         slow_turn = "Dexy integration wait" in json.dumps(latest_user)
         prompt = json.dumps(latest_user)
         text = "Dexy fixture response from local Codex."
+        if any(part.get("type") == "input_image" for part in latest_user.get("content", [])):
+            text = "Dexy fixture received an image."
         item = {
             "id": f"msg_{uuid.uuid4().hex}",
             "type": "message",
@@ -78,7 +84,27 @@ class FixtureModel(BaseHTTPRequestHandler):
         self.wfile.flush()
 
 
+def large_fixture_image():
+    width = height = 768
+    pixels = random.Random(0).randbytes(width * height * 3)
+    rows = b"".join(b"\0" + pixels[i:i + width * 3] for i in range(0, len(pixels), width * 3))
+
+    def chunk(kind, content):
+        return struct.pack(">I", len(content)) + kind + content + struct.pack(">I", zlib.crc32(kind + content))
+
+    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+
+
 config, workspace = sys.argv[1:]
+fixture_directory = Path(__file__).with_name("fixtures")
+for filename in ("preview.png", "preview.pdf"):
+    shutil.copyfile(fixture_directory / filename, Path(workspace) / filename)
+(Path(workspace) / "preview.txt").write_text("Dexy fetched this text from the server.\n", encoding="utf-8")
+(Path(workspace) / "history.png").write_bytes(large_fixture_image())
+with (Path(workspace) / "large.txt").open("wb") as file:
+    file.truncate(13 * 1024 * 1024)
+
 with ThreadingHTTPServer(("127.0.0.1", 0), FixtureModel) as server:
     Path(config).write_text(
         f"""

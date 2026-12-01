@@ -3,6 +3,8 @@ import Foundation
 
 struct CodexSessionPlugin {
     var previews: [URL: AppPreview] = [:]
+    var supportsRemotePreviews = false
+    var workingDirectory: String?
 
     func interpret(_ message: CodexMessage) -> AppMessage {
         let params = message.params ?? [:]
@@ -32,11 +34,7 @@ struct CodexSessionPlugin {
         switch item["type"] as? String {
         case "userMessage":
             guard let content = item["content"] as? [[String: Any]], !content.isEmpty else { return nil }
-            let paragraphs = content.compactMap { part in
-                part["type"] as? String == "text" ? part["text"] as? String : nil
-            }
-            guard paragraphs.count == content.count else { return nil }
-            return .text(author: "You", body: paragraphs.joined(separator: "\n\n"))
+            return interpretInput(content)
         case "agentMessage":
             guard let text = item["text"] as? String else { return nil }
             return interpretMarkdown(text)
@@ -46,19 +44,66 @@ struct CodexSessionPlugin {
         case "reasoning":
             guard let summary = item["summary"] as? [String], !summary.isEmpty else { return nil }
             return .reasoning(summary.joined(separator: "\n\n"))
+        case "contextCompaction":
+            return .status("Context compaction")
         default:
             return nil
         }
+    }
+
+    private func interpretInput(_ content: [[String: Any]]) -> AppMessage? {
+        var messages: [AppMessage] = []
+        var text: [String] = []
+        for part in content {
+            let type = part["type"] as? String
+            if type == "text", let paragraph = part["text"] as? String {
+                text.append(paragraph)
+                continue
+            }
+            if !text.isEmpty {
+                messages.append(.text(author: "You", body: text.joined(separator: "\n\n")))
+                text.removeAll()
+            }
+            switch type {
+            case "image", "localImage":
+                guard let location = (part["url"] ?? part["path"]) as? String else { return nil }
+                if let image = inlineImage(location) {
+                    messages.append(.preview(image))
+                } else if let url = URL(string: location), let image = preview(for: url) {
+                    messages.append(.preview(image))
+                } else {
+                    messages.append(.status("Image attachment"))
+                }
+            default:
+                return nil
+            }
+        }
+        if !text.isEmpty {
+            messages.append(.text(author: "You", body: text.joined(separator: "\n\n")))
+        }
+        return messages.count == 1 ? messages.first : .group(messages)
+    }
+
+    private func inlineImage(_ location: String) -> AppPreview? {
+        guard let separator = location.firstIndex(of: ","),
+              ["data:image/png;base64", "data:image/jpeg;base64", "data:image/gif;base64", "data:image/webp;base64"]
+                .contains(String(location[..<separator])) else { return nil }
+        let encoded = location[location.index(after: separator)...]
+        let limit = 8 * 1024 * 1024
+        guard encoded.utf8.count <= ((limit + 2) / 3) * 4,
+              let bytes = Data(base64Encoded: String(encoded)), !bytes.isEmpty, bytes.count <= limit else { return nil }
+        return AppPreview(title: "Attached Image", source: .attachedImage(bytes))
     }
 
     private func interpretMarkdown(_ text: String) -> AppMessage {
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .full)
         var markdown = (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
         var attachments: [AppMessage] = []
-        var seen: Set<URL> = []
+        var seen: [AppPreview] = []
         for run in markdown.runs {
-            guard let link = run.link ?? run.imageURL, let preview = previews[link] else { continue }
-            if seen.insert(link).inserted {
+            guard let link = run.link ?? run.imageURL, let preview = preview(for: link) else { continue }
+            if !seen.contains(preview) {
+                seen.append(preview)
                 attachments.append(.preview(preview))
             }
         }
@@ -69,5 +114,9 @@ struct CodexSessionPlugin {
         markdown = markdown.transformingAttributes(\.imageURL) { $0.value = nil }
         let message = AppMessage.markdown(author: "Codex", body: markdown)
         return attachments.isEmpty ? message : .group([message] + attachments)
+    }
+
+    private func preview(for url: URL) -> AppPreview? {
+        previews[url] ?? (supportsRemotePreviews ? CodexPreviews.reference(for: url, workingDirectory: workingDirectory) : nil)
     }
 }

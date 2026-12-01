@@ -95,6 +95,24 @@ struct CodexSessionPluginTests {
         #expect(transcript.reply(for: .approval(id: "number:1", choice: .approve)) == nil)
     }
 
+    @Test func turnsSupportedRemoteLinksIntoDeferredPreviews() throws {
+        let message = try decode(#"{"method":"item/completed","params":{"item":{"type":"agentMessage","text":"[Source](file:///workspace/src/readme.md#L5) [Report](results/preview.pdf) [Image](/workspace/preview.png:3:1) [External](https://example.com/never-download.png)"}}}"#)
+        let plugin = CodexSessionPlugin(supportsRemotePreviews: true, workingDirectory: "/workspace")
+        guard case let .group(messages) = plugin.interpret(message) else {
+            Issue.record("Expected Markdown and deferred file previews")
+            return
+        }
+        let previews = messages.compactMap { node -> AppPreview? in
+            if case let .preview(preview) = node { return preview }
+            return nil
+        }
+        #expect(previews == [
+            AppPreview(title: "readme.md", source: .remote(locator: "/workspace/src/readme.md", kind: .text, fileExtension: "md")),
+            AppPreview(title: "preview.pdf", source: .remote(locator: "/workspace/results/preview.pdf", kind: .document, fileExtension: "pdf")),
+            AppPreview(title: "preview.png", source: .remote(locator: "/workspace/preview.png", kind: .image, fileExtension: "png"))
+        ])
+    }
+
     @Test func loadsEachJSONLFrameEvenWhenItsTextContainsAUnicodeLineSeparator() {
         let session = DemoServer.examples[1].sessions[0]
         let messages = session.messages()

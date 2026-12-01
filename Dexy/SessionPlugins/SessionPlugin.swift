@@ -12,12 +12,22 @@ protocol SessionPlugin {
     mutating func submitted(_ turn: BackendTurn)
     func reply(for action: SessionReply) -> BackendInteractionReply?
     mutating func resolve(_ id: String, status: String)
+    @MainActor func loadPreview(_ request: AppPreview, backend: any AgentBackend) async throws -> PreviewDocument
+    func commands(for capabilities: BackendCapabilities) -> [ComposerCommand]
 }
 
 extension BackendKind {
-    func makeSessionPlugin() -> any SessionPlugin {
+    func makeSessionPlugin(session: BackendSession? = nil, capabilities: BackendCapabilities = []) -> any SessionPlugin {
         switch self {
-        case .codex: CodexTranscript()
+        case .codex: CodexTranscript(session: session, capabilities: capabilities)
         }
     }
+}
+
+struct ComposerCommand: Identifiable {
+    let name: String
+    let detail: String
+    let operation: BackendCommand
+
+    var id: String { name }
 }

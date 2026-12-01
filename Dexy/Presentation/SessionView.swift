@@ -6,10 +6,12 @@ struct SessionView<Footer: View>: View {
     var loadEarlier: (() -> Void)?
     var atLatest = false
     var interactions: SessionInteractions?
+    var loadRemotePreview: ((AppPreview) async throws -> PreviewDocument)?
     @ViewBuilder let footer: () -> Footer
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var preview: AppPreview?
+    @State private var previewState: PreviewPane.State = .loading
     @State private var scrollPosition = ScrollPosition(idType: String.self)
     @State private var followingLatest = true
     @State private var scrollingByTouch = false
@@ -17,6 +19,7 @@ struct SessionView<Footer: View>: View {
 
     var body: some View {
         sessionLayout
+            .task(id: preview) { await preparePreview() }
             .onChange(of: pendingInputIDs) {
                 inputDrafts = inputDrafts.filter { pendingInputIDs.contains($0.key) }
             }
@@ -86,8 +89,11 @@ struct SessionView<Footer: View>: View {
                 ForEach(entries) { entry in
                     VStack(alignment: .leading, spacing: 16) {
                         if entry.id != entries.first?.id { Divider() }
-                        MessageView(message: entry.message, interactions: interactions, inputDraft: inputDraft) { preview = $0 }
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        MessageView(
+                            message: entry.message, interactions: interactions,
+                            inputDraft: inputDraft, openPreview: openPreview
+                        )
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
             }
@@ -163,15 +169,37 @@ struct SessionView<Footer: View>: View {
     }
 
     private func previewContent(_ preview: AppPreview) -> some View {
-        ScrollView {
-            Text(preview.text)
-                .font(.body.monospaced())
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(20)
-                .accessibilityIdentifier("previewContent")
+        PreviewPane(title: preview.title, state: previewState)
+    }
+
+    private func openPreview(_ request: AppPreview) {
+        guard preview != request else { return }
+        previewState = .loading
+        preview = request
+    }
+
+    private func preparePreview() async {
+        guard let preview else {
+            previewState = .loading
+            return
         }
-        .background(.background)
+        guard case .loading = previewState else { return }
+        do {
+            let document: PreviewDocument
+            switch preview.source {
+            case let .bundledText(text):
+                document = .text(text)
+            case let .attachedImage(data):
+                document = .image(data)
+            case .remote:
+                guard let loadRemotePreview else { return }
+                document = try await loadRemotePreview(preview)
+            }
+            try Task.checkCancellation()
+            previewState = try PreviewPane.prepare(document, title: preview.title)
+        } catch {
+            if !Task.isCancelled { previewState = .failed(error.localizedDescription) }
+        }
     }
 }
 

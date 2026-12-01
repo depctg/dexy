@@ -32,7 +32,7 @@ actor CodexConnection {
                     await self?.route(frame)
                 }
             } catch {
-                await self?.finish(with: .network((error as? URLError)?.code))
+                await self?.finish(with: .transportFailure(error))
             }
         }
     }
@@ -105,7 +105,7 @@ actor CodexConnection {
         do {
             try await transport.send(frame)
         } catch {
-            let problem = CodexConnectionFailure.network((error as? URLError)?.code)
+            let problem = CodexConnectionFailure.transportFailure(error)
             finish(with: problem)
             throw problem
         }
@@ -201,6 +201,7 @@ public enum CodexConnectionFailure: LocalizedError {
     case network(URLError.Code?)
     case invalidResponse
     case eventBufferFull
+    case frameTooLarge
     case rejected(Int)
     case closed
 
@@ -220,10 +221,22 @@ public enum CodexConnectionFailure: LocalizedError {
             "Codex returned an unreadable response."
         case .eventBufferFull:
             "The server sent events faster than Dexy could process them."
+        case .frameTooLarge:
+            "The server’s reply was too large to receive."
         case let .rejected(code):
             "Codex rejected the request (\(code))."
         case .closed:
             "The connection is closed."
         }
+    }
+
+    static func transportFailure(_ error: any Error) -> Self {
+        let urlError = (error as? URLError)?.code
+        let problem = error as NSError
+        let underlying = problem.userInfo[NSUnderlyingErrorKey] as? NSError
+        let sizeError = [problem, underlying].compactMap { $0 }.contains { cause in
+            cause.domain == NSPOSIXErrorDomain && cause.code == Int(POSIXErrorCode.EMSGSIZE.rawValue)
+        }
+        return sizeError || urlError == .dataLengthExceedsMaximum ? .frameTooLarge : .network(urlError)
     }
 }

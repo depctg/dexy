@@ -2,10 +2,38 @@ import Foundation
 
 public struct CodexBackend: AgentBackend {
     let connection: CodexConnection
+    private let makeTransport: @Sendable () throws -> any BackendTransport
+    private let clientVersion: String
     public let serverVersion: String?
-    public var capabilities: BackendCapabilities { [.archivedSessions, .interrupt, .approvals, .structuredInput] }
+    public var capabilities: BackendCapabilities {
+        [.archivedSessions, .interrupt, .approvals, .structuredInput, .fileResources, .imageAttachments, .compactContext]
+    }
 
-    public static func connect(transport: any BackendTransport, clientVersion: String) async throws -> Self {
+    public static func connect(
+        makeTransport: @escaping @Sendable () throws -> any BackendTransport,
+        clientVersion: String
+    ) async throws -> Self {
+        let (connection, serverVersion) = try await initialized(transport: makeTransport(), clientVersion: clientVersion)
+        return Self(connection: connection, makeTransport: makeTransport, clientVersion: clientVersion, serverVersion: serverVersion)
+    }
+
+    func readOnSeparateConnection<Value: Sendable>(
+        _ read: @Sendable (CodexConnection) async throws -> Value
+    ) async throws -> Value {
+        let (reader, _) = try await Self.initialized(transport: makeTransport(), clientVersion: clientVersion)
+        do {
+            let value = try await read(reader)
+            await reader.close()
+            return value
+        } catch {
+            await reader.close()
+            throw error
+        }
+    }
+
+    private static func initialized(
+        transport: any BackendTransport, clientVersion: String
+    ) async throws -> (CodexConnection, String?) {
         let connection = CodexConnection(transport: transport)
         await connection.start()
 
@@ -13,7 +41,7 @@ public struct CodexBackend: AgentBackend {
             let params = InitializeParams(clientInfo: .init(name: "dexy", title: "Dexy", version: clientVersion))
             let reply = try await connection.request("initialize", params: params, as: InitializeReply.self)
             try await connection.notify("initialized", params: EmptyParams())
-            return Self(connection: connection, serverVersion: reply.serverVersion)
+            return (connection, reply.serverVersion)
         } catch {
             await connection.close()
             throw error

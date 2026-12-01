@@ -11,21 +11,32 @@ public protocol AgentBackend: Sendable {
     func readSession(id: String) async throws -> BackendSession
     func history(for session: BackendSession, cursor: String?, limit: Int) async throws -> BackendPage<BackendMessage>
     func latestTurn(sessionID: String) async throws -> BackendTurn?
-    func send(_ text: String, to sessionID: String) async throws -> BackendTurn
+    func send(_ input: [BackendInput], to sessionID: String) async throws -> BackendTurn
     func interrupt(sessionID: String, turnID: String) async throws
     func respond(to reply: BackendInteractionReply) async throws
+    func readResource(locator: String) async throws -> Data
+    func run(_ command: BackendCommand, sessionID: String) async throws
     func close() async
 }
 
-public struct BackendCapabilities: OptionSet, Sendable {
-    public let rawValue: UInt8
+public extension AgentBackend {
+    func send(_ text: String, to sessionID: String) async throws -> BackendTurn {
+        try await send([.text(text)], to: sessionID)
+    }
+}
 
-    public init(rawValue: UInt8) { self.rawValue = rawValue }
+public struct BackendCapabilities: OptionSet, Sendable {
+    public let rawValue: UInt16
+
+    public init(rawValue: UInt16) { self.rawValue = rawValue }
 
     public static let archivedSessions = Self(rawValue: 1 << 0)
     public static let interrupt = Self(rawValue: 1 << 1)
     public static let approvals = Self(rawValue: 1 << 2)
     public static let structuredInput = Self(rawValue: 1 << 3)
+    public static let fileResources = Self(rawValue: 1 << 4)
+    public static let imageAttachments = Self(rawValue: 1 << 5)
+    public static let compactContext = Self(rawValue: 1 << 6)
 }
 
 public enum BackendKind: String, Codable, CaseIterable, Sendable {
@@ -133,6 +144,33 @@ public struct BackendTurn: Sendable {
 public enum BackendInteractionReply: Sendable {
     case decision(id: BackendRequestID, value: String)
     case input(id: BackendRequestID, answers: [String: String])
+}
+
+public enum BackendInput: Sendable {
+    case text(String)
+    case image(data: Data, mimeType: String)
+}
+
+public enum BackendCommand: Sendable {
+    case compactContext
+}
+
+public enum BackendContentError: LocalizedError {
+    case invalidImage
+    case attachmentTooLarge
+    case resourceTooLarge
+    case invalidResource
+    case unavailableResource
+
+    public var errorDescription: String? {
+        switch self {
+        case .invalidImage: "Dexy couldn’t read the image attachment."
+        case .attachmentTooLarge: "The attached images are too large to send."
+        case .resourceTooLarge: "This file is too large to preview."
+        case .invalidResource: "The server returned an unreadable file."
+        case .unavailableResource: "Connect to the server to open this file."
+        }
+    }
 }
 
 public enum BackendRequestID: Codable, Hashable, Sendable {

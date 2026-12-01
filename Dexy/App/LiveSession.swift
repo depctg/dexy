@@ -16,10 +16,12 @@ final class LiveSession {
     private(set) var connected = false
     private(set) var connecting = true
     private(set) var sending = false
+    private(set) var startingCommand = false
     private(set) var stopping = false
     private(set) var notice: String?
     private(set) var nextCursor: String?
     private(set) var sendingReplies: Set<String> = []
+    private(set) var images: [DraftImage] = []
     private var loadingEarlier = false
     var draft = ""
 
@@ -37,9 +39,34 @@ final class LiveSession {
 
     var title: String { transcript.threadName ?? thread?.displayTitle ?? initialTitle }
     var canSend: Bool {
-        connected && !sending && transcript.activeTurnID == nil && transcript.awaitingTurnStart == nil &&
-        !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        connected && !sending && !startingCommand && transcript.activeTurnID == nil && transcript.awaitingTurnStart == nil &&
+        (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !images.isEmpty)
     }
+
+    var matchingCommands: [ComposerCommand] {
+        guard canSend, images.isEmpty, draft.hasPrefix("/") else { return [] }
+        return transcript.commands(for: capabilities).filter { $0.name.hasPrefix(draft.lowercased()) }
+    }
+
+    func loadPreview(_ request: AppPreview) async throws -> PreviewDocument {
+        guard connected, capabilities.contains(.fileResources), let backend else {
+            throw BackendContentError.unavailableResource
+        }
+        let id = generation
+        let document = try await transcript.loadPreview(request, backend: backend)
+        guard isCurrent(id), connected else { throw BackendContentError.unavailableResource }
+        return document
+    }
+
+    func addImage(_ jpeg: Data) throws {
+        guard capabilities.contains(.imageAttachments) else { return }
+        guard images.count < 3, jpeg.count <= 2 * 1024 * 1024 else { throw BackendContentError.attachmentTooLarge }
+        images.append(DraftImage(jpeg: jpeg))
+    }
+
+    func removeImage(_ id: UUID) { images.removeAll { $0.id == id } }
+
+    func report(_ error: any Error) { notice = error.localizedDescription }
 
     func run(using store: ServerStore) async {
         let id = UUID()
@@ -47,6 +74,7 @@ final class LiveSession {
         connecting = true
         connected = false
         sending = false
+        startingCommand = false
         stopping = false
         sendingReplies.removeAll()
         loadingEarlier = false
@@ -88,18 +116,47 @@ final class LiveSession {
 
     func send() async {
         guard let backend, let thread, canSend else { return }
+        if let command = matchingCommands.first(where: { $0.name == draft.lowercased() }) {
+            await run(command)
+            return
+        }
+        let text = draft
+        let attachments = images
+        var input: [BackendInput] = []
+        if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { input.append(.text(text)) }
+        input.append(contentsOf: attachments.map { .image(data: $0.jpeg, mimeType: "image/jpeg") })
         let id = generation
-        let input = draft
         sending = true
         notice = nil
         defer { if generation == id { sending = false } }
         do {
             let turn = try await backend.send(input, to: thread.id)
             guard isCurrent(id) else { return }
-            if draft == input { draft = "" }
+            if draft == text { draft = "" }
+            let sent = Set(attachments.map(\.id))
+            images.removeAll { sent.contains($0.id) }
             transcript.submitted(turn)
         } catch {
             if isCurrent(id) { notice = error.localizedDescription }
+        }
+    }
+
+    func run(_ command: ComposerCommand) async {
+        guard let backend, let thread, matchingCommands.contains(where: { $0.id == command.id }) else { return }
+        let id = generation
+        let text = draft
+        sending = true
+        startingCommand = true
+        notice = nil
+        defer { if generation == id { sending = false } }
+        do {
+            try await backend.run(command.operation, sessionID: thread.id)
+            if isCurrent(id), draft == text { draft = "" }
+        } catch {
+            if isCurrent(id) {
+                startingCommand = false
+                report(error)
+            }
         }
     }
 
@@ -156,7 +213,7 @@ final class LiveSession {
                 thread = try await backend.createSession(workingDirectory: nil)
             }
             guard isCurrent(id) else { return }
-            stagedTranscript = target.backend.makeSessionPlugin()
+            stagedTranscript = target.backend.makeSessionPlugin(session: thread, capabilities: backend.capabilities)
 
             async let observer: Void = receiveEvents(from: backend, threadID: thread.id, generation: id)
             var cursor: String?
@@ -190,6 +247,12 @@ final class LiveSession {
         do {
             for try await frame in backend.events {
                 guard isCurrent(id) else { return }
+                if startingCommand, frame.sessionID == threadID {
+                    switch frame.event {
+                    case .turnStarted, .turnCompleted: startingCommand = false
+                    default: break
+                    }
+                }
                 if stagedTranscript != nil {
                     stagedTranscript?.receive(frame, sessionID: threadID)
                 } else {
@@ -204,4 +267,9 @@ final class LiveSession {
     private func isCurrent(_ id: UUID) -> Bool {
         generation == id && !Task.isCancelled
     }
+}
+
+struct DraftImage: Identifiable {
+    let id = UUID()
+    let jpeg: Data
 }

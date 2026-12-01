@@ -10,7 +10,7 @@ Home calls `thread/list` in updated-time order and follows server cursors. Dexy 
 
 Dexy creates sessions with `thread/start` and opens existing sessions with `thread/resume` and `excludeTurns: true`. The transcript reads `thread/items/list` in descending pages for paginated history and `thread/turns/list` with full items for legacy history. Archived sessions use `thread/read` and are displayed read-only.
 
-History replies can exceed Foundation’s default 1 MiB WebSocket frame limit. Dexy accepts frames up to 16 MiB and bounds the unread event queue by count and bytes.
+History replies can exceed Foundation’s default 1 MiB WebSocket frame limit. Dexy accepts frames up to 16 MiB and bounds the unread event queue by count and bytes. History reads use a separate connection and retry oversized pages with a smaller limit.
 
 `turn/start` acknowledges submission before the turn is necessarily active. Dexy waits for `turn/started` before offering Stop, then uses `turn/interrupt` with the active turn ID. A completion event that arrives before the submission reply takes precedence.
 
@@ -28,7 +28,9 @@ History replies can exceed Foundation’s default 1 MiB WebSocket frame limit. D
 | `item/tool/requestUserInput` | Native options and free-form input where the question allows it |
 | Unknown method, unknown item type, or unsupported shape | An identifiable label and readable JSON |
 
-The plugin matches parsed Markdown links against available preview resources. The bundled example grants a preview only for its known server path, resolved to a bundled text resource. Only HTTPS links can open externally. Live retrieval will require an app-server resource operation such as `fs/readFile`; a server path must never be read as a local device path.
+The plugin recognizes absolute server paths, local-form `file:` links, and paths relative to the thread’s working directory. It strips line anchors and fetches the selected file through `fs/readFile` on a separate connection so an oversized preview cannot stop live turn notifications. Remote previews are limited to 8 MiB. The app renders text and images directly and uses Quick Look for supported documents. It writes downloaded documents to generated temporary paths. Only HTTPS links open externally.
+
+The composer uses `turn/start` with text and image inputs. Dexy sends images as base64 data URLs and can render supported image items in the saved transcript. The mobile command list exposes `/compact`, which maps to `thread/compact/start`.
 
 The iOS app uses [Textual](https://github.com/gonzalezreal/textual) for Markdown blocks and code. The plugin removes external image-loading attributes before passing rendered content to Textual. Interactive replies preserve the server request ID’s integer or string type. Reject sends `decline`, and Cancel Request sends `cancel` when Codex offers cancellation instead. File approvals require a readable proposed patch from the associated item. Dexy opts into the experimental API for structured input and preserves unsupported requests for inspection.
 

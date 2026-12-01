@@ -65,8 +65,24 @@ extension CodexBackend {
     }
 
     public func history(for session: BackendSession, cursor: String?, limit: Int) async throws -> BackendPage<BackendMessage> {
+        var pageSize = max(1, limit)
+        while true {
+            let requestedSize = pageSize
+            do {
+                return try await readOnSeparateConnection { connection in
+                    try await self.readHistory(for: session, cursor: cursor, limit: requestedSize, connection: connection)
+                }
+            } catch CodexConnectionFailure.frameTooLarge where pageSize > 1 {
+                pageSize = max(1, pageSize / 2)
+            }
+        }
+    }
+
+    private func readHistory(
+        for session: BackendSession, cursor: String?, limit: Int, connection: CodexConnection
+    ) async throws -> BackendPage<BackendMessage> {
         if session.historyFormat == "legacy" {
-            return try await turnHistory(for: session.id, cursor: cursor, limit: limit)
+            return try await turnHistory(for: session.id, cursor: cursor, limit: limit, connection: connection)
         }
         struct Params: Encodable {
             let threadId: String
@@ -100,21 +116,66 @@ extension CodexBackend {
         return result.data.first?.turn
     }
 
-    public func send(_ text: String, to sessionID: String) async throws -> BackendTurn {
+    public func send(_ input: [BackendInput], to sessionID: String) async throws -> BackendTurn {
         struct Input: Encodable {
-            let type = "text"
-            let text: String
-            let text_elements: [String] = []
+            let type: String
+            let text: String?
+            let text_elements: [String]?
+            let url: String?
         }
         struct Params: Encodable { let threadId: String; let input: [Input] }
         struct TurnReply: Decodable { let turn: CodexTurn }
+        var attachmentBytes = 0
+        let payload = try input.map { item in
+            switch item {
+            case let .text(text):
+                return Input(type: "text", text: text, text_elements: [], url: nil)
+            case let .image(data, mimeType):
+                guard ["image/png", "image/jpeg", "image/gif", "image/webp"].contains(mimeType), !data.isEmpty else {
+                    throw BackendContentError.invalidImage
+                }
+                guard data.count <= 6 * 1024 * 1024 - attachmentBytes else {
+                    throw BackendContentError.attachmentTooLarge
+                }
+                attachmentBytes += data.count
+                return Input(type: "image", text: nil, text_elements: nil, url: "data:\(mimeType);base64,\(data.base64EncodedString())")
+            }
+        }
         let reply = try await connection.request(
             "turn/start",
-            params: Params(threadId: sessionID, input: [Input(text: text)]),
+            params: Params(threadId: sessionID, input: payload),
             as: TurnReply.self
         )
         let turn = reply.turn.turn
         return turn.status == .running ? BackendTurn(id: turn.id, status: .queued) : turn
+    }
+
+    public func readResource(locator: String) async throws -> Data {
+        struct Params: Encodable { let path: String }
+        struct Reply: Decodable { let dataBase64: String }
+        let reply: Reply
+        do {
+            reply = try await readOnSeparateConnection { connection in
+                try await connection.request("fs/readFile", params: Params(path: locator), as: Reply.self)
+            }
+        } catch CodexConnectionFailure.frameTooLarge {
+            throw BackendContentError.resourceTooLarge
+        }
+        let byteLimit = 8 * 1024 * 1024
+        let encodedLimit = ((byteLimit + 2) / 3) * 4
+        guard reply.dataBase64.utf8.count <= encodedLimit else { throw BackendContentError.resourceTooLarge }
+        guard let data = Data(base64Encoded: reply.dataBase64) else { throw BackendContentError.invalidResource }
+        guard data.count <= byteLimit else { throw BackendContentError.resourceTooLarge }
+        return data
+    }
+
+    public func run(_ command: BackendCommand, sessionID: String) async throws {
+        switch command {
+        case .compactContext:
+            struct Params: Encodable { let threadId: String }
+            struct EmptyReply: Decodable {}
+            _ = try await connection.request("thread/compact/start", params: Params(threadId: sessionID), as: EmptyReply.self)
+        }
     }
 
     public func interrupt(sessionID: String, turnID: String) async throws {
@@ -123,7 +184,9 @@ extension CodexBackend {
         _ = try await connection.request("turn/interrupt", params: Params(threadId: sessionID, turnId: turnID), as: EmptyReply.self)
     }
 
-    private func turnHistory(for threadID: String, cursor: String?, limit: Int) async throws -> BackendPage<BackendMessage> {
+    private func turnHistory(
+        for threadID: String, cursor: String?, limit: Int, connection: CodexConnection
+    ) async throws -> BackendPage<BackendMessage> {
         struct Params: Encodable {
             let threadId: String
             let cursor: String?

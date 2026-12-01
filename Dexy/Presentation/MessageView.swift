@@ -57,7 +57,7 @@ struct MessageView: View {
             Button {
                 openPreview(preview)
             } label: {
-                Label(preview.title, systemImage: "doc.text")
+                Label(preview.title, systemImage: preview.symbol)
             }
             .buttonStyle(.bordered)
             .accessibilityHint("Opens a file preview")

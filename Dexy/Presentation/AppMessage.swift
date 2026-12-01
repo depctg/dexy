@@ -15,8 +15,38 @@ indirect enum AppMessage: Equatable {
 }
 
 struct AppPreview: Equatable {
+    enum Kind: Equatable, Sendable { case text, image, document }
+    enum Source: Equatable, Sendable {
+        case bundledText(String)
+        case attachedImage(Data)
+        case remote(locator: String, kind: Kind, fileExtension: String)
+    }
+
     let title: String
-    let text: String
+    let source: Source
+
+    init(title: String, text: String) {
+        self.title = title
+        source = .bundledText(text)
+    }
+
+    init(title: String, source: Source) {
+        self.title = title
+        self.source = source
+    }
+
+    var symbol: String {
+        switch source {
+        case .attachedImage, .remote(_, .image, _): "photo"
+        default: "doc.text"
+        }
+    }
+}
+
+enum PreviewDocument: Sendable {
+    case text(String)
+    case image(Data)
+    case file(Data, fileExtension: String)
 }
 
 struct TranscriptEntry: Identifiable, Equatable {

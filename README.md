@@ -1,6 +1,6 @@
 # Dexy
 
-Dexy is a native SwiftUI iPhone client for coding-agent backends. Add a Codex app-server in Settings, then open Recents to see the server’s sessions. You can start or resume a session, load older messages, send text, and stop an active turn. Bundled examples are available before you add a server. See the [design milestones](docs/design.md#implementation-milestones).
+Dexy is a native SwiftUI iPhone client for coding-agent backends. Add a Codex app-server in Settings, then open Recents to see the server’s sessions. Start or resume a session, load older messages, send text or images, and stop an active turn. The session displays approvals, input requests, and previews of linked server files. Bundled examples are available before you add a server. See the [design milestones](docs/design.md#implementation-milestones).
 
 ## Develop
 

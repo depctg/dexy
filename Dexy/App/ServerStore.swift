@@ -69,11 +69,13 @@ final class ServerStore {
     }
 
     func connect(to target: TargetServer, credentials: TargetCredentials) async throws -> any AgentBackend {
-        let transport = try WebSocketTransport(target: target, credentials: credentials)
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.0"
         switch target.backend {
         case .codex:
-            return try await CodexBackend.connect(transport: transport, clientVersion: version)
+            return try await CodexBackend.connect(
+                makeTransport: { try WebSocketTransport(target: target, credentials: credentials) },
+                clientVersion: version
+            )
         }
     }
 }

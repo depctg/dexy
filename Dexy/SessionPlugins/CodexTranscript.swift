@@ -2,7 +2,7 @@ import DexyCore
 import Foundation
 
 struct CodexTranscript: SessionPlugin {
-    private let plugin = CodexSessionPlugin()
+    private let plugin: CodexSessionPlugin
     private var completedTurns: Set<String> = []
     private var assistantText: [String: String] = [:]
     private var reasoningParts: [String: [Int: String]] = [:]
@@ -12,6 +12,22 @@ struct CodexTranscript: SessionPlugin {
     private(set) var activeTurnID: String?
     private(set) var awaitingTurnStart: String?
     private(set) var threadName: String?
+
+    init(session: BackendSession? = nil, capabilities: BackendCapabilities = []) {
+        plugin = CodexSessionPlugin(
+            supportsRemotePreviews: capabilities.contains(.fileResources),
+            workingDirectory: session?.workingDirectory
+        )
+    }
+
+    @MainActor func loadPreview(_ request: AppPreview, backend: any AgentBackend) async throws -> PreviewDocument {
+        try await CodexPreviews.load(request, backend: backend)
+    }
+
+    func commands(for capabilities: BackendCapabilities) -> [ComposerCommand] {
+        guard capabilities.contains(.compactContext) else { return [] }
+        return [ComposerCommand(name: "/compact", detail: "Condense the context Codex uses for future turns.", operation: .compactContext)]
+    }
 
     mutating func prepend(_ messages: [BackendMessage]) {
         var known = Set(entries.map(\.id))
