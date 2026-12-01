@@ -254,11 +254,11 @@ struct LocalCodexTests {
                         return result
                     }
                 }
-                throw CodexConnectionFailure.closed
+                throw BackendConnectionError.closed
             }
             group.addTask {
                 try await Task.sleep(for: .seconds(10))
-                throw CodexConnectionFailure.timeout
+                throw BackendConnectionError.timeout
             }
             defer { group.cancelAll() }
             return try #require(try await group.next())
@@ -281,11 +281,11 @@ struct LocalCodexTests {
                         return status
                     }
                 }
-                throw CodexConnectionFailure.closed
+                throw BackendConnectionError.closed
             }
             group.addTask {
                 try await Task.sleep(for: .seconds(8))
-                throw CodexConnectionFailure.timeout
+                throw BackendConnectionError.timeout
             }
             defer { group.cancelAll() }
             return try #require(try await group.next())

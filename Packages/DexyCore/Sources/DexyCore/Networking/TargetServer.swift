@@ -12,38 +12,9 @@ public struct TargetServer: Identifiable, Codable, Equatable, Sendable {
         guard !name.isEmpty else { throw TargetConfigurationError.missingName }
         self.id = id
         self.name = name
-        self.endpoint = try Self.webSocketURL(endpoint)
+        self.endpoint = try BackendConnector.normalizedEndpoint(endpoint, for: backend)
         self.backend = backend
         self.proxy = proxy
-    }
-
-    public static func webSocketURL(_ value: String) throws -> URL {
-        let value = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard var components = URLComponents(string: value),
-              let host = components.host?.lowercased(), !host.isEmpty,
-              let scheme = components.scheme?.lowercased(),
-              components.user == nil, components.password == nil,
-              components.fragment == nil, components.query == nil,
-              components.port.map({ (1...65535).contains($0) }) ?? true else {
-            throw TargetConfigurationError.invalidEndpoint
-        }
-        switch scheme {
-        case "wss", "https":
-            components.scheme = "wss"
-        case "ws" where ["localhost", "127.0.0.1", "::1", "[::1]"].contains(host):
-            components.scheme = "ws"
-        default:
-            throw TargetConfigurationError.invalidEndpoint
-        }
-        components.host = host
-        if components.percentEncodedPath.isEmpty { components.percentEncodedPath = "/" }
-        if components.scheme == "wss", components.port == 443 {
-            components.port = nil
-        } else if components.scheme == "ws", components.port == 80 {
-            components.port = nil
-        }
-        guard let url = components.url else { throw TargetConfigurationError.invalidEndpoint }
-        return url
     }
 }
 

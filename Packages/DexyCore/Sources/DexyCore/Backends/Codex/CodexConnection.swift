@@ -9,7 +9,7 @@ actor CodexConnection {
     private let eventContinuation: AsyncThrowingStream<BackendMessage, any Error>.Continuation
     private var reader: Task<Void, Never>?
     private var pending: [BackendRequestID: PendingRequest] = [:]
-    private var failure: CodexConnectionFailure?
+    private var failure: BackendConnectionError?
     private var queuedFrameSizes: [Int] = []
 
     init(transport: any BackendTransport) {
@@ -46,7 +46,7 @@ actor CodexConnection {
         do {
             return try JSONDecoder().decode(Reply<Result>.self, from: reply).result
         } catch {
-            throw CodexConnectionFailure.invalidResponse
+            throw BackendConnectionError.invalidResponse
         }
     }
 
@@ -63,7 +63,7 @@ actor CodexConnection {
                 let timer = Task { [weak self] in
                     do {
                         try await Task.sleep(for: .seconds(15))
-                        await self?.resolve(id, with: .failure(CodexConnectionFailure.timeout))
+                        await self?.resolve(id, with: .failure(BackendConnectionError.timeout))
                     } catch is CancellationError {
                         return
                     } catch {
@@ -105,7 +105,7 @@ actor CodexConnection {
         do {
             try await transport.send(frame)
         } catch {
-            let problem = CodexConnectionFailure.transportFailure(error)
+            let problem = BackendConnectionError.transportFailure(error)
             finish(with: problem)
             throw problem
         }
@@ -116,7 +116,7 @@ actor CodexConnection {
         if let header = try? JSONDecoder().decode(Header.self, from: frame),
            let id = header.id, header.method == nil, pending[id] != nil {
             if let error = header.error {
-                resolve(id, with: .failure(CodexConnectionFailure.rejected(error.code)))
+                resolve(id, with: .failure(BackendConnectionError.rejected(error.code)))
             } else {
                 resolve(id, with: .success(frame))
             }
@@ -152,7 +152,7 @@ actor CodexConnection {
         request.reply.resume(with: result)
     }
 
-    private func finish(with problem: CodexConnectionFailure) {
+    private func finish(with problem: BackendConnectionError) {
         guard failure == nil else { return }
         failure = problem
         reader?.cancel()
@@ -193,50 +193,5 @@ actor CodexConnection {
     private struct OutgoingReply<Result: Encodable>: Encodable {
         let id: BackendRequestID
         let result: Result
-    }
-}
-
-public enum CodexConnectionFailure: LocalizedError {
-    case timeout
-    case network(URLError.Code?)
-    case invalidResponse
-    case eventBufferFull
-    case frameTooLarge
-    case rejected(Int)
-    case closed
-
-    public var errorDescription: String? {
-        switch self {
-        case .timeout, .network(.timedOut):
-            "Codex didn’t respond in time."
-        case .network(.badServerResponse), .network(.userAuthenticationRequired):
-            "The server didn’t accept the WebSocket connection. Check the endpoint and credentials."
-        case .network(.appTransportSecurityRequiresSecureConnection), .network(.secureConnectionFailed),
-             .network(.serverCertificateUntrusted), .network(.serverCertificateHasBadDate),
-             .network(.serverCertificateHasUnknownRoot), .network(.serverCertificateNotYetValid):
-            "Dexy couldn’t establish a trusted connection to the server."
-        case .network:
-            "Dexy couldn’t reach the server. Check the endpoint and network settings."
-        case .invalidResponse:
-            "Codex returned an unreadable response."
-        case .eventBufferFull:
-            "The server sent events faster than Dexy could process them."
-        case .frameTooLarge:
-            "The server’s reply was too large to receive."
-        case let .rejected(code):
-            "Codex rejected the request (\(code))."
-        case .closed:
-            "The connection is closed."
-        }
-    }
-
-    static func transportFailure(_ error: any Error) -> Self {
-        let urlError = (error as? URLError)?.code
-        let problem = error as NSError
-        let underlying = problem.userInfo[NSUnderlyingErrorKey] as? NSError
-        let sizeError = [problem, underlying].compactMap { $0 }.contains { cause in
-            cause.domain == NSPOSIXErrorDomain && cause.code == Int(POSIXErrorCode.EMSGSIZE.rawValue)
-        }
-        return sizeError || urlError == .dataLengthExceedsMaximum ? .frameTooLarge : .network(urlError)
     }
 }

@@ -148,11 +148,14 @@ connect
 list sessions
 create session
 resume session
+read session and page through history
 send input
 interrupt
 receive messages
 reply to session interactions
 retrieve session resources
+run an advertised session command
+close the connection
 ```
 
 Each backend declares the capabilities it supports so the UI can show available actions. A backend translates shared operations into its native protocol. Use common event types for turn lifecycle, streaming deltas, and interactive requests. Preserve the native payload alongside the common event so the session plugin can interpret provider-specific items and keep unknown events visible. The shared contract does not require servers to adopt a common wire protocol.

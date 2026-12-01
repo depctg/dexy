@@ -72,7 +72,7 @@ extension CodexBackend {
                 return try await readOnSeparateConnection { connection in
                     try await self.readHistory(for: session, cursor: cursor, limit: requestedSize, connection: connection)
                 }
-            } catch CodexConnectionFailure.frameTooLarge where pageSize > 1 {
+            } catch BackendConnectionError.frameTooLarge where pageSize > 1 {
                 pageSize = max(1, pageSize / 2)
             }
         }
@@ -97,7 +97,7 @@ extension CodexBackend {
         let (entries, nextCursor) = try Self.page(from: frame)
         let messages = try entries.reversed().map { entry in
             guard let turnID = entry["turnId"] as? String, let item = entry["item"] as? [String: Any] else {
-                throw CodexConnectionFailure.invalidResponse
+                throw BackendConnectionError.invalidResponse
             }
             return try Self.historyEvent(threadID: session.id, turnID: turnID, item: item)
         }
@@ -158,7 +158,7 @@ extension CodexBackend {
             reply = try await readOnSeparateConnection { connection in
                 try await connection.request("fs/readFile", params: Params(path: locator), as: Reply.self)
             }
-        } catch CodexConnectionFailure.frameTooLarge {
+        } catch BackendConnectionError.frameTooLarge {
             throw BackendContentError.resourceTooLarge
         }
         let byteLimit = 8 * 1024 * 1024
@@ -201,7 +201,7 @@ extension CodexBackend {
         let (turns, nextCursor) = try Self.page(from: frame)
         let messages = try turns.reversed().flatMap { turn in
             guard let turnID = turn["id"] as? String, let items = turn["items"] as? [[String: Any]] else {
-                throw CodexConnectionFailure.invalidResponse
+                throw BackendConnectionError.invalidResponse
             }
             return try items.map { try Self.historyEvent(threadID: threadID, turnID: turnID, item: $0) }
         }
@@ -212,7 +212,7 @@ extension CodexBackend {
         guard let envelope = try JSONSerialization.jsonObject(with: frame) as? [String: Any],
               let result = envelope["result"] as? [String: Any],
               let entries = result["data"] as? [[String: Any]] else {
-            throw CodexConnectionFailure.invalidResponse
+            throw BackendConnectionError.invalidResponse
         }
         return (entries, result["nextCursor"] as? String)
     }

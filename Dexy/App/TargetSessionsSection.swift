@@ -47,6 +47,7 @@ struct TargetSessionsSection: View {
                     }
                     .padding(.vertical, 4)
                 }
+                .accessibilityIdentifier("recentSession-\(thread.id)")
             }
             if let failure {
                 Label(failure, systemImage: "exclamationmark.circle")
@@ -112,6 +113,9 @@ struct TargetSessionsSection: View {
         } catch {
             guard !Task.isCancelled, loadID == id else { return }
             failure = error.localizedDescription
+            if let problem = error as? BackendConnectionError {
+                store.recordProtocolError(problem, for: target)
+            }
             loaded = true
         }
     }

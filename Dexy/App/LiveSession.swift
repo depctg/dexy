@@ -26,6 +26,7 @@ final class LiveSession {
     var draft = ""
 
     @ObservationIgnored private var backend: (any AgentBackend)?
+    @ObservationIgnored private weak var diagnosticStore: ServerStore?
     @ObservationIgnored private var generation = UUID()
     @ObservationIgnored private var stagedTranscript: (any SessionPlugin)?
 
@@ -53,9 +54,14 @@ final class LiveSession {
             throw BackendContentError.unavailableResource
         }
         let id = generation
-        let document = try await transcript.loadPreview(request, backend: backend)
-        guard isCurrent(id), connected else { throw BackendContentError.unavailableResource }
-        return document
+        do {
+            let document = try await transcript.loadPreview(request, backend: backend)
+            guard isCurrent(id), connected else { throw BackendContentError.unavailableResource }
+            return document
+        } catch {
+            if isCurrent(id) { recordProtocolError(error) }
+            throw error
+        }
     }
 
     func addImage(_ jpeg: Data) throws {
@@ -66,9 +72,19 @@ final class LiveSession {
 
     func removeImage(_ id: UUID) { images.removeAll { $0.id == id } }
 
-    func report(_ error: any Error) { notice = error.localizedDescription }
+    func report(_ error: any Error) {
+        notice = error.localizedDescription
+        recordProtocolError(error)
+    }
+
+    private func recordProtocolError(_ error: any Error) {
+        if let failure = error as? BackendConnectionError {
+            diagnosticStore?.recordProtocolError(failure, for: target)
+        }
+    }
 
     func run(using store: ServerStore) async {
+        diagnosticStore = store
         let id = UUID()
         generation = id
         connecting = true
@@ -89,7 +105,7 @@ final class LiveSession {
             if isCurrent(id) { await run(backend: backend, generation: id) }
             await backend.close()
         } catch {
-            if isCurrent(id) { notice = error.localizedDescription }
+            if isCurrent(id) { report(error) }
         }
         if generation == id {
             backend = nil
@@ -110,7 +126,7 @@ final class LiveSession {
             transcript.prepend(page.items)
             nextCursor = page.nextCursor == cursor ? nil : page.nextCursor
         } catch {
-            if isCurrent(id) { notice = error.localizedDescription }
+            if isCurrent(id) { report(error) }
         }
     }
 
@@ -137,7 +153,7 @@ final class LiveSession {
             images.removeAll { sent.contains($0.id) }
             transcript.submitted(turn)
         } catch {
-            if isCurrent(id) { notice = error.localizedDescription }
+            if isCurrent(id) { report(error) }
         }
     }
 
@@ -170,7 +186,7 @@ final class LiveSession {
         do {
             try await backend.interrupt(sessionID: thread.id, turnID: turnID)
         } catch {
-            if isCurrent(id) { notice = error.localizedDescription }
+            if isCurrent(id) { report(error) }
         }
     }
 
@@ -192,7 +208,7 @@ final class LiveSession {
             }
             transcript.resolve(action.id, status: status)
         } catch {
-            if isCurrent(id) { notice = error.localizedDescription }
+            if isCurrent(id) { report(error) }
         }
     }
 
@@ -239,7 +255,7 @@ final class LiveSession {
             connecting = false
             await observer
         } catch {
-            if isCurrent(id) { notice = error.localizedDescription }
+            if isCurrent(id) { report(error) }
         }
     }
 
@@ -260,7 +276,7 @@ final class LiveSession {
                 }
             }
         } catch {
-            if isCurrent(id) { notice = error.localizedDescription }
+            if isCurrent(id) { report(error) }
         }
     }
 

@@ -68,17 +68,15 @@ struct ServerEditor: View {
                         .accessibilityIdentifier("serverConnectionResult")
                 }
             }
+            Section {
+                Button("Save", action: save)
+                    .accessibilityIdentifier("saveServer")
+            }
         }
         .scrollDismissesKeyboard(.immediately)
         .disabled(!ready || testTask != nil)
         .navigationTitle(target == nil ? "New Server" : "Edit Server")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                Button("Save", action: save)
-                    .disabled(!ready || testTask != nil)
-            }
-        }
         .task { load() }
         .onChange(of: draft) { _, _ in diagnostic = nil }
         .onDisappear { testTask?.cancel() }
@@ -93,8 +91,8 @@ struct ServerEditor: View {
         Binding {
             draft.endpoint
         } set: { value in
-            if let previous = try? TargetServer.webSocketURL(draft.endpoint),
-               previous != (try? TargetServer.webSocketURL(value)) {
+            if let previous = try? BackendConnector.normalizedEndpoint(draft.endpoint, for: draft.backend),
+               previous != (try? BackendConnector.normalizedEndpoint(value, for: draft.backend)) {
                 draft.credentials = TargetCredentials()
             }
             draft.endpoint = value

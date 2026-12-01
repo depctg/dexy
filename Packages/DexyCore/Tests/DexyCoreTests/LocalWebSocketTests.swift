@@ -12,7 +12,7 @@ struct LocalWebSocketTests {
 
     @Test func rejectsTheWrongBearerToken() async throws {
         let target = try localTarget()
-        await #expect(throws: CodexConnectionFailure.self) {
+        await #expect(throws: BackendConnectionError.self) {
             let backend = try await CodexBackend.connect(
                 makeTransport: { try WebSocketTransport(target: target, credentials: TargetCredentials(bearerToken: "incorrect-token")) },
                 clientVersion: "0.1.0"

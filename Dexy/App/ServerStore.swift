@@ -11,6 +11,7 @@ final class ServerStore {
 
     private(set) var targets: [TargetServer]
     private(set) var diagnostics: [UUID: ConnectionDiagnostic] = [:]
+    private(set) var recentProtocolErrors: [UUID: String] = [:]
     private(set) var revision = 0
 
     init(defaults: UserDefaults = .standard, keychain: TargetKeychain = TargetKeychain()) {
@@ -25,7 +26,7 @@ final class ServerStore {
     }
 
     func save(_ target: TargetServer, credentials: TargetCredentials, diagnostic: ConnectionDiagnostic?) throws {
-        _ = try WebSocketTransport.request(for: target, credentials: credentials)
+        try BackendConnector.validate(target, credentials: credentials)
         var updated = targets
         var previous: TargetServer?
         if let index = updated.firstIndex(where: { $0.id == target.id }) {
@@ -39,6 +40,7 @@ final class ServerStore {
         defaults.set(data, forKey: Self.storageKey)
         targets = updated
         diagnostics[target.id] = diagnostic
+        recentProtocolErrors.removeValue(forKey: target.id)
         if let previous, previous.endpoint != target.endpoint {
             try? keychain.remove(for: previous)
         }
@@ -52,7 +54,13 @@ final class ServerStore {
         defaults.set(data, forKey: Self.storageKey)
         targets = updated
         diagnostics.removeValue(forKey: target.id)
+        recentProtocolErrors.removeValue(forKey: target.id)
         revision += 1
+    }
+
+    func recordProtocolError(_ error: BackendConnectionError, for target: TargetServer) {
+        guard targets.contains(target) else { return }
+        recentProtocolErrors[target.id] = error.localizedDescription
     }
 
     func connect(to target: TargetServer) async throws -> any AgentBackend {
@@ -70,13 +78,7 @@ final class ServerStore {
 
     func connect(to target: TargetServer, credentials: TargetCredentials) async throws -> any AgentBackend {
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.0"
-        switch target.backend {
-        case .codex:
-            return try await CodexBackend.connect(
-                makeTransport: { try WebSocketTransport(target: target, credentials: credentials) },
-                clientVersion: version
-            )
-        }
+        return try await BackendConnector.connect(to: target, credentials: credentials, clientVersion: version)
     }
 }
 

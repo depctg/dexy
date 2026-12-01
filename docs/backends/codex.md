@@ -16,7 +16,7 @@ History replies can exceed Foundation’s default 1 MiB WebSocket frame limit. D
 
 ## Transcript
 
-`DexyCore` exposes `AgentBackend`, shared session and event types, and Codex’s original frame bytes. The app consumes the shared contract. The Codex plugin interprets native items and known interaction details and displays a readable JSON fallback for unfamiliar events.
+`DexyCore` opens configured targets through `BackendConnector` and exposes `AgentBackend`, shared session and event types, and Codex’s original frame bytes. The app consumes the shared contract. The Codex plugin interprets native items and known interaction details and displays a readable JSON fallback for unfamiliar events.
 
 | Backend message | App presentation |
 | --- | --- |

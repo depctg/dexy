@@ -37,7 +37,15 @@ struct SettingsView: View {
                         .accessibilityIdentifier("connectionStatus")
                 }
                 ForEach(store.targets) { target in
-                    LabeledContent(target.name, value: store.diagnostics[target.id]?.status ?? "Connection untested")
+                    let status = store.diagnostics[target.id]?.status ?? "Connection untested"
+                    VStack(alignment: .leading, spacing: 6) {
+                        LabeledContent(target.name, value: status)
+                        if let error = store.recentProtocolErrors[target.id], error != status {
+                            Label(error, systemImage: "exclamationmark.circle")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                 }
             }
         }
