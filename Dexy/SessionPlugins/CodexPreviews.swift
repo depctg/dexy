@@ -28,21 +28,14 @@ enum CodexPreviews {
         switch request.source {
         case let .bundledText(text):
             return .text(text)
-        case let .attachedImage(data):
-            return .image(data)
+        case let .attachedImage(data, fileExtension):
+            return .file(data, fileExtension: fileExtension)
         case let .remote(locator, kind, fileExtension):
             let data = try await backend.readResource(locator: locator)
-            switch kind {
-            case .text:
-                if let text = String(data: data, encoding: .utf8) {
-                    return .text(text)
-                }
-                return .file(data, fileExtension: fileExtension)
-            case .image:
-                return .image(data)
-            case .document:
-                return .file(data, fileExtension: fileExtension)
+            if kind == .text, let text = String(data: data, encoding: .utf8) {
+                return .text(text)
             }
+            return .file(data, fileExtension: fileExtension)
         }
     }
 

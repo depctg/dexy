@@ -114,14 +114,20 @@ struct CodexSessionPlugin {
     }
 
     private func inlineImage(_ location: String) -> AppPreview? {
-        guard let separator = location.firstIndex(of: ","),
-              ["data:image/png;base64", "data:image/jpeg;base64", "data:image/gif;base64", "data:image/webp;base64"]
-                .contains(String(location[..<separator])) else { return nil }
+        guard let separator = location.firstIndex(of: ",") else { return nil }
+        let fileExtension: String
+        switch location[..<separator] {
+        case "data:image/png;base64": fileExtension = "png"
+        case "data:image/jpeg;base64": fileExtension = "jpg"
+        case "data:image/gif;base64": fileExtension = "gif"
+        case "data:image/webp;base64": fileExtension = "webp"
+        default: return nil
+        }
         let encoded = location[location.index(after: separator)...]
         let limit = 8 * 1024 * 1024
         guard encoded.utf8.count <= ((limit + 2) / 3) * 4,
               let bytes = Data(base64Encoded: String(encoded)), !bytes.isEmpty, bytes.count <= limit else { return nil }
-        return AppPreview(title: "Attached Image", source: .attachedImage(bytes))
+        return AppPreview(title: "Attached Image", source: .attachedImage(bytes, fileExtension: fileExtension))
     }
 
     func interpretMarkdown(_ text: String, author: String = "Codex") -> AppMessage {

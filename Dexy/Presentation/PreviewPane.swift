@@ -1,176 +1,137 @@
 import DexyCore
-import ImageIO
 import QuickLook
 import SwiftUI
 
-struct FilePreviewSheet: View {
+struct PreviewSelection: Identifiable {
+    let id = UUID()
     let preview: AppPreview
+}
+
+struct FilePreviewPresenter: ViewModifier {
+    @Binding var selection: PreviewSelection?
     let loadRemote: ((AppPreview) async throws -> PreviewDocument)?
 
-    @Environment(\.dismiss) private var dismiss
-    @State private var state: PreviewPane.State = .loading
+    @State private var sheet: PreviewSheet?
+    @State private var file: PreviewFile?
 
-    var body: some View {
-        NavigationStack {
-            PreviewPane(title: preview.title, state: state)
-                .navigationTitle(preview.title)
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") { dismiss() }
-                            .accessibilityIdentifier("closePreview")
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                if selection != nil {
+                    VStack(spacing: 12) {
+                        ProgressView("Loading preview…")
+                        Button("Cancel") { selection = nil }
                     }
+                    .padding()
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
                 }
-                .task { await load() }
-        }
+            }
+            .task(id: selection?.id) {
+                if let selection { await load(selection) }
+            }
+            .sheet(item: $sheet) { $0 }
+            .quickLookPreview(Binding(
+                get: { file?.url },
+                set: { if $0 == nil { file = nil } }
+            ))
     }
 
-    private func load() async {
-        guard case .loading = state else { return }
+    private func load(_ request: PreviewSelection) async {
+        let preview = request.preview
         do {
             let document: PreviewDocument
             switch preview.source {
             case let .bundledText(text): document = .text(text)
-            case let .attachedImage(data): document = .image(data)
+            case let .attachedImage(data, fileExtension): document = .file(data, fileExtension: fileExtension)
             case .remote:
                 guard let loadRemote else { throw BackendContentError.unavailableResource }
                 document = try await loadRemote(preview)
             }
-            try Task.checkCancellation()
-            state = try PreviewPane.prepare(document, title: preview.title)
+            guard !Task.isCancelled, selection?.id == request.id else { return }
+            switch document {
+            case let .text(text):
+                sheet = PreviewSheet(id: request.id, title: preview.title, bodyContent: .text(text))
+            case let .file(data, fileExtension):
+                file = try PreviewFile(data: data, fileExtension: fileExtension, title: preview.title)
+            }
         } catch {
-            if !Task.isCancelled { state = .failed(error.localizedDescription) }
+            guard !Task.isCancelled, selection?.id == request.id else { return }
+            sheet = PreviewSheet(id: request.id, title: preview.title, bodyContent: .failed(error.localizedDescription))
         }
+        selection = nil
     }
 }
 
-struct PreviewPane: View {
-    enum State {
-        case loading
+private struct PreviewSheet: View, Identifiable {
+    enum BodyContent {
         case text(String)
-        case image(UIImage)
-        case file(PreviewFile)
         case failed(String)
     }
 
+    let id: UUID
     let title: String
-    let state: State
+    let bodyContent: BodyContent
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        Group {
-            switch state {
-            case .loading:
-                ProgressView("Loading preview…")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            case let .text(text):
-                ScrollView {
-                    Text(text)
-                        .font(.body.monospaced())
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(20)
-                        .accessibilityIdentifier("previewContent")
+        NavigationStack {
+            Group {
+                switch bodyContent {
+                case let .text(text):
+                    ScrollView {
+                        Text(text)
+                            .font(.body.monospaced())
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(20)
+                            .accessibilityIdentifier("previewContent")
+                    }
+                case let .failed(message):
+                    ContentUnavailableView(
+                        "Preview Unavailable", systemImage: "doc.questionmark",
+                        description: Text(message)
+                    )
                 }
-            case let .image(image):
-                ScrollView {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFit()
-                        .accessibilityLabel(title)
-                        .accessibilityIdentifier("previewContent")
-                        .padding()
+            }
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                        .accessibilityIdentifier("closePreview")
                 }
-            case let .file(file):
-                QuickLookPreview(file: file)
-                    .accessibilityIdentifier("previewContent")
-            case let .failed(message):
-                ContentUnavailableView(
-                    "Preview Unavailable", systemImage: "doc.questionmark",
-                    description: Text(message)
-                )
             }
-        }
-        .background(.background)
-    }
-
-    static func prepare(_ document: PreviewDocument, title: String) throws -> State {
-        switch document {
-        case let .text(text):
-            return .text(text)
-        case let .image(data):
-            guard let image = MobileImage.thumbnail(from: data, maximumPixelSize: 3200) else {
-                throw BackendContentError.invalidResource
-            }
-            return .image(image)
-        case let .file(data, fileExtension):
-            let file = try PreviewFile(data: data, fileExtension: fileExtension, title: title)
-            guard QLPreviewController.canPreview(file) else { throw BackendContentError.invalidResource }
-            return .file(file)
         }
     }
 }
 
-enum MobileImage {
-    static func thumbnail(from data: Data, maximumPixelSize: Int) -> UIImage? {
-        let options: [CFString: Any] = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: maximumPixelSize
-        ]
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-              let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
-        return UIImage(cgImage: thumbnail)
-    }
-}
-
-final class PreviewFile: NSObject, QLPreviewItem {
-    let previewItemURL: URL?
-    let previewItemTitle: String?
+final class PreviewFile {
+    let url: URL
     private let directory: URL
 
+    @MainActor
     init(data: Data, fileExtension: String, title: String) throws {
         guard !fileExtension.isEmpty, fileExtension.utf8.count <= 12,
               fileExtension.utf8.allSatisfy({ (48...57).contains($0) || (97...122).contains($0) }) else {
             throw BackendContentError.invalidResource
         }
+
+        let invalidName = title.isEmpty || title == "." || title == ".." || title.contains("/") || title.contains("\\")
+            || title.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
         directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        let file = directory.appendingPathComponent("preview").appendingPathExtension(fileExtension)
-        previewItemURL = file
-        previewItemTitle = title
-        super.init()
+        let file = directory.appendingPathComponent(invalidName ? "Preview" : title, isDirectory: false)
+        url = file.pathExtension.lowercased() == fileExtension ? file : file.appendingPathExtension(fileExtension)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
-        try data.write(to: file, options: [.atomic, .completeFileProtection])
+        do {
+            try data.write(to: url, options: [.atomic, .completeFileProtection])
+            guard QLPreviewController.canPreview(url as NSURL) else { throw BackendContentError.invalidResource }
+        } catch {
+            try? FileManager.default.removeItem(at: directory)
+            throw error
+        }
     }
 
     deinit {
         try? FileManager.default.removeItem(at: directory)
-    }
-}
-
-private struct QuickLookPreview: UIViewControllerRepresentable {
-    let file: PreviewFile
-
-    func makeCoordinator() -> Coordinator { Coordinator(file: file) }
-
-    func makeUIViewController(context: Context) -> QLPreviewController {
-        let controller = QLPreviewController()
-        controller.dataSource = context.coordinator
-        return controller
-    }
-
-    func updateUIViewController(_ controller: QLPreviewController, context: Context) {
-        if context.coordinator.file !== file {
-            context.coordinator.file = file
-            controller.reloadData()
-        }
-    }
-
-    final class Coordinator: NSObject, QLPreviewControllerDataSource {
-        var file: PreviewFile
-
-        init(file: PreviewFile) { self.file = file }
-
-        func numberOfPreviewItems(in controller: QLPreviewController) -> Int { 1 }
-        func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> any QLPreviewItem { file }
     }
 }

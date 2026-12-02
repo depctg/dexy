@@ -1,4 +1,5 @@
 import DexyCore
+import ImageIO
 import PhotosUI
 import SwiftUI
 
@@ -170,5 +171,18 @@ struct SessionComposer: View {
         guard !Task.isCancelled else { return }
         do { try session.addImages(jpegs) } catch { failure = error }
         if let failure { session.report(failure) }
+    }
+}
+
+private enum MobileImage {
+    static func thumbnail(from data: Data, maximumPixelSize: Int) -> UIImage? {
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maximumPixelSize
+        ]
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        return UIImage(cgImage: thumbnail)
     }
 }

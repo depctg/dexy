@@ -38,9 +38,7 @@ struct SessionView<Footer: View>: View {
                     .disabled(entries.isEmpty && loadEarlier == nil)
                 }
             }
-            .sheet(item: $preview) { selection in
-                FilePreviewSheet(preview: selection.preview, loadRemote: loadRemotePreview)
-            }
+            .modifier(FilePreviewPresenter(selection: $preview, loadRemote: loadRemotePreview))
             .sheet(isPresented: $showsSearch, onDismiss: revealSearchResult) {
                 TranscriptSearchSheet(entries: rows.flatMap { row in
                     if case let .turnActivities(children) = row.message { return children }
@@ -50,11 +48,6 @@ struct SessionView<Footer: View>: View {
                     showsSearch = false
                 }
             }
-    }
-
-    private struct PreviewSelection: Identifiable {
-        let id = UUID()
-        let preview: AppPreview
     }
 
     private var displayedEntries: [TranscriptEntry] {

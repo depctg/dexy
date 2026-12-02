@@ -28,7 +28,10 @@ class FixtureModel(BaseHTTPRequestHandler):
         if images:
             text = "Dexy fixture received an image." if images == 1 else f"Dexy fixture received {images} images."
         if "Show the preview fixture." in prompt:
-            text = "Here are the [fixture report](preview.txt) and [fixture image](preview.png)."
+            text = (
+                "Here are the [fixture report](preview.txt), [fixture image](preview.png), "
+                "and [fixture PDF](preview.pdf)."
+            )
         if "Dexy selection fixture" in prompt:
             effort = (payload.get("reasoning") or {}).get("effort")
             text = f"Selected {payload.get('model')} at {effort}."

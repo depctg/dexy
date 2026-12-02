@@ -2,6 +2,7 @@ import DexyCore
 import Foundation
 import PDFKit
 import Testing
+import UIKit
 @testable import Dexy
 
 @Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["DEXY_LOCAL_CODEX_ENDPOINT"] != nil))
@@ -226,16 +227,18 @@ struct LocalCodexTests {
             let request = try #require(CodexPreviews.reference(for: relativeLink, workingDirectory: session.workingDirectory))
             #expect(request.title == name)
             let document = try await plugin.loadPreview(request, backend: backend)
-            let rendered = try PreviewPane.prepare(document, title: request.title)
-            switch (name, rendered) {
+            switch (name, document) {
             case let ("preview.txt", .text(text)):
                 #expect(text == "Dexy fetched this text from the server.\n")
-            case let ("preview.png", .image(image)):
-                #expect(image.size.width == 1)
-            case let ("preview.pdf", .file(file)):
-                let url = try #require(file.previewItemURL)
-                #expect(url.path != workspace + "/" + name)
-                #expect(PDFDocument(url: url)?.pageCount == 1)
+            case let (name, .file(data, fileExtension)) where name == "preview.png" || name == "preview.pdf":
+                let file = try PreviewFile(data: data, fileExtension: fileExtension, title: name)
+                #expect(file.url.lastPathComponent == name)
+                #expect(file.url.path != workspace + "/" + name)
+                if name == "preview.png" {
+                    #expect(UIImage(contentsOfFile: file.url.path)?.size.width == 1)
+                } else {
+                    #expect(PDFDocument(url: file.url)?.pageCount == 1)
+                }
             default:
                 Issue.record("Unexpected native preview for \(name)")
             }

@@ -74,7 +74,7 @@ struct AppPreview: Equatable, Sendable {
     enum Kind: Equatable, Sendable { case text, image, document }
     enum Source: Equatable, Sendable {
         case bundledText(String)
-        case attachedImage(Data)
+        case attachedImage(Data, fileExtension: String)
         case remote(locator: String, kind: Kind, fileExtension: String)
     }
 
@@ -101,7 +101,6 @@ struct AppPreview: Equatable, Sendable {
 
 enum PreviewDocument: Sendable {
     case text(String)
-    case image(Data)
     case file(Data, fileExtension: String)
 }
 

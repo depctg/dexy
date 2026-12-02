@@ -213,10 +213,14 @@ final class DexyUITests: XCTestCase {
         XCTAssertTrue(rendered.label.contains("Dexy fetched this text from the server."))
         app.buttons["closePreview"].tap()
 
-        openLivePreview("preview.png", in: app, above: status)
-        XCTAssertTrue(app.images["previewContent"].waitForExistence(timeout: 15))
-        app.buttons["closePreview"].tap()
-        XCTAssertTrue(app.navigationBars["Dexy shared TUI history fixture"].exists)
+        for name in ["preview.png", "preview.pdf"] {
+            openLivePreview(name, in: app, above: status)
+            XCTAssertTrue(app.buttons["Share"].firstMatch.waitForExistence(timeout: 15), "Share in \(name)")
+            let close = app.buttons.matching(NSPredicate(format: "label IN %@", ["Close", "Done"])).firstMatch
+            XCTAssertTrue(close.waitForExistence(timeout: 5), "Dismiss \(name)")
+            close.tap()
+            XCTAssertTrue(app.buttons["searchMessages"].isHittable)
+        }
         checkLiveReasoning(in: app, composer: composer)
 
         let addPhotos = app.buttons["composerAttachments"]
@@ -433,7 +437,6 @@ final class DexyUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(preview.frame.minY, header.frame.maxY)
         XCTAssertLessThan(preview.frame.maxY, status.frame.minY)
         preview.tap()
-        XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 5))
     }
 
     @MainActor

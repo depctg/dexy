@@ -727,6 +727,14 @@ struct CodexSessionPluginTests {
         ])
     }
 
+    @Test func preservesInlineImageBytesAndFileType() {
+        let data = Data([0xFF, 0xD8, 0xFF])
+        let location = "data:image/jpeg;base64,\(data.base64EncodedString())"
+        let preview = CodexSessionPlugin().imagePreview(location)
+
+        #expect(preview == AppPreview(title: "Attached Image", source: .attachedImage(data, fileExtension: "jpg")))
+    }
+
     @Test func loadsEachJSONLFrameEvenWhenItsTextContainsAUnicodeLineSeparator() {
         let session = DemoServer.examples[1].sessions[0]
         let messages = session.messages()
