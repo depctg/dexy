@@ -7,6 +7,7 @@ struct TranscriptSearchSheet: View {
 
     let entries: [TranscriptEntry]
     let loadEarlier: (() -> Void)?
+    var loadingEarlier = false
     let select: (String) -> Void
 
     var body: some View {
@@ -27,7 +28,8 @@ struct TranscriptSearchSheet: View {
                     }
                 }
                 if let loadEarlier {
-                    Button("Load Earlier Messages", action: loadEarlier)
+                    Button(loadingEarlier ? "Loading Earlier Messages…" : "Load Earlier Messages", action: loadEarlier)
+                        .disabled(loadingEarlier)
                 }
             }
             .overlay {
@@ -77,7 +79,7 @@ struct TranscriptSearchSheet: View {
 private extension AppMessage {
     var searchableText: String {
         switch self {
-        case let .text(_, body), let .codeBlock(body, _), let .status(body), let .error(body):
+        case let .text(_, body), let .streamingText(_, body), let .codeBlock(body, _), let .status(body), let .error(body):
             body
         case let .markdown(_, body):
             String(body.text.characters)

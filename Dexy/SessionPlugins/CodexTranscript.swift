@@ -3,6 +3,8 @@ import Foundation
 
 struct CodexTranscript: SessionPlugin {
     private var plugin: CodexSessionPlugin
+    private let observesExternalWriter: Bool
+    private var activeTurnObservedAt: Date?
     private var completedTurns: Set<String> = []
     private var assistantText: [String: String] = [:]
     private var planText: [String: String] = [:]
@@ -16,11 +18,17 @@ struct CodexTranscript: SessionPlugin {
     var hasSavedItems: Bool { history.hasItems }
     var oldestUnfinishedActivityID: String? { history.oldestUnfinishedActivityID }
     private(set) var activeTurnID: String?
+    var activeTurnStartedAt: Date? {
+        guard let activeTurnID, let observed = activeTurnObservedAt else { return nil }
+        return min(history.startedAt(for: activeTurnID) ?? observed, observed)
+    }
     private(set) var awaitingTurnStart: String?
     private(set) var threadName: String?
     private(set) var status = SessionStatus()
 
-    init(session: BackendSession? = nil, capabilities: BackendCapabilities = [], previews: [URL: AppPreview] = [:]) {
+    init(session: BackendSession? = nil, capabilities: BackendCapabilities = [], previews: [URL: AppPreview] = [:],
+         observesExternalWriter: Bool = false) {
+        self.observesExternalWriter = observesExternalWriter
         plugin = CodexSessionPlugin(
             previews: previews,
             supportsRemotePreviews: capabilities.contains(.fileResources),
@@ -50,6 +58,22 @@ struct CodexTranscript: SessionPlugin {
         history.prepend(earlier)
     }
 
+    func earlierBoundary(in messages: [BackendMessage]) -> Int? {
+        messages.indices.reversed().first { index in
+            let frame = messages[index]
+            guard case .itemCompleted = frame.event,
+                  let message = try? CodexMessage(frame: frame.payload),
+                  let item = message.params?["item"] as? [String: Any] else { return false }
+            switch item.string("type") {
+            case "userMessage": return true
+            case "agentMessage":
+                guard let turn = frame.turnID, turn != activeTurnID else { return false }
+                return item.string("phase") == "final_answer"
+            default: return false
+            }
+        }
+    }
+
     func overlapsSavedHistory(_ messages: [BackendMessage], at item: String? = nil) -> Bool {
         let ids = Set(messages.compactMap(itemID))
         if let item { return ids.contains(item) }
@@ -71,7 +95,7 @@ struct CodexTranscript: SessionPlugin {
                 return TranscriptEntry(id: UUID().uuidString, message: .error("An earlier message couldn’t be read."))
             }
             let entry = entry(for: message, received: received)
-            if let turn = received.historyTurn { history.recordTurn(turn) }
+            if let turn = received.historyTurn { recordSavedTurn(turn) }
             recordItemTiming(message, received: received, live: false)
             return entry
         }
@@ -84,13 +108,43 @@ struct CodexTranscript: SessionPlugin {
     }
 
     mutating func loadTurnTimings(_ turns: [BackendTurn]) {
-        for turn in turns { history.recordTurn(turn) }
+        for turn in turns { recordSavedTurn(turn) }
+        guard observesExternalWriter, let latest = turns.first else { return }
+        switch latest.status {
+        case .running:
+            trackActiveTurn(latest.id)
+        case .interrupted where isProvisionalInterruption(latest):
+            trackActiveTurn(latest.id)
+        case .completed, .interrupted, .failed:
+            trackActiveTurn(nil)
+        default:
+            break
+        }
+    }
+
+    private mutating func recordSavedTurn(_ turn: BackendTurn) {
+        if isProvisionalInterruption(turn) {
+            history.recordTurn(BackendTurn(id: turn.id, status: .unknown, startedAt: turn.startedAt))
+        } else {
+            history.recordTurn(turn)
+        }
+    }
+
+    private func isProvisionalInterruption(_ turn: BackendTurn) -> Bool {
+        // A separate Codex process reconstructs an unfinished saved turn as interrupted.
+        observesExternalWriter && turn.status == .interrupted && turn.completedAt == nil && turn.duration == nil
+    }
+
+    private mutating func trackActiveTurn(_ id: String?) {
+        guard activeTurnID != id else { return }
+        activeTurnID = id
+        activeTurnObservedAt = id == nil ? nil : .now
     }
 
     mutating func started(_ turn: BackendTurn) {
         history.recordTurn(turn)
         if turn.status == .running, !completedTurns.contains(turn.id), activeTurnID == nil {
-            activeTurnID = turn.id
+            trackActiveTurn(turn.id)
             if awaitingTurnStart == turn.id { awaitingTurnStart = nil }
         }
     }
@@ -113,7 +167,7 @@ struct CodexTranscript: SessionPlugin {
         case let .turnCompleted(turn, error):
             history.recordTurn(turn, live: true)
             completedTurns.insert(turn.id)
-            if activeTurnID == turn.id { activeTurnID = nil }
+            if activeTurnID == turn.id { trackActiveTurn(nil) }
             switch turn.status {
             case .completed: history.finishActivities(in: turn.id, completed: true)
             case .interrupted, .failed: history.finishActivities(in: turn.id, completed: false)
@@ -171,7 +225,7 @@ struct CodexTranscript: SessionPlugin {
                 if item["type"] as? String == "agentMessage" {
                     if let text = item["text"] as? String, !text.isEmpty {
                         assistantText[id] = text
-                        upsert(TranscriptEntry(id: id, message: .text(author: "Codex", body: text), role: .assistant))
+                        upsert(TranscriptEntry(id: id, message: .streamingText(author: "Codex", body: text), role: .assistant))
                     }
                 } else if item["type"] as? String == "reasoning" {
                     if let summaries = item["summary"] as? [String], !summaries.isEmpty {
@@ -187,7 +241,7 @@ struct CodexTranscript: SessionPlugin {
             if let id {
                 if let turn = received.turnID { history.recordTiming(id: id, turnID: turn, live: true) }
                 assistantText[id, default: ""] += delta
-                upsert(TranscriptEntry(id: id, message: .text(author: "Codex", body: assistantText[id, default: ""]), role: .assistant))
+                upsert(TranscriptEntry(id: id, message: .streamingText(author: "Codex", body: assistantText[id, default: ""]), role: .assistant))
                 return
             }
         case let .toolOutputDelta(delta):

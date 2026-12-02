@@ -250,6 +250,13 @@ final class DexyUITests: XCTestCase {
 
         app.terminate()
         app.launch()
+        app.buttons["Settings"].tap()
+        let fold = app.switches["foldCompletedActivities"]
+        XCTAssertTrue(fold.waitForExistence(timeout: 5))
+        fold.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
+        XCTAssertEqual(fold.value as? String, "1")
+        app.terminate()
+        app.launch()
         openSessionSearch(in: app, query: "Dexy session with another writer")
         let locked = app.buttons["recentSession-\(writerThread)"]
         XCTAssertTrue(locked.waitForExistence(timeout: 12))
@@ -261,7 +268,7 @@ final class DexyUITests: XCTestCase {
         XCTAssertFalse(app.descendants(matching: .any)["sessionComposer"].firstMatch.exists)
         let timingRows = app.descendants(matching: .any).matching(identifier: "turnTiming")
         let previousTimingCount = timingRows.count
-        let update = expectation(description: "The other Codex client completes a new turn")
+        let update = expectation(description: "The other Codex client starts a new turn")
         var request = URLRequest(url: writerUpdateURL)
         request.httpMethod = "POST"
         URLSession.shared.dataTask(with: request) { _, response, _ in
@@ -270,7 +277,14 @@ final class DexyUITests: XCTestCase {
         }.resume()
         wait(for: [update], timeout: 12)
         XCTAssertTrue(app.staticTexts["Dexy writer added a message while open."].waitForExistence(timeout: 12))
-        XCTAssertTrue(app.staticTexts["The other Codex client finished the new turn."].waitForExistence(timeout: 12))
+        XCTAssertTrue(app.staticTexts["The other Codex client is still working."].waitForExistence(timeout: 5))
+        let working = app.descendants(matching: .any)["composerWorking"].firstMatch
+        XCTAssertTrue(working.waitForExistence(timeout: 4))
+        let activity = app.staticTexts["Turn Activity"]
+        XCTAssertFalse(activity.exists)
+        XCTAssertTrue(app.staticTexts["The other Codex client finished the new turn."].waitForExistence(timeout: 15))
+        XCTAssertTrue(activity.waitForExistence(timeout: 5))
+        XCTAssertFalse(working.exists)
         let latestTiming = timingRows.element(boundBy: previousTimingCount)
         XCTAssertTrue(latestTiming.waitForExistence(timeout: 8))
         XCTAssertTrue(latestTiming.label.contains("Worked for"))
@@ -283,9 +297,19 @@ final class DexyUITests: XCTestCase {
         composer.tap()
         composer.typeText("Dexy live reasoning fixture")
         app.buttons["Send"].tap()
+        let working = app.descendants(matching: .any)["composerWorking"].firstMatch
+        XCTAssertTrue(working.waitForExistence(timeout: 5))
+        let initial = working.label
         let thinking = app.staticTexts["Thinking"]
         XCTAssertTrue(thinking.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Inspecting the fixture and checking the result."].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["The reasoning fixture"].waitForExistence(timeout: 8))
+        XCTAssertNotEqual(working.label, initial)
+        XCTAssertTrue(working.exists)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "Working composer and live Markdown"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
         XCTAssertTrue(app.staticTexts["The reasoning fixture is complete."].waitForExistence(timeout: 10))
         XCTAssertFalse(thinking.exists)
     }

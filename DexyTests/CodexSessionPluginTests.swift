@@ -490,6 +490,72 @@ struct CodexSessionPluginTests {
         #expect(rows.map(\.id) == ["activities/old", "old/answer", "next/turn/plan/updated"])
     }
 
+    @Test func keepsAnExternallyOwnedTurnOpenUntilSavedCompletion() throws {
+        let frames = try [
+            #"{"method":"item/completed","params":{"threadId":"session","turnId":"external","item":{"id":"run","type":"commandExecution","command":"pwd","status":"completed"}}}"#,
+            #"{"method":"item/completed","params":{"threadId":"session","turnId":"external","item":{"id":"reply","type":"agentMessage","text":"Finished","phase":"final_answer"}}}"#
+        ].map { try decode($0).backendMessage() }
+        let start = Date(timeIntervalSince1970: 1_000)
+        let provisional = BackendTurn(id: "external", status: .interrupted, startedAt: start)
+        var transcript = CodexTranscript(observesExternalWriter: true)
+        transcript.refreshSavedHistory(frames)
+        transcript.loadTurnTimings([provisional])
+        #expect(transcript.activeTurnID == "external")
+        #expect(transcript.activeTurnStartedAt == start)
+        #expect(TranscriptEntry.foldingActivities(in: transcript.entries) == transcript.entries)
+
+        transcript.loadTurnTimings([BackendTurn(id: "external", status: .interrupted,
+                                                startedAt: start, completedAt: start.addingTimeInterval(10))])
+        #expect(transcript.activeTurnStartedAt == nil)
+        #expect(TranscriptEntry.foldingActivities(in: transcript.entries).map(\.id) == ["activities/external", "external/reply"])
+    }
+
+    @MainActor
+    @Test func earlierHistoryStopsAtTheNearestBoundaryAndKeepsItsFetchedPrefix() async throws {
+        let olderPrompt = #"{"method":"item/completed","params":{"threadId":"session","turnId":"old","item":{"id":"prompt","type":"userMessage","content":[{"type":"text","text":"Earlier question"}]}}}"#
+        let earlierReply = #"{"method":"item/completed","params":{"threadId":"session","turnId":"old","item":{"id":"reply","type":"agentMessage","phase":"final_answer","text":"Earlier answer"}}}"#
+        let run = #"{"method":"item/completed","params":{"threadId":"session","turnId":"old","item":{"id":"run","type":"commandExecution","command":"pwd","status":"completed"}}}"#
+        let commentary = #"{"method":"item/completed","params":{"threadId":"session","turnId":"new","item":{"id":"comment","type":"agentMessage","phase":"commentary","text":"Checking"}}}"#
+        let messages = try [olderPrompt, earlierReply, run, commentary].map { try decode($0).backendMessage() }
+        let transcript = CodexTranscript()
+        let phaseLess = try decode(#"{"method":"item/completed","params":{"threadId":"session","turnId":"old","item":{"id":"update","type":"agentMessage","text":"Earlier update"}}}"#).backendMessage()
+        let legacyUpdate = BackendMessage(backend: phaseLess.backend, payload: phaseLess.payload, event: .itemCompleted,
+                                          turnID: "old", itemID: "update", historyTurn: .init(id: "old", status: .completed))
+        #expect(transcript.earlierBoundary(in: [messages[0], legacyUpdate]) == 0)
+        var requested: [String] = []
+        let first = try await EarlierHistoryBatch.load(buffer: [], cursor: "recent", boundary: transcript.earlierBoundary) { cursor in
+            requested.append(cursor)
+            if cursor == "recent" { return .init(items: Array(messages.suffix(2)), nextCursor: "previous") }
+            return .init(items: Array(messages.prefix(2)), nextCursor: nil)
+        }
+        #expect(requested == ["recent", "previous"])
+        #expect(first.messages.compactMap(\.itemID) == ["reply", "run", "comment"])
+        #expect(first.buffer.compactMap(\.itemID) == ["prompt"])
+        #expect(first.cursor == nil)
+
+        let second = try await EarlierHistoryBatch.load(buffer: first.buffer, cursor: first.cursor,
+                                                      boundary: transcript.earlierBoundary) { _ in
+            Issue.record("The already fetched prompt should be used")
+            return .init(items: [], nextCursor: nil)
+        }
+        #expect(second.messages.compactMap(\.itemID) == ["prompt"])
+        #expect(second.buffer.isEmpty)
+    }
+
+    @Test func aSavedRefreshKeepsTheFirstVisibleHistoryBoundary() throws {
+        let frames = try [
+            #"{"method":"item/completed","params":{"threadId":"session","turnId":"old","item":{"id":"prompt","type":"userMessage","content":[{"type":"text","text":"Hidden prompt"}]}}}"#,
+            #"{"method":"item/completed","params":{"threadId":"session","turnId":"old","item":{"id":"answer","type":"agentMessage","phase":"final_answer","text":"Visible answer"}}}"#,
+            #"{"method":"item/completed","params":{"threadId":"session","turnId":"new","item":{"id":"prompt","type":"userMessage","content":[{"type":"text","text":"New prompt"}]}}}"#
+        ].map { try decode($0).backendMessage() }
+        var transcript = CodexTranscript()
+        transcript.prepend([frames[1]])
+        transcript.refreshSavedHistory(frames)
+        #expect(transcript.entries.map(\.id) == ["old/answer", "new/prompt"])
+        transcript.prepend([frames[0]])
+        #expect(transcript.entries.map(\.id) == ["old/prompt", "old/answer", "new/prompt"])
+    }
+
     @Test func anUnscopedInteractiveRequestRemainsInert() throws {
         let request = try decode(#"{"id":1,"method":"item/commandExecution/requestApproval","params":{"turnId":"turn","itemId":"item","command":"printf fixture"}}"#)
         var transcript = CodexTranscript()

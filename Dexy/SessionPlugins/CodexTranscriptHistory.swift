@@ -53,6 +53,10 @@ struct CodexTranscriptHistory {
         entries.reversed().contains { ids.contains($0.id) }
     }
 
+    func startedAt(for turnID: String) -> Date? {
+        turnTimings[turnID]?.startedAt ?? turnTimings[turnID]?.observedStart?.date
+    }
+
     func presentation(activeTurn: String?) -> [TranscriptEntry] {
         let rows = groupedEntries(activeTurn: activeTurn)
         var turnsWithItems: Set<String> = []
@@ -181,11 +185,19 @@ struct CodexTranscriptHistory {
 
     mutating func prepend(_ page: [TranscriptEntry], newest: Bool = false) {
         var pageIDs: Set<String> = []
-        let snapshot = page.filter { pageIDs.insert($0.id).inserted }
+        var snapshot = page.filter { pageIDs.insert($0.id).inserted }
         guard !snapshot.isEmpty else { return }
-        if newest, !overlaps(pageIDs) {
-            entries.append(contentsOf: snapshot)
-            return
+        if newest {
+            let visible = Set(entries.map(\.id))
+            guard let first = snapshot.firstIndex(where: { visible.contains($0.id) }) else {
+                entries.append(contentsOf: snapshot)
+                return
+            }
+            // Refreshes may reach beyond the visible history when earlier pages shift.
+            if first > snapshot.startIndex {
+                snapshot = Array(snapshot[first...])
+                pageIDs = Set(snapshot.map(\.id))
+            }
         }
 
         let previousIDs = Dictionary(uniqueKeysWithValues: groupedEntries().flatMap { row in
@@ -260,7 +272,7 @@ struct CodexTranscriptHistory {
             return .init(id: saved.id, message: .fileEdits([updates]))
         case let (.reasoning(reasoning), .reasoning(previous)):
             return reasoning.summary == nil && previous.summary != nil ? live : saved
-        case (.markdown, .text), (.group, .text):
+        case (.markdown, .streamingText), (.group, .streamingText):
             return saved
         default:
             return preferSaved ? saved : live

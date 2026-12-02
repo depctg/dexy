@@ -2,6 +2,7 @@ import Foundation
 
 indirect enum AppMessage: Equatable, Sendable {
     case text(author: String, body: String)
+    case streamingText(author: String, body: String)
     case markdown(author: String, body: MarkdownBody)
     case run(CommandRun)
     case fileEdits([FileEditBatch])

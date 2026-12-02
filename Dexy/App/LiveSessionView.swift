@@ -15,6 +15,7 @@ struct LiveSessionView: View {
             title: session.title,
             entries: session.transcript.entries,
             loadEarlier: earlierAction,
+            loadingEarlier: session.loadingEarlier,
             atLatest: true,
             interactions: SessionInteractions(
                 approvalsEnabled: session.connected && !session.readOnly && session.capabilities.contains(.approvals),
@@ -49,7 +50,7 @@ struct LiveSessionView: View {
     }
 
     private var earlierAction: (() -> Void)? {
-        guard session.connected, session.nextCursor != nil else { return nil }
+        guard session.connected, session.hasEarlierHistory else { return nil }
         return {
             _ = Task<Void, Never> { await session.loadEarlier() }
         }
@@ -82,6 +83,22 @@ struct LiveSessionView: View {
             SessionStatusView(status: session.displayStatus, hasModelControls: session.modelSelectionAvailable) {
                 SessionModelControls(session: session)
             }
+            if let startedAt = session.workingSince {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.mini).accessibilityHidden(true)
+                    Text("Working")
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        let elapsed = Duration.seconds(max(0, context.date.timeIntervalSince(startedAt)))
+                        Text(elapsed.formatted(.units(allowed: [.hours, .minutes, .seconds], width: .narrow)))
+                            .monospacedDigit()
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 8)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("composerWorking")
+            }
             if !session.readOnly && (session.thread != nil || session.openIssue == nil) {
                 SessionComposer(session: session)
             }
@@ -89,7 +106,8 @@ struct LiveSessionView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(uiColor: .systemBackground))
+        .background(Color(uiColor: .secondarySystemBackground))
+        .overlay(alignment: .top) { Divider().allowsHitTesting(false) }
     }
 
     @ViewBuilder

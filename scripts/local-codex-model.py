@@ -32,9 +32,11 @@ class FixtureModel(BaseHTTPRequestHandler):
         if "Dexy selection fixture" in prompt:
             effort = (payload.get("reasoning") or {}).get("effort")
             text = f"Selected {payload.get('model')} at {effort}."
-        if "Dexy live reasoning fixture" in prompt:
-            text = "The reasoning fixture is complete."
-        if "Dexy writer added a message while open." in prompt:
+        live_reasoning = "Dexy live reasoning fixture" in prompt
+        other_writer = "Dexy writer added a message while open." in prompt
+        if live_reasoning:
+            text = "**The reasoning fixture** is complete."
+        if other_writer:
             text = "The other Codex client finished the new turn."
         item = {
             "id": f"msg_{uuid.uuid4().hex}",
@@ -60,11 +62,25 @@ class FixtureModel(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
         try:
-            if "Dexy live reasoning fixture" in prompt:
+            if live_reasoning:
                 self.stream_reasoning()
+            if other_writer:
+                commentary = dict(item, id=f"msg_{uuid.uuid4().hex}", phase="commentary")
+                self.event(type="response.output_item.added", item=commentary)
+                line = "The other Codex client is still working."
+                self.event(type="response.output_text.delta", delta=line)
+                commentary["content"] = [{"type": "output_text", "text": line}]
+                self.event(type="response.output_item.done", item=commentary)
+                time.sleep(10)
             self.event(type="response.output_item.added", item=item)
             if item["type"] == "message":
-                self.event(type="response.output_text.delta", delta=text)
+                if live_reasoning:
+                    first, rest = text.split(" is complete.")
+                    self.event(type="response.output_text.delta", delta=first)
+                    time.sleep(4)
+                    self.event(type="response.output_text.delta", delta=" is complete." + rest)
+                else:
+                    self.event(type="response.output_text.delta", delta=text)
                 if delay:
                     time.sleep(delay)
                 item["content"] = [{"type": "output_text", "text": text}]

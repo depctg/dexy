@@ -23,15 +23,17 @@ final class LiveSession {
     private var activeTurnCheckError: String?
     private var receivedTurnState = false
     private var savedHistoryOnly = false
+    private var observesExternalWriter = false
     private(set) var savedRefreshFailed = false
     private(set) var nextCursor: String?
+    private var earlierBuffer: [BackendMessage] = []
     private(set) var sendingReplies: Set<String> = []
     private(set) var images: [DraftImage] = []
     private(set) var models: [BackendModel] = []
     private(set) var loadingModels = false
     private(set) var modelLoadError: String?
     private(set) var pendingOptions: BackendTurnOptions?
-    private var loadingEarlier = false
+    private(set) var loadingEarlier = false
     private var commandTurnID: String?
     var draft = ""
 
@@ -54,6 +56,8 @@ final class LiveSession {
     var title: String { transcript.threadName ?? thread?.displayTitle ?? initialTitle }
     var readOnly: Bool { archived || savedHistoryOnly }
     var followsSavedHistory: Bool { connected && savedHistoryOnly }
+    var hasEarlierHistory: Bool { nextCursor != nil || !earlierBuffer.isEmpty }
+    var workingSince: Date? { connected && !archived ? transcript.activeTurnStartedAt : nil }
     var openIssue: SessionOpenIssue? {
         openingIssue ?? activeTurnCheckError.map { .init(title: "Couldn’t check the active turn", detail: $0) }
     }
@@ -217,15 +221,22 @@ final class LiveSession {
     }
 
     func loadEarlier() async {
-        guard connected, !loadingEarlier, let backend, let thread, let cursor = nextCursor else { return }
+        guard connected, !loadingEarlier, hasEarlierHistory, let backend, let thread else { return }
         let id = generation
         loadingEarlier = true
         defer { if generation == id { loadingEarlier = false } }
         do {
-            let page = try await backend.history(for: thread, cursor: cursor, limit: 30)
+            let batch = try await EarlierHistoryBatch.load(buffer: earlierBuffer, cursor: nextCursor) { messages in
+                transcript.earlierBoundary(in: messages)
+            } fetch: { cursor in
+                let page = try await backend.history(for: thread, cursor: cursor, limit: 30)
+                guard isCurrent(id) else { throw CancellationError() }
+                return page
+            }
             guard isCurrent(id) else { return }
-            transcript.prepend(page.items)
-            nextCursor = page.nextCursor == cursor ? nil : page.nextCursor
+            transcript.prepend(batch.messages)
+            earlierBuffer = batch.buffer
+            nextCursor = batch.cursor
         } catch {
             if isCurrent(id) { report(error) }
         }
@@ -351,6 +362,7 @@ final class LiveSession {
             let previousID = thread?.id ?? initialThreadID
             let thread: BackendSession
             var savedHistoryOnly = false
+            var observesExternalWriter = false
             if let previousID {
                 if archived {
                     thread = try await backend.readSession(id: previousID)
@@ -368,6 +380,7 @@ final class LiveSession {
                         reportOpenIssue(inUse ? "Session in use" : "Couldn’t resume live access", error: error)
                         thread = try await backend.readSession(id: previousID)
                         savedHistoryOnly = true
+                        observesExternalWriter = inUse
                     }
                 }
             } else {
@@ -375,10 +388,15 @@ final class LiveSession {
             }
             guard isCurrent(id) else { return }
             self.savedHistoryOnly = savedHistoryOnly
-            stagedTranscript = target.backend.makeSessionPlugin(session: thread, capabilities: backend.capabilities)
+            self.observesExternalWriter = observesExternalWriter
+            stagedTranscript = target.backend.makeSessionPlugin(
+                session: thread, capabilities: backend.capabilities, observesExternalWriter: observesExternalWriter
+            )
 
             async let observer: Void = receiveEvents(from: backend, threadID: thread.id, generation: id)
+            async let externalTimings = observesExternalWriter ? try? backend.recentTurns(sessionID: thread.id, limit: 30) : nil
             var cursor: String?
+            var buffered: [BackendMessage] = []
             if previousID != nil {
                 do {
                     let page = try await backend.history(for: thread, cursor: nil, limit: 30)
@@ -396,6 +414,7 @@ final class LiveSession {
                     if self.thread?.id == thread.id {
                         stagedTranscript?.retainHistory(from: transcript)
                         cursor = nextCursor
+                        buffered = earlierBuffer
                     } else if !savedHistoryOnly && readOnly {
                         return
                     }
@@ -416,18 +435,20 @@ final class LiveSession {
                     }
                 }
             }
+            if let turns = await externalTimings, isCurrent(id) { stagedTranscript?.loadTurnTimings(turns) }
             guard isCurrent(id), let initial = stagedTranscript else { return }
             if transcript.status.modelProvider != initial.status.modelProvider { pendingOptions = nil }
             self.thread = thread
             transcript = initial
             stagedTranscript = nil
             nextCursor = cursor
+            earlierBuffer = buffered
             self.backend = backend
             capabilities = backend.capabilities
             connected = true
             connecting = false
             async let savedUpdates: Void = savedHistoryOnly ? followSavedHistory(backend, session: thread, generation: id) : ()
-            async let timings = previousID == nil ? nil : try? backend.recentTurns(sessionID: thread.id, limit: 30)
+            async let timings = previousID == nil || observesExternalWriter ? nil : try? backend.recentTurns(sessionID: thread.id, limit: 30)
             let status = await backend.initialStatus(sessionID: thread.id)
             if isCurrent(id) { transcript.loadInitialStatus(status) }
             if let turns = await timings, isCurrent(id) { loadSavedTurnTimings(turns) }
@@ -442,16 +463,23 @@ final class LiveSession {
 
     private func followSavedHistory(_ backend: any AgentBackend, session: BackendSession, generation id: UUID) async {
         while isCurrent(id) {
+            do { try await Task.sleep(for: .seconds(3)) } catch { return }
+            guard isCurrent(id) else { return }
+            async let turnUpdate: Void = observesExternalWriter ? refreshExternalTurn(backend, session: session, generation: id) : ()
             do {
-                try await Task.sleep(for: .seconds(3))
-                guard isCurrent(id) else { return }
                 try await refreshSavedHistory(backend, session: session, generation: id)
                 if isCurrent(id) { savedRefreshFailed = false }
             } catch {
                 guard isCurrent(id) else { return }
                 savedRefreshFailed = true
             }
+            await turnUpdate
         }
+    }
+
+    private func refreshExternalTurn(_ backend: any AgentBackend, session: BackendSession, generation id: UUID) async {
+        guard let turns = try? await backend.recentTurns(sessionID: session.id, limit: 30), isCurrent(id) else { return }
+        loadSavedTurnTimings(turns)
     }
 
     private func refreshSavedHistory(_ backend: any AgentBackend, session: BackendSession, generation id: UUID) async throws {
@@ -472,6 +500,7 @@ final class LiveSession {
         } while cursor != nil
 
         transcript.refreshSavedHistory(pages.reversed().flatMap { $0 })
+        guard !observesExternalWriter else { return }
         let recentItems = pages.first ?? []
         addSavedFinishedTurns(recentItems.compactMap(\.historyTurn))
         if recentItems.compactMap(\.turnID).contains(where: { !savedFinishedTurns.contains($0) }),
@@ -574,6 +603,37 @@ final class LiveSession {
 
     private func isCurrent(_ id: UUID) -> Bool {
         generation == id && !Task.isCancelled
+    }
+
+}
+
+struct EarlierHistoryBatch {
+    let messages: [BackendMessage]
+    let buffer: [BackendMessage]
+    let cursor: String?
+
+    @MainActor
+    static func load(
+        buffer: [BackendMessage], cursor: String?, boundary: ([BackendMessage]) -> Int?,
+        fetch: (String) async throws -> BackendPage<BackendMessage>
+    ) async throws -> Self {
+        var page = buffer
+        var next = cursor
+        var newerPages: [[BackendMessage]] = []
+        var visited: Set<String> = []
+        while true {
+            if let index = boundary(page) {
+                return Self(messages: Array(page[index...]) + newerPages.reversed().flatMap { $0 },
+                            buffer: Array(page[..<index]), cursor: next)
+            }
+            newerPages.append(page)
+            guard let current = next, visited.insert(current).inserted else {
+                return Self(messages: newerPages.reversed().flatMap { $0 }, buffer: [], cursor: nil)
+            }
+            let result = try await fetch(current)
+            page = result.items
+            next = result.nextCursor.flatMap { visited.contains($0) ? nil : $0 }
+        }
     }
 }
 

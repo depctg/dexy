@@ -1,8 +1,10 @@
 import DexyCore
+import Foundation
 
 protocol SessionPlugin {
     var entries: [TranscriptEntry] { get }
     var activeTurnID: String? { get }
+    var activeTurnStartedAt: Date? { get }
     var awaitingTurnStart: String? { get }
     var threadName: String? { get }
     var status: SessionStatus { get }
@@ -10,6 +12,7 @@ protocol SessionPlugin {
     var oldestUnfinishedActivityID: String? { get }
 
     mutating func prepend(_ messages: [BackendMessage])
+    func earlierBoundary(in messages: [BackendMessage]) -> Int?
     func overlapsSavedHistory(_ messages: [BackendMessage], at item: String?) -> Bool
     mutating func refreshSavedHistory(_ messages: [BackendMessage])
     mutating func retainHistory(from previous: any SessionPlugin)
@@ -26,9 +29,11 @@ protocol SessionPlugin {
 }
 
 extension BackendKind {
-    func makeSessionPlugin(session: BackendSession? = nil, capabilities: BackendCapabilities = []) -> any SessionPlugin {
+    func makeSessionPlugin(
+        session: BackendSession? = nil, capabilities: BackendCapabilities = [], observesExternalWriter: Bool = false
+    ) -> any SessionPlugin {
         switch self {
-        case .codex: CodexTranscript(session: session, capabilities: capabilities)
+        case .codex: CodexTranscript(session: session, capabilities: capabilities, observesExternalWriter: observesExternalWriter)
         }
     }
 }

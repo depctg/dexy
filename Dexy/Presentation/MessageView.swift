@@ -17,6 +17,8 @@ struct MessageView: View {
         switch message {
         case let .text(author, body):
             entry(author) { Text(body).textSelection(.enabled) }
+        case let .streamingText(author, body):
+            entry(author) { StreamingMarkdown(source: body) }
         case let .markdown(author, body):
             entry(author) {
                 StructuredText(String(body.text.characters), parser: PreparedMarkdown(content: body))
@@ -350,6 +352,40 @@ struct MessageView: View {
         return result
     }
 
+}
+
+private struct StreamingMarkdown: View {
+    let source: String
+    @State private var pending = ""
+    @State private var renderedSource = ""
+    @State private var rendered: AttributedString?
+
+    private var canStyle: Bool { source.utf8.count <= 16 * 1024 }
+
+    var body: some View {
+        Group {
+            if canStyle, let rendered {
+                StructuredText(String(rendered.characters), parser: PreparedMarkdown(content: .init(text: rendered, mathSource: nil)))
+                    .textual.textSelection(.enabled)
+                    .id(rendered)
+            } else {
+                Text(source).textSelection(.enabled)
+            }
+        }
+        .onChange(of: source, initial: true) { pending = source }
+        .task(id: canStyle && pending != renderedSource) {
+            guard canStyle, pending != renderedSource else { return }
+            // Coalesce incoming deltas while keeping the latest text available to this task.
+            do { try await Task.sleep(for: .milliseconds(125)) } catch { return }
+            let latest = pending
+            guard !Task.isCancelled, latest.utf8.count <= 16 * 1024 else { return }
+            let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .full)
+            rendered = (try? AttributedString(markdown: latest, options: options))?
+                .transformingAttributes(\.link) { $0.value = nil }
+                .transformingAttributes(\.imageURL) { $0.value = nil }
+            renderedSource = latest
+        }
+    }
 }
 
 private extension FileEditBatch.Status {

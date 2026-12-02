@@ -341,7 +341,7 @@ struct LocalCodexTests {
                         result.replied = true
                     }
                     if event.method == "item/agentMessage/delta",
-                       case let .text("Codex", body) = transcript.entries.last?.message {
+                       case let .streamingText("Codex", body) = transcript.entries.last?.message {
                         result.streamedText = result.streamedText || !body.isEmpty
                     }
                     if event.method == "turn/completed",

@@ -4,6 +4,7 @@ struct SessionView<Footer: View>: View {
     let title: String
     let entries: [TranscriptEntry]
     var loadEarlier: (() -> Void)?
+    var loadingEarlier = false
     var atLatest = false
     var interactions: SessionInteractions?
     var loadRemotePreview: ((AppPreview) async throws -> PreviewDocument)?
@@ -44,7 +45,7 @@ struct SessionView<Footer: View>: View {
                 TranscriptSearchSheet(entries: rows.flatMap { row in
                     if case let .turnActivities(children) = row.message { return children }
                     return [row]
-                }, loadEarlier: loadEarlier) { id in
+                }, loadEarlier: loadEarlier, loadingEarlier: loadingEarlier) { id in
                     searchResultID = id
                     showsSearch = false
                 }
@@ -65,11 +66,12 @@ struct SessionView<Footer: View>: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 16) {
                     if let loadEarlier {
-                        Button("Load Earlier Messages") {
+                        Button(loadingEarlier ? "Loading Earlier Messages…" : "Load Earlier Messages") {
                             followingLatest = false
                             loadEarlier()
                         }
                             .frame(maxWidth: .infinity)
+                            .disabled(loadingEarlier)
                     }
                     ForEach(rows) { entry in
                         VStack(alignment: .leading, spacing: 16) {
