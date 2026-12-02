@@ -49,6 +49,7 @@ struct CodexTranscript: SessionPlugin {
                 return TranscriptEntry(id: UUID().uuidString, message: .error("An earlier message couldn’t be read."))
             }
             let entry = entry(for: message, received: received)
+            if let turn = received.historyTurn { history.recordTurn(turn) }
             recordItemTiming(message, received: received, live: false)
             return entry
         }
@@ -61,7 +62,12 @@ struct CodexTranscript: SessionPlugin {
         history.retain(previous.history)
     }
 
+    mutating func loadTurnTimings(_ turns: [BackendTurn]) {
+        for turn in turns { history.recordTurn(turn) }
+    }
+
     mutating func started(_ turn: BackendTurn) {
+        history.recordTurn(turn)
         if turn.status == .running, !completedTurns.contains(turn.id), activeTurnID == nil {
             activeTurnID = turn.id
             if awaitingTurnStart == turn.id { awaitingTurnStart = nil }
@@ -80,9 +86,11 @@ struct CodexTranscript: SessionPlugin {
         let id = itemID(received)
         switch received.event {
         case let .turnStarted(turn):
+            history.recordTurn(turn, live: true)
             started(turn)
             return
         case let .turnCompleted(turn, error):
+            history.recordTurn(turn, live: true)
             completedTurns.insert(turn.id)
             if activeTurnID == turn.id { activeTurnID = nil }
             switch turn.status {
@@ -383,15 +391,16 @@ struct CodexTranscript: SessionPlugin {
         case "reasoning", "sleep": role = .reasoning
         case "agentMessage":
             switch item.string("phase") {
-            case "commentary", "partial_answer": role = .commentary
-            case "final_answer": role = .reply
-            default: role = message.method == "item/completed" ? .reply : nil
+            case "commentary", "partial_answer": role = .intermediateReply
+            case "final_answer": role = .finalReply
+            default: role = .unspecifiedReply
             }
-        default: return
+        default: role = nil
         }
         history.recordTiming(id: id, turnID: turn, role: role,
                              startedAtMs: params["startedAtMs"] as? Double ?? item["startedAtMs"] as? Double,
                              completedAtMs: params["completedAtMs"] as? Double ?? item["completedAtMs"] as? Double,
+                             finished: message.method == "item/completed",
                              live: live)
     }
 

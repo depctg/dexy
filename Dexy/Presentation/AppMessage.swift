@@ -77,6 +77,9 @@ struct TranscriptEntry: Identifiable, Equatable, Sendable {
     let id: String
     var message: AppMessage
     var role: Role? = nil
+    var endsTurn = false
+    var timestamp: Date? = nil
+    var workDuration: Duration? = nil
 }
 
 struct CommandRun: Equatable, Sendable {
@@ -104,6 +107,9 @@ struct ReasoningBlock: Equatable, Sendable {
 
     var steps: [Step]
     var isRunning = false
+    var startedAt: Date? = nil
+    var observedStart: ContinuousClock.Instant? = nil
+    var elapsed: Duration? = nil
 
     init(_ content: Step.Content) {
         steps = [.init(id: "", content: content)]
@@ -114,6 +120,15 @@ struct ReasoningBlock: Equatable, Sendable {
             if case let .summary(text) = step.content, !text.isEmpty { return text }
         }
         return nil
+    }
+
+    var hasDetails: Bool {
+        steps.contains { step in
+            switch step.content {
+            case let .summary(text): !text.isEmpty
+            case .wait: true
+            }
+        }
     }
 }
 

@@ -1,63 +1,144 @@
+import DexyCore
+import Foundation
+
 struct CodexTranscriptHistory {
-    enum ItemRole { case user, reasoning, reply, commentary }
+    enum ItemRole { case user, reasoning, finalReply, intermediateReply, unspecifiedReply }
+
+    private struct Receipt {
+        let date = Date.now
+        let instant = ContinuousClock.now
+    }
 
     private struct ItemTiming {
         var role: ItemRole?
         var turnID: String?
-        var startedAtMs: Double?
-        var completedAtMs: Double?
-        var observedAt: ContinuousClock.Instant?
+        var startedAt: Date?
+        var completedAt: Date?
+        var observedStart: Receipt?
+        var observedCompletion: Receipt?
+        var finished = false
+
+        var start: Date? { startedAt ?? observedStart?.date }
+        var end: Date? { completedAt ?? observedCompletion?.date }
+    }
+
+    private struct TurnTiming {
+        var startedAt: Date?
+        var completedAt: Date?
+        var duration: Duration?
+        var status: BackendTurn.Status?
+        var observedStart: Receipt?
+        var observedCompletion: Receipt?
     }
 
     private var entries: [TranscriptEntry] = []
     private var itemTimings: [String: ItemTiming] = [:]
+    private var turnTimings: [String: TurnTiming] = [:]
     private var reasoningRowIDs: [String: String] = [:]
 
     func presentation(activeTurn: String?) -> [TranscriptEntry] {
         let rows = groupedEntries(activeTurn: activeTurn)
-        var visible = rows.map(Optional.some)
-        var pending: [String: [Int]] = [:]
-        var userTimings: [String: ItemTiming] = [:]
+        var lastItemByTurn: [String: String] = [:]
+        var finalReplyByTurn: [String: String] = [:]
+        var latestTurn: String?
+        for entry in entries {
+            guard let timing = itemTimings[entry.id], let turn = timing.turnID else { continue }
+            latestTurn = turn
+            lastItemByTurn[turn] = entry.id
+            if timing.role == .finalReply, timing.finished { finalReplyByTurn[turn] = entry.id }
+        }
 
-        for (index, entry) in rows.enumerated() {
-            if case let .reasoning(reasoning) = entry.message, let turn = turnID(for: reasoning) {
-                pending[turn, default: []].append(index)
+        var visible: [TranscriptEntry] = []
+        var pending: (entry: TranscriptEntry, block: ReasoningBlock)?
+        var turnsWithUserMessages: Set<String> = []
+        var firstPromptByTurn: [String: ItemTiming] = [:]
+
+        for var entry in rows {
+            if case let .reasoning(block) = entry.message {
+                pending = (entry, block)
                 continue
             }
-            guard let timing = itemTimings[entry.id], let turn = timing.turnID else { continue }
-            if timing.role == .user {
-                pending.removeValue(forKey: turn)
-                userTimings[turn] = timing
-            }
-            guard timing.role == .reply, let indices = pending.removeValue(forKey: turn),
-                  let firstIndex = indices.first, case var .reasoning(reasoning) = rows[firstIndex].message else { continue }
 
-            for related in indices.dropFirst() {
-                if case let .reasoning(next) = rows[related].message {
-                    reasoning.steps.append(contentsOf: next.steps)
+            if let timing = itemTimings[entry.id], let turn = timing.turnID {
+                if timing.role == .user {
+                    let isOpeningMessage = turnsWithUserMessages.insert(turn).inserted
+                    entry.timestamp = timing.end ?? timing.start
+                        ?? (isOpeningMessage ? turnTimings[turn]?.startedAt ?? turnTimings[turn]?.observedStart?.date : nil)
+                    if isOpeningMessage { firstPromptByTurn[turn] = timing }
+                }
+                if entry.role == .assistant {
+                    if let pending, turnID(for: pending.block) == turn {
+                        var reasoning = pending.block
+                        reasoning.isRunning = false
+                        let first = reasoning.steps.first.flatMap { itemTimings[$0.id] }
+                        let elapsed = elapsed(from: first?.startedAt ?? first?.completedAt,
+                                              to: timing.startedAt ?? timing.completedAt)
+                            ?? observedElapsed(from: first?.observedStart ?? first?.observedCompletion,
+                                               to: timing.observedStart ?? timing.observedCompletion)
+                            ?? reasoning.elapsed
+                        if reasoning.hasDetails || elapsed != nil {
+                            entry.message = .reply(.init(body: entry.message, reasoning: reasoning, reasoningDuration: elapsed))
+                        }
+                    }
+
+                    let turnTiming = turnTimings[turn]
+                    let turnEnded = turnTiming?.status == .completed || (turnTiming?.status == nil && latestTurn != turn)
+                    let isLastPhaseLessReply = finalReplyByTurn[turn] == nil && timing.role == .unspecifiedReply
+                        && lastItemByTurn[turn] == entry.id
+                        && turn != activeTurn && turnEnded
+                    let isFinished = timing.finished && (turn != activeTurn || timing.end != nil)
+                    if isFinished, finalReplyByTurn[turn] == entry.id || isLastPhaseLessReply {
+                        entry.endsTurn = true
+                        entry.timestamp = turnTiming?.completedAt ?? timing.completedAt
+                            ?? turnTiming?.observedCompletion?.date ?? timing.observedCompletion?.date
+                        let prompt = firstPromptByTurn[turn]
+                        entry.workDuration = turnTiming?.duration
+                            ?? elapsed(from: turnTiming?.startedAt ?? prompt?.completedAt ?? prompt?.startedAt,
+                                       to: turnTiming?.completedAt ?? timing.completedAt)
+                            ?? observedElapsed(from: turnTiming?.observedStart ?? prompt?.observedCompletion ?? prompt?.observedStart,
+                                               to: turnTiming?.observedCompletion ?? timing.observedCompletion)
+                    }
                 }
             }
-            for related in indices { visible[related] = nil }
-
-            reasoning.isRunning = false
-            let first = reasoning.steps.first.flatMap { itemTimings[$0.id] }
-            let elapsed = reasoningDuration(start: first, user: userTimings[turn], reply: timing)
-            visible[index]?.message = .reply(.init(body: entry.message, reasoning: reasoning, reasoningDuration: elapsed))
+            pending = nil
+            visible.append(entry)
         }
-        return visible.compactMap { $0 }
+        if let pending { visible.append(pending.entry) }
+        return visible
     }
 
     mutating func recordTiming(
         id: String, turnID: String, role: ItemRole? = nil, startedAtMs: Double? = nil,
-        completedAtMs: Double? = nil, live: Bool
+        completedAtMs: Double? = nil, finished: Bool = false, live: Bool
     ) {
         var timing = itemTimings[id, default: .init()]
         timing.turnID = turnID
-        timing.role = role ?? timing.role
-        timing.startedAtMs = startedAtMs ?? timing.startedAtMs
-        timing.completedAtMs = completedAtMs ?? timing.completedAtMs
-        if live, timing.observedAt == nil { timing.observedAt = .now }
+        if let role, role != .unspecifiedReply || timing.role == nil { timing.role = role }
+        timing.startedAt = timestamp(ms: startedAtMs) ?? timing.startedAt
+        timing.completedAt = timestamp(ms: completedAtMs) ?? timing.completedAt
+        timing.finished = timing.finished || finished
+        if live {
+            if !finished, timing.observedStart == nil { timing.observedStart = Receipt() }
+            if finished, timing.observedCompletion == nil { timing.observedCompletion = Receipt() }
+        }
         itemTimings[id] = timing
+    }
+
+    mutating func recordTurn(_ turn: BackendTurn, live: Bool = false) {
+        var timing = turnTimings[turn.id, default: .init()]
+        switch turn.status {
+        case .queued, .unknown: break
+        case .running:
+            if timing.status == nil { timing.status = .running }
+            if live, timing.observedStart == nil { timing.observedStart = Receipt() }
+        case .completed, .interrupted, .failed:
+            timing.status = turn.status
+            if live, timing.observedCompletion == nil { timing.observedCompletion = Receipt() }
+        }
+        timing.startedAt = turn.startedAt ?? timing.startedAt
+        timing.completedAt = turn.completedAt ?? timing.completedAt
+        timing.duration = turn.duration ?? timing.duration
+        turnTimings[turn.id] = timing
     }
 
     subscript(id: String) -> AppMessage? { entries.last { $0.id == id }?.message }
@@ -115,6 +196,7 @@ struct CodexTranscriptHistory {
 
     mutating func retain(_ previous: Self) {
         itemTimings.merge(previous.itemTimings) { current, _ in current }
+        turnTimings.merge(previous.turnTimings) { current, _ in current }
         prepend(previous.entries)
         reasoningRowIDs.merge(previous.reasoningRowIDs) { current, _ in current }
     }
@@ -159,10 +241,20 @@ struct CodexTranscriptHistory {
                 rows.append(.init(id: id, message: .reasoning(reasoning)))
             }
         }
-        if let activeTurn, let last = rows.indices.last, case var .reasoning(reasoning) = rows[last].message,
-           turnID(for: reasoning) == activeTurn {
-            reasoning.isRunning = true
-            rows[last].message = .reasoning(reasoning)
+        for index in rows.indices {
+            guard case var .reasoning(reasoning) = rows[index].message else { continue }
+            let first = reasoning.steps.first.flatMap { itemTimings[$0.id] }
+            let last = reasoning.steps.last.flatMap { itemTimings[$0.id] }
+            let turn = turnID(for: reasoning)
+            reasoning.isRunning = index == rows.indices.last && activeTurn != nil && turn == activeTurn
+            let receipt = first?.observedStart ?? first?.observedCompletion
+            reasoning.startedAt = first?.startedAt ?? first?.completedAt ?? receipt?.date
+            reasoning.observedStart = receipt?.instant
+            let timing = turn.flatMap { turnTimings[$0] }
+            reasoning.elapsed = elapsed(from: first?.startedAt ?? first?.completedAt,
+                                        to: last?.completedAt ?? timing?.completedAt)
+                ?? observedElapsed(from: receipt, to: last?.observedCompletion ?? timing?.observedCompletion)
+            rows[index].message = .reasoning(reasoning)
         }
         return rows
     }
@@ -171,14 +263,17 @@ struct CodexTranscriptHistory {
         reasoning.steps.first.flatMap { itemTimings[$0.id]?.turnID }
     }
 
-    private func reasoningDuration(start: ItemTiming?, user: ItemTiming?, reply: ItemTiming) -> Duration? {
-        if let from = start?.startedAtMs ?? user?.completedAtMs ?? start?.completedAtMs,
-           let to = reply.startedAtMs ?? reply.completedAtMs, to >= from {
-            return .milliseconds(to - from)
-        }
-        if let from = start?.observedAt, let to = reply.observedAt, to >= from {
-            return from.duration(to: to)
-        }
-        return nil
+    private func timestamp(ms: Double?) -> Date? {
+        ms.flatMap { $0.isFinite ? Date(timeIntervalSince1970: $0 / 1_000) : nil }
+    }
+
+    private func elapsed(from start: Date?, to end: Date?) -> Duration? {
+        guard let start, let end, end >= start else { return nil }
+        return .seconds(end.timeIntervalSince(start))
+    }
+
+    private func observedElapsed(from start: Receipt?, to end: Receipt?) -> Duration? {
+        guard let start, let end, end.instant >= start.instant else { return nil }
+        return start.instant.duration(to: end.instant)
     }
 }

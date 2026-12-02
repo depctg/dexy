@@ -88,20 +88,30 @@ struct SessionView<Footer: View>: View {
         .safeAreaInset(edge: .bottom, spacing: 0, content: footer)
     }
 
-    @ViewBuilder private func messageRow(_ entry: TranscriptEntry) -> some View {
-        let message = MessageView(message: entry.message, interactions: interactions,
-                                  inputDraft: inputDraft, openPreview: openPreview,
-                                  searchReveal: revealedResult?.row == entry.id ? revealedResult?.request : nil)
-        if let role = entry.role {
-            let tint: Color = role == .user ? .blue : .indigo
-            message
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(14)
-                .background(tint.opacity(0.09), in: .rect(cornerRadius: 14))
-                .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(tint.opacity(0.24)).allowsHitTesting(false) }
-        } else {
-            message.frame(maxWidth: .infinity, alignment: .leading)
+    private func messageRow(_ entry: TranscriptEntry) -> some View {
+        let tint: Color = entry.endsTurn ? .indigo : .clear
+        return VStack(alignment: .leading, spacing: 8) {
+            MessageView(message: entry.message, interactions: interactions,
+                        inputDraft: inputDraft, openPreview: openPreview,
+                        searchReveal: revealedResult?.row == entry.id ? revealedResult?.request : nil)
+            if entry.workDuration != nil || entry.timestamp != nil {
+                HStack(spacing: 10) {
+                    if let duration = entry.workDuration {
+                        let elapsed = duration.formatted(.units(allowed: [.hours, .minutes, .seconds], width: .narrow))
+                        Text("Worked for \(elapsed)")
+                    }
+                    if let timestamp = entry.timestamp { Text(timestamp, style: .time) }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier(entry.endsTurn ? "turnTiming" : "sentTime")
+            }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(entry.endsTurn ? 14 : 0)
+        .background(tint.opacity(0.09), in: .rect(cornerRadius: 14))
+        .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(tint.opacity(0.24)).allowsHitTesting(false) }
     }
 
     private func revealSearchResult() {

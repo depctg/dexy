@@ -9,6 +9,7 @@ protocol SessionPlugin {
 
     mutating func prepend(_ messages: [BackendMessage])
     mutating func retainHistory(from previous: any SessionPlugin)
+    mutating func loadTurnTimings(_ turns: [BackendTurn])
     mutating func loadInitialStatus(_ updates: [BackendStatusUpdate])
     mutating func applyStatus(_ update: BackendStatusUpdate)
     mutating func receive(_ message: BackendMessage, sessionID: String)

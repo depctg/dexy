@@ -222,7 +222,7 @@ private struct ReasoningBlockView: View {
     @State private var expanded = false
 
     var body: some View {
-        if reasoning.steps.contains(where: hasDetail) {
+        if reasoning.hasDetails {
             DisclosureGroup(isExpanded: $expanded) {
                 VStack(alignment: .leading, spacing: 10) {
                     ForEach(reasoning.steps) { step in
@@ -260,6 +260,16 @@ private struct ReasoningBlockView: View {
                 }
                 Text(replyMarker ?? (reasoning.isRunning ? "Thinking" : "Reasoning"))
                     .font(.subheadline.weight(.semibold))
+                if replyMarker == nil {
+                    if reasoning.isRunning, let start = reasoning.startedAt {
+                        TimelineView(.periodic(from: .now, by: 1)) { context in
+                            let duration = reasoning.observedStart?.duration(to: .now) ?? .seconds(context.date.timeIntervalSince(start))
+                            elapsed(max(.zero, duration))
+                        }
+                    } else if let duration = reasoning.elapsed {
+                        elapsed(duration)
+                    }
+                }
             }
             .foregroundStyle(.purple)
             if replyMarker == nil, !expanded, let summary = reasoning.summary {
@@ -268,12 +278,12 @@ private struct ReasoningBlockView: View {
         }
     }
 
-    private func hasDetail(_ step: ReasoningBlock.Step) -> Bool {
-        switch step.content {
-        case let .summary(text): !text.isEmpty
-        case .wait: true
-        }
+    private func elapsed(_ duration: Duration) -> some View {
+        Text(duration.formatted(.units(allowed: [.hours, .minutes, .seconds], width: .narrow)))
+            .font(.caption.monospacedDigit())
+            .foregroundStyle(.secondary)
     }
+
 }
 
 private extension CommandRun.Status {

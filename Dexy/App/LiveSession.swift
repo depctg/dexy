@@ -416,8 +416,10 @@ final class LiveSession {
             capabilities = backend.capabilities
             connected = true
             connecting = false
+            async let timings = previousID == nil ? nil : try? backend.recentTurns(sessionID: thread.id, limit: 30)
             let status = await backend.initialStatus(sessionID: thread.id)
             if isCurrent(id) { transcript.loadInitialStatus(status) }
+            if let turns = await timings, isCurrent(id) { transcript.loadTurnTimings(turns) }
             await observer
         } catch {
             if isCurrent(id) {
