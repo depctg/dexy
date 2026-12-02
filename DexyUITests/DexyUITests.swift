@@ -251,16 +251,19 @@ final class DexyUITests: XCTestCase {
         let delete = app.buttons["Delete"]
         XCTAssertTrue(delete.waitForExistence(timeout: 5))
         delete.tap()
-        let permanent = app.buttons["Delete Permanently"]
+        let dialog = app.alerts["Delete Session?"]
+        let permanent = dialog.buttons["Delete Permanently"]
         XCTAssertTrue(permanent.waitForExistence(timeout: 5))
-        app.buttons["Cancel"].tap()
+        dialog.buttons["Cancel"].tap()
         XCTAssertTrue(row.exists)
-        row.swipeLeft()
+        if !delete.isHittable { row.swipeLeft() }
+        XCTAssertTrue(delete.waitForExistence(timeout: 5))
         delete.tap()
         XCTAssertTrue(permanent.waitForExistence(timeout: 5))
         permanent.tap()
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: disappears, object: row)],
                                        timeout: 10), .completed)
+        XCTAssertTrue(app.staticTexts["No Sessions"].waitForExistence(timeout: 10))
     }
 
     @MainActor

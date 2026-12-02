@@ -13,9 +13,8 @@ struct SessionBrowser: View {
     @State private var reload = 0
     @State private var query = ""
     @State private var searching = false
-    @State private var deletion: SessionLink?
+    @State private var actionNotice: ActionNotice?
     @State private var managing: Set<String> = []
-    @State private var actionError: String?
 
     private var targets: [TargetServer] { archivedTarget.map { [$0] } ?? store.targets }
     private var archived: Bool { archivedTarget != nil }
@@ -61,20 +60,18 @@ struct SessionBrowser: View {
             }
         }
         .listStyle(.plain)
-        .confirmationDialog("Delete Session?", isPresented: Binding(
-            get: { deletion != nil }, set: { if !$0 { deletion = nil } }
-        ), titleVisibility: .visible, presenting: deletion) { row in
-            Button("Delete Permanently", role: .destructive) { manage(.delete, row: row) }
-            Button("Cancel", role: .cancel) {}
-        } message: { row in
-            Text("Delete “\(row.title)” and its saved history from \(row.server)?")
-        }
-        .alert("Couldn’t Update Session", isPresented: Binding(
-            get: { actionError != nil }, set: { if !$0 { actionError = nil } }
-        )) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(actionError ?? "")
+        .alert(actionNotice?.title ?? "", isPresented: Binding(
+            get: { actionNotice != nil }, set: { if !$0 { actionNotice = nil } }
+        ), presenting: actionNotice) { notice in
+            switch notice {
+            case let .confirmDeletion(row):
+                Button("Delete Permanently", role: .destructive) { manage(.delete, row: row) }
+                Button("Cancel", role: .cancel) {}
+            case .failed:
+                Button("OK", role: .cancel) {}
+            }
+        } message: { notice in
+            Text(notice.message)
         }
         .refreshable {
             pageTask?.cancel()
@@ -169,7 +166,7 @@ struct SessionBrowser: View {
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                 if !managing.contains(row.id) {
                     if capabilities.contains(.deleteSessions) {
-                        Button { deletion = row } label: { Label("Delete", systemImage: "trash") }
+                        Button { actionNotice = .confirmDeletion(row) } label: { Label("Delete", systemImage: "trash") }
                             .tint(.red)
                     }
                     if !archived, capabilities.contains(.archivedSessions) {
@@ -188,7 +185,7 @@ struct SessionBrowser: View {
                 try await store.manageSession(action, id: session.id, on: target)
                 feeds[target.id]?.items.removeAll { $0.id == session.id }
             } catch {
-                actionError = error.localizedDescription
+                actionNotice = .failed(error.localizedDescription)
             }
         }
     }
@@ -301,6 +298,25 @@ struct SessionBrowser: View {
         var capabilities: BackendCapabilities = []
         var loading = true
         var failure: String?
+    }
+
+    private enum ActionNotice {
+        case confirmDeletion(SessionLink)
+        case failed(String)
+
+        var title: String {
+            switch self {
+            case .confirmDeletion: "Delete Session?"
+            case .failed: "Couldn’t Update Session"
+            }
+        }
+
+        var message: String {
+            switch self {
+            case let .confirmDeletion(row): "Delete “\(row.title)” and its saved history from \(row.server)?"
+            case let .failed(message): message
+            }
+        }
     }
 
     private struct LoadKey: Equatable {
