@@ -1,0 +1,259 @@
+import DexyCore
+import SwiftUI
+
+struct SessionBrowser: View {
+    var recents = false
+    var archivedTarget: TargetServer?
+    var startSearching = false
+
+    @Environment(ServerStore.self) private var store
+    @State private var feeds: [UUID: Feed] = [:]
+    @State private var activeLoad = UUID()
+    @State private var pageTask: Task<Void, Never>?
+    @State private var reload = 0
+    @State private var query = ""
+    @State private var searching = false
+
+    private var targets: [TargetServer] { archivedTarget.map { [$0] } ?? store.targets }
+    private var archived: Bool { archivedTarget != nil }
+    private var searchTerm: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var searchesEarlierPages: Bool { !recents && !searchTerm.isEmpty }
+
+    var body: some View {
+        if recents {
+            catalog
+                .navigationTitle("Recents")
+                .toolbar {
+                    ToolbarItemGroup(placement: .topBarTrailing) {
+                        NavigationLink { SettingsView() } label: { Label("Settings", systemImage: "gearshape") }
+                        NavigationLink { SessionBrowser(startSearching: true) } label: {
+                            Label("Search Sessions", systemImage: "magnifyingglass")
+                        }
+                        .accessibilityIdentifier("searchSessions")
+                    }
+                }
+        } else {
+            catalog
+                .navigationTitle(archived ? "Archived Sessions" : "Sessions")
+                .searchable(text: $query, isPresented: $searching, prompt: "Title or project directory")
+                .task { if startSearching { searching = true } }
+        }
+    }
+
+    private var catalog: some View {
+        List {
+            if recents {
+                recentSections
+                Section {
+                    NavigationLink { SessionBrowser() } label: {
+                        Label("All Sessions", systemImage: "folder")
+                            .padding(.horizontal, 16)
+                    }
+                    .fullWidthSessionSeparator()
+                }
+            } else {
+                directorySections
+            }
+        }
+        .listStyle(.plain)
+        .refreshable {
+            pageTask?.cancel()
+            await load(replacing: true)
+        }
+        .task(id: LoadKey(targets: targets, revision: store.revision, reload: reload, allPages: searchesEarlierPages)) {
+            pageTask?.cancel()
+            await load(replacing: true)
+        }
+        .onDisappear { pageTask?.cancel() }
+    }
+
+    private var recentSections: some View {
+        let latest = Array(sessions.sorted(by: SessionLink.newer).prefix(5))
+        return Group {
+            ForEach(targets) { target in
+                Section {
+                    NavigationLink { LiveSessionView(target: target) } label: {
+                        Label("New Session", systemImage: "square.and.pencil")
+                            .padding(.horizontal, 16)
+                    }
+                    .fullWidthSessionSeparator()
+                    ForEach(latest.filter { $0.target?.id == target.id }) { row in
+                        SessionRow(row: row, showDirectory: true, showServer: false)
+                    }
+                    feedStatus(target, emptyLabel: "No recent sessions")
+                } header: {
+                    serverHeader(target)
+                }
+            }
+            if targets.isEmpty {
+                ForEach(DemoServer.examples) { server in
+                    Section(server.name) {
+                        ForEach(latest.filter { $0.server == server.name }) { row in
+                            SessionRow(row: row, showDirectory: true, showServer: false)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private var directorySections: some View {
+        let matching = sessions.filter { $0.matches(searchTerm) }.sorted(by: SessionLink.newer)
+        let groups = Dictionary(grouping: matching, by: \.directory)
+        return Group {
+            ForEach(groups.keys.sorted(using: .localizedStandard), id: \.self) { directory in
+                Section(directory) {
+                    ForEach(groups[directory, default: []]) { row in
+                        SessionRow(row: row, showDirectory: false, showServer: targets.count > 1)
+                    }
+                }
+            }
+            if matching.isEmpty, targets.allSatisfy({ feeds[$0.id]?.loading == false && feeds[$0.id]?.failure == nil }) {
+                if searchTerm.isEmpty {
+                    ContentUnavailableView("No Sessions", systemImage: "folder")
+                } else {
+                    ContentUnavailableView.search(text: searchTerm)
+                }
+            }
+            ForEach(targets) { target in feedStatus(target, emptyLabel: nil) }
+            if !searchesEarlierPages, feeds.values.contains(where: { $0.cursor != nil }) {
+                Button("Load More Sessions") {
+                    pageTask = Task { await load(replacing: false) }
+                }
+                .padding(.horizontal, 16)
+                .fullWidthSessionSeparator()
+                .disabled(feeds.values.contains(where: \.loading))
+            }
+            if !archived && searchTerm.isEmpty {
+                let archiveTargets = targets.filter { feeds[$0.id]?.capabilities.contains(.archivedSessions) == true }
+                if !archiveTargets.isEmpty {
+                    Section("Archives") {
+                        ForEach(archiveTargets) { target in
+                            NavigationLink { SessionBrowser(archivedTarget: target) } label: {
+                                Label(targets.count == 1 ? "Archived Sessions" : target.name, systemImage: "archivebox")
+                                    .padding(.horizontal, 16)
+                            }
+                            .fullWidthSessionSeparator()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func feedStatus(_ target: TargetServer, emptyLabel: String?) -> some View {
+        if let failure = feeds[target.id]?.failure {
+            Button { reload += 1 } label: {
+                VStack(alignment: .leading, spacing: 3) {
+                    Label("Retry \(target.name)", systemImage: "exclamationmark.circle")
+                    Text(failure).font(.footnote).foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 16)
+            }
+            .fullWidthSessionSeparator()
+        } else if feeds[target.id]?.loading != false {
+            ProgressView().accessibilityLabel("Loading sessions")
+                .padding(.horizontal, 16)
+                .fullWidthSessionSeparator()
+        } else if let emptyLabel, feeds[target.id]?.items.isEmpty == true {
+            Text(emptyLabel).foregroundStyle(.secondary)
+                .padding(.horizontal, 16)
+                .fullWidthSessionSeparator()
+        }
+    }
+
+    private func serverHeader(_ target: TargetServer) -> some View {
+        let state: (image: String, color: Color, label: String) = switch store.diagnostics[target.id] {
+        case .connected: ("checkmark.circle.fill", .green, "Online")
+        case .failed: ("xmark.circle.fill", .red, "Offline")
+        case nil: ("circle.dotted", .secondary, "Status unknown")
+        }
+        return HStack(spacing: 6) {
+            Text(target.name)
+            Image(systemName: state.image).font(.caption2).foregroundStyle(state.color)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(target.name)
+        .accessibilityValue(state.label)
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityIdentifier("serverReachability")
+    }
+
+    private var sessions: [SessionLink] {
+        if targets.isEmpty {
+            return DemoServer.examples.flatMap { server in
+                server.sessions.map { .demo($0, server: server.name) }
+            }
+        }
+        return targets.flatMap { target in
+            feeds[target.id, default: Feed()].items.map { .remote($0, target: target, archived: archived) }
+        }
+    }
+
+    private func load(replacing: Bool) async {
+        let id = UUID()
+        activeLoad = id
+        let allPages = searchesEarlierPages
+        let requested = targets.filter { replacing || feeds[$0.id]?.cursor != nil }
+        feeds = feeds.filter { entry in targets.contains { $0.id == entry.key } }
+        for target in requested {
+            feeds[target.id, default: Feed()].loading = true
+            feeds[target.id]?.failure = nil
+        }
+        await withTaskGroup(of: Void.self) { group in
+            for target in requested {
+                group.addTask {
+                    await self.load(target, replacing: replacing, allPages: allPages, id: id)
+                }
+            }
+        }
+    }
+
+    private func load(_ target: TargetServer, replacing: Bool, allPages: Bool, id: UUID) async {
+        defer { if activeLoad == id { feeds[target.id]?.loading = false } }
+        do {
+            let backend = try await store.connect(to: target)
+            var cursor = replacing ? nil : feeds[target.id]?.cursor
+            var reset = replacing
+            var visited = Set<String>()
+            do {
+                repeat {
+                    let page = try await backend.listSessions(.init(cursor: cursor, archived: archived, limit: recents ? 5 : 30))
+                    guard activeLoad == id, !Task.isCancelled else { break }
+                    var feed = feeds[target.id, default: Feed()]
+                    if reset { feed.items = [] }
+                    var known = Set(feed.items.map(\.id))
+                    feed.items += page.items.filter { known.insert($0.id).inserted }
+                    feed.cursor = page.nextCursor.flatMap { visited.insert($0).inserted && $0 != cursor ? $0 : nil }
+                    feed.capabilities = backend.capabilities
+                    feeds[target.id] = feed
+                    cursor = feed.cursor
+                    reset = false
+                } while allPages && cursor != nil
+            } catch {
+                await backend.close()
+                throw error
+            }
+            await backend.close()
+        } catch {
+            guard activeLoad == id, !Task.isCancelled else { return }
+            feeds[target.id]?.failure = error.localizedDescription
+            if let problem = error as? BackendConnectionError { store.recordProtocolError(problem, for: target) }
+        }
+    }
+
+    private struct Feed {
+        var items: [BackendSession] = []
+        var cursor: String?
+        var capabilities: BackendCapabilities = []
+        var loading = true
+        var failure: String?
+    }
+
+    private struct LoadKey: Equatable {
+        let targets: [TargetServer]
+        let revision: Int
+        let reload: Int
+        let allPages: Bool
+    }
+}

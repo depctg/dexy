@@ -10,12 +10,16 @@ struct DemoServer: Identifiable {
 struct DemoSession: Identifiable {
     let id: String
     let title: String
-    let topic: String
+    let directory: String
 
     func messages(in bundle: Bundle = .main) -> [AppMessage] {
+        entries(in: bundle).map(\.message)
+    }
+
+    func entries(in bundle: Bundle = .main) -> [TranscriptEntry] {
         guard let transcript = bundle.url(forResource: id, withExtension: "jsonl"),
               let contents = try? Data(contentsOf: transcript) else {
-            return [.error("The example transcript couldn’t be loaded.")]
+            return [.init(id: "example-error", message: .error("The example transcript couldn’t be loaded."))]
         }
 
         var previews: [URL: AppPreview] = [:]
@@ -30,17 +34,17 @@ struct DemoSession: Identifiable {
             let payload = Data(line)
             return (try? CodexMessage(frame: payload).backendMessage()) ?? BackendMessage(backend: .codex, payload: payload)
         })
-        return history.entries.map(\.message)
+        return history.entries
     }
 }
 
 extension DemoServer {
     static let examples = [
         DemoServer(name: "Research Server", sessions: [
-            DemoSession(id: "build-diagnostics", title: "Build diagnostics", topic: "Release build and artifact review")
+            DemoSession(id: "build-diagnostics", title: "Build diagnostics", directory: "/workspace/build")
         ]),
         DemoServer(name: "Personal Server", sessions: [
-            DemoSession(id: "website-cleanup", title: "Website cleanup", topic: "Updated the project’s README")
+            DemoSession(id: "website-cleanup", title: "Website cleanup", directory: "/workspace/website")
         ])
     ]
 }

@@ -94,11 +94,7 @@ struct SessionView<Footer: View>: View {
 }
 
 extension SessionView where Footer == EmptyView {
-    init(title: String, messages: [AppMessage]) {
-        self.init(
-            title: title,
-            entries: messages.enumerated().map { TranscriptEntry(id: String($0.offset), message: $0.element) },
-            footer: { EmptyView() }
-        )
+    init(title: String, entries: [TranscriptEntry]) {
+        self.init(title: title, entries: entries, footer: { EmptyView() })
     }
 }
