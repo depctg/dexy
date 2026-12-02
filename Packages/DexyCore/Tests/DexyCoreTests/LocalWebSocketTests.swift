@@ -21,6 +21,15 @@ struct LocalWebSocketTests {
         }
     }
 
+    @Test func closesEachSocketIndependently() async throws {
+        let first = try await connect()
+        let second = try await connect()
+        await first.close()
+        let page = try await second.listSessions(.init(limit: 1))
+        await second.close()
+        #expect(page.items.count <= 1)
+    }
+
     @Test func readsTheCurrentGoalFromLocalCodex() async throws {
         struct GoalParams: Encodable {
             let threadId: String

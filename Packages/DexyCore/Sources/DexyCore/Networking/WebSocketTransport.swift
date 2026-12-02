@@ -8,15 +8,22 @@ public protocol BackendTransport: Sendable {
 }
 
 public struct WebSocketTransport: BackendTransport {
-    private let session: URLSession
+    private static let systemProxySession = makeSession(proxy: nil)
+    private let ownedSession: URLSession?
     private let socket: URLSessionWebSocketTask
 
     public init(target: TargetServer, credentials: TargetCredentials) throws {
         let request = try Self.request(for: target, credentials: credentials)
-        session = URLSession(configuration: Self.configuration(for: target.proxy), delegate: RefuseRedirects(), delegateQueue: nil)
+        let proxySession = target.proxy.map { Self.makeSession(proxy: $0) }
+        ownedSession = proxySession
+        let session = proxySession ?? Self.systemProxySession
         socket = session.webSocketTask(with: request)
         socket.maximumMessageSize = 16 * 1024 * 1024
         socket.resume()
+    }
+
+    private static func makeSession(proxy: TargetProxy?) -> URLSession {
+        URLSession(configuration: configuration(for: proxy), delegate: RefuseRedirects(), delegateQueue: nil)
     }
 
     public static func request(for target: TargetServer, credentials: TargetCredentials) throws -> URLRequest {
@@ -92,7 +99,7 @@ public struct WebSocketTransport: BackendTransport {
 
     public func close() {
         socket.cancel(with: .goingAway, reason: nil)
-        session.invalidateAndCancel()
+        ownedSession?.invalidateAndCancel()
     }
 }
 
