@@ -8,6 +8,7 @@ final class DexyUITests: XCTestCase {
         app.launch()
         showExamplePreview(in: app)
 
+        XCTAssertTrue(app.navigationBars["summary.txt"].waitForExistence(timeout: 5))
         let previewContent = app.staticTexts["previewContent"]
         XCTAssertTrue(previewContent.waitForExistence(timeout: 5))
         XCTAssertTrue(previewContent.label.contains("18 passed"))
@@ -125,35 +126,9 @@ final class DexyUITests: XCTestCase {
     }
 
     @MainActor
-    func testPreviewSurvivesACompactExpandedCompactTransition() {
-        continueAfterFailure = false
-        let app = makeApp(testAdaptiveLayout: true)
-        app.launch()
-        showExamplePreview(in: app)
-
-        XCTAssertTrue(app.navigationBars["summary.txt"].waitForExistence(timeout: 5))
-        app.descendants(matching: .any)["testChangeLayout"].firstMatch.tap()
-        let expandedClose = app.descendants(matching: .any).matching(
-            NSPredicate(format: "identifier == %@ AND label == %@", "closePreview", "Close Preview")
-        ).firstMatch
-        XCTAssertTrue(expandedClose.waitForExistence(timeout: 10))
-        let transcript = app.scrollViews["transcript"]
-        let preview = app.staticTexts["previewContent"]
-        XCTAssertTrue(preview.label.contains("18 passed"))
-        XCTAssertGreaterThan(preview.frame.minX, transcript.frame.maxX - 1)
-
-        app.descendants(matching: .any)["testChangeLayout"].firstMatch.tap()
-        XCTAssertTrue(app.navigationBars["summary.txt"].waitForExistence(timeout: 10))
-        XCTAssertTrue(preview.label.contains("18 passed"))
-        app.buttons["closePreview"].tap()
-        XCTAssertTrue(app.navigationBars["Build diagnostics"].exists)
-    }
-
-    @MainActor
-    private func makeApp(testAdaptiveLayout: Bool = false) -> XCUIApplication {
+    private func makeApp() -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["DEXY_UI_TEST_STORAGE"] = UUID().uuidString
-        if testAdaptiveLayout { app.launchEnvironment["DEXY_UI_TEST_ADAPTATION"] = "1" }
         return app
     }
 

@@ -6,20 +6,8 @@ struct DexyApp: App {
 
     var body: some Scene {
         WindowGroup {
-            #if DEBUG
-            if ProcessInfo.processInfo.environment["DEXY_UI_TEST_ADAPTATION"] == "1" {
-                LayoutTestHost { content }
-            } else {
-                content
-            }
-            #else
-            content
-            #endif
+            HomeView().environment(servers)
         }
-    }
-
-    private var content: some View {
-        HomeView().environment(servers)
     }
 
     private static func makeStore() -> ServerStore {
@@ -35,20 +23,3 @@ struct DexyApp: App {
         return ServerStore()
     }
 }
-
-#if DEBUG
-private struct LayoutTestHost<Content: View>: View {
-    @State private var expanded = false
-    @ViewBuilder let content: () -> Content
-
-    var body: some View {
-        content()
-            .environment(\.horizontalSizeClass, expanded ? .regular : .compact)
-            .environment(\.toggleTestLayout, { expanded.toggle() })
-    }
-}
-
-extension EnvironmentValues {
-    @Entry var toggleTestLayout: (() -> Void)? = nil
-}
-#endif

@@ -3,6 +3,47 @@ import ImageIO
 import QuickLook
 import SwiftUI
 
+struct FilePreviewSheet: View {
+    let preview: AppPreview
+    let loadRemote: ((AppPreview) async throws -> PreviewDocument)?
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var state: PreviewPane.State = .loading
+
+    var body: some View {
+        NavigationStack {
+            PreviewPane(title: preview.title, state: state)
+                .navigationTitle(preview.title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { dismiss() }
+                            .accessibilityIdentifier("closePreview")
+                    }
+                }
+                .task { await load() }
+        }
+    }
+
+    private func load() async {
+        guard case .loading = state else { return }
+        do {
+            let document: PreviewDocument
+            switch preview.source {
+            case let .bundledText(text): document = .text(text)
+            case let .attachedImage(data): document = .image(data)
+            case .remote:
+                guard let loadRemote else { throw BackendContentError.unavailableResource }
+                document = try await loadRemote(preview)
+            }
+            try Task.checkCancellation()
+            state = try PreviewPane.prepare(document, title: preview.title)
+        } catch {
+            if !Task.isCancelled { state = .failed(error.localizedDescription) }
+        }
+    }
+}
+
 struct PreviewPane: View {
     enum State {
         case loading
