@@ -17,7 +17,7 @@ final class LiveSession {
     private(set) var connecting = true
     private(set) var sending = false
     private(set) var startingCommand = false
-    private(set) var stopping = false
+    private var stoppingTurnID: String?
     private(set) var notice: String?
     private(set) var nextCursor: String?
     private(set) var sendingReplies: Set<String> = []
@@ -27,6 +27,7 @@ final class LiveSession {
     private(set) var modelLoadError: String?
     private(set) var pendingOptions: BackendTurnOptions?
     private var loadingEarlier = false
+    private var commandTurnID: String?
     var draft = ""
 
     @ObservationIgnored private var backend: (any AgentBackend)?
@@ -62,13 +63,23 @@ final class LiveSession {
         return status
     }
 
-    var canSend: Bool {
-        isIdle &&
-        (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !images.isEmpty)
+    var canSend: Bool { hasDraft && (isIdle || canAppend) }
+    var stopping: Bool { stoppingTurnID != nil }
+    var canStop: Bool {
+        connected && !archived && !sending && !stopping && capabilities.contains(.interrupt) && transcript.activeTurnID != nil
+    }
+    var finishingSubmission: Bool { connected && (sending || startingCommand || stopping || transcript.awaitingTurnStart != nil) }
+    var remainingImageSlots: Int { 3 - images.count }
+
+    private var hasDraft: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !images.isEmpty }
+
+    private var canAppend: Bool {
+        connected && !archived && !finishingSubmission && transcript.activeTurnID != nil && commandTurnID == nil &&
+        capabilities.contains(.turnSteering) && draftCommand == nil
     }
 
     private var isIdle: Bool {
-        connected && !sending && !startingCommand && transcript.activeTurnID == nil && transcript.awaitingTurnStart == nil
+        connected && !archived && !finishingSubmission && transcript.activeTurnID == nil
     }
 
     func loadModels() async {
@@ -107,9 +118,16 @@ final class LiveSession {
     }
 
     var matchingCommands: [ComposerCommand] {
-        guard canSend, images.isEmpty, draft.hasPrefix("/") else { return [] }
-        return transcript.commands(for: capabilities).filter { $0.name.hasPrefix(draft.lowercased()) }
+        isIdle ? suggestedCommands : []
     }
+
+    private var suggestedCommands: [ComposerCommand] {
+        guard images.isEmpty, draft.hasPrefix("/") else { return [] }
+        let query = draft.lowercased()
+        return transcript.commands(for: capabilities).filter { $0.name.hasPrefix(query) }
+    }
+
+    private var draftCommand: ComposerCommand? { suggestedCommands.first { $0.name == draft.lowercased() } }
 
     func loadPreview(_ request: AppPreview) async throws -> PreviewDocument {
         guard connected, capabilities.contains(.fileResources), let backend else {
@@ -126,10 +144,12 @@ final class LiveSession {
         }
     }
 
-    func addImage(_ jpeg: Data) throws {
+    func addImages(_ jpegs: [Data]) throws {
         guard capabilities.contains(.imageAttachments) else { return }
-        guard images.count < 3, jpeg.count <= 2 * 1024 * 1024 else { throw BackendContentError.attachmentTooLarge }
-        images.append(DraftImage(jpeg: jpeg))
+        guard jpegs.count <= remainingImageSlots, jpegs.allSatisfy({ !$0.isEmpty && $0.count <= DraftImage.byteLimit }) else {
+            throw BackendContentError.attachmentTooLarge
+        }
+        images.append(contentsOf: jpegs.map { DraftImage(jpeg: $0) })
     }
 
     func removeImage(_ id: UUID) { images.removeAll { $0.id == id } }
@@ -153,8 +173,9 @@ final class LiveSession {
         connected = false
         sending = false
         startingCommand = false
+        commandTurnID = nil
         resetModelCatalog()
-        stopping = false
+        stoppingTurnID = nil
         sendingReplies.removeAll()
         loadingEarlier = false
         notice = nil
@@ -195,7 +216,7 @@ final class LiveSession {
 
     func send() async {
         guard let backend, let thread, canSend else { return }
-        if let command = matchingCommands.first(where: { $0.name == draft.lowercased() }) {
+        if let command = draftCommand {
             await run(command)
             return
         }
@@ -205,27 +226,40 @@ final class LiveSession {
         if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { input.append(.text(text)) }
         input.append(contentsOf: attachments.map { .image(data: $0.jpeg, mimeType: "image/jpeg") })
         let id = generation
+        let activeTurn = transcript.activeTurnID
         let options = pendingOptions
         let settingsRevision = generationSettingsRevision
         sending = true
         notice = nil
         defer { if generation == id { sending = false } }
         do {
-            let turn = try await backend.send(input, to: thread.id, options: options ?? .init())
-            guard isCurrent(id) else { return }
-            if let options {
-                if settingsRevision == generationSettingsRevision {
-                    transcript.applyStatus(.settings(
-                        workingDirectory: transcript.status.workingDirectory,
-                        reasoningLevel: options.reasoningEffort, model: options.model
-                    ))
+            if let activeTurn {
+                try await backend.steer(input, sessionID: thread.id, turnID: activeTurn)
+            } else {
+                let turn = try await backend.send(input, to: thread.id, options: options ?? .init())
+                guard isCurrent(id) else { return }
+                if let options {
+                    if settingsRevision == generationSettingsRevision {
+                        transcript.applyStatus(.settings(
+                            workingDirectory: transcript.status.workingDirectory,
+                            reasoningLevel: options.reasoningEffort, model: options.model
+                        ))
+                    }
+                    pendingOptions = nil
                 }
-                pendingOptions = nil
+                transcript.submitted(turn)
             }
+            guard isCurrent(id) else { return }
             if draft == text { draft = "" }
             let sent = Set(attachments.map(\.id))
             images.removeAll { sent.contains($0.id) }
-            transcript.submitted(turn)
+        } catch let error as BackendConnectionError where activeTurn != nil {
+            if isCurrent(id), case .rejected = error {
+                notice = "This turn couldn’t accept the follow-up. Your draft is still here."
+                recordProtocolError(error)
+            } else if isCurrent(id) {
+                report(error)
+            }
         } catch {
             if isCurrent(id) { report(error) }
         }
@@ -251,16 +285,18 @@ final class LiveSession {
     }
 
     func interrupt() async {
-        guard connected, capabilities.contains(.interrupt), !stopping,
+        guard canStop,
               let backend, let thread, let turnID = transcript.activeTurnID else { return }
         let id = generation
-        stopping = true
+        stoppingTurnID = turnID
         notice = nil
-        defer { if generation == id { stopping = false } }
         do {
             try await backend.interrupt(sessionID: thread.id, turnID: turnID)
         } catch {
-            if isCurrent(id) { report(error) }
+            if isCurrent(id), stoppingTurnID == turnID {
+                stoppingTurnID = nil
+                report(error)
+            }
         }
     }
 
@@ -345,9 +381,17 @@ final class LiveSession {
                 if frame.sessionID == threadID, case .statusChanged(.settings) = frame.event {
                     generationSettingsRevision += 1
                 }
-                if startingCommand, frame.sessionID == threadID {
+                if frame.sessionID == threadID {
+                    if case let .turnCompleted(turn, _) = frame.event, stoppingTurnID == turn.id {
+                        stoppingTurnID = nil
+                    }
                     switch frame.event {
-                    case .turnStarted, .turnCompleted: startingCommand = false
+                    case let .turnStarted(turn) where startingCommand:
+                        commandTurnID = turn.id
+                        startingCommand = false
+                    case let .turnCompleted(turn, _) where commandTurnID == turn.id:
+                        commandTurnID = nil
+                    case .turnCompleted where startingCommand: startingCommand = false
                     default: break
                     }
                 }
@@ -391,6 +435,8 @@ final class LiveSession {
 }
 
 struct DraftImage: Identifiable {
+    static let byteLimit = 2 * 1024 * 1024
+
     let id = UUID()
     let jpeg: Data
 }

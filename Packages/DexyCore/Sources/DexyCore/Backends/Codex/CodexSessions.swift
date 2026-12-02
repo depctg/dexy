@@ -124,24 +124,48 @@ extension CodexBackend {
     }
 
     public func send(_ input: [BackendInput], to sessionID: String, options: BackendTurnOptions) async throws -> BackendTurn {
-        struct Input: Encodable {
-            let type: String
-            let text: String?
-            let text_elements: [String]?
-            let url: String?
-        }
         struct Params: Encodable {
             let threadId: String
-            let input: [Input]
+            let input: [TurnInput]
             let model: String?
             let effort: String?
         }
         struct TurnReply: Decodable { let turn: CodexTurn }
+        let reply = try await connection.request(
+            "turn/start",
+            params: Params(threadId: sessionID, input: Self.turnInput(input), model: options.model, effort: options.reasoningEffort),
+            as: TurnReply.self
+        )
+        let turn = reply.turn.turn
+        return turn.status == .running ? BackendTurn(id: turn.id, status: .queued) : turn
+    }
+
+    public func steer(_ input: [BackendInput], sessionID: String, turnID: String) async throws {
+        struct Params: Encodable {
+            let threadId: String
+            let expectedTurnId: String
+            let input: [TurnInput]
+        }
+        struct Reply: Decodable { let turnId: String }
+        let reply = try await connection.request(
+            "turn/steer", params: Params(threadId: sessionID, expectedTurnId: turnID, input: Self.turnInput(input)), as: Reply.self
+        )
+        guard reply.turnId == turnID else { throw BackendConnectionError.invalidResponse }
+    }
+
+    private struct TurnInput: Encodable {
+        let type: String
+        let text: String?
+        let text_elements: [String]?
+        let url: String?
+    }
+
+    private static func turnInput(_ input: [BackendInput]) throws -> [TurnInput] {
         var attachmentBytes = 0
-        let payload = try input.map { item in
+        return try input.map { item in
             switch item {
             case let .text(text):
-                return Input(type: "text", text: text, text_elements: [], url: nil)
+                return TurnInput(type: "text", text: text, text_elements: [], url: nil)
             case let .image(data, mimeType):
                 guard ["image/png", "image/jpeg", "image/gif", "image/webp"].contains(mimeType), !data.isEmpty else {
                     throw BackendContentError.invalidImage
@@ -150,16 +174,9 @@ extension CodexBackend {
                     throw BackendContentError.attachmentTooLarge
                 }
                 attachmentBytes += data.count
-                return Input(type: "image", text: nil, text_elements: nil, url: "data:\(mimeType);base64,\(data.base64EncodedString())")
+                return TurnInput(type: "image", text: nil, text_elements: nil, url: "data:\(mimeType);base64,\(data.base64EncodedString())")
             }
         }
-        let reply = try await connection.request(
-            "turn/start",
-            params: Params(threadId: sessionID, input: payload, model: options.model, effort: options.reasoningEffort),
-            as: TurnReply.self
-        )
-        let turn = reply.turn.turn
-        return turn.status == .running ? BackendTurn(id: turn.id, status: .queued) : turn
     }
 
     public func readResource(locator: String) async throws -> Data {

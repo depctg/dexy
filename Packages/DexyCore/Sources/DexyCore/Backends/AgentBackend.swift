@@ -15,6 +15,7 @@ public protocol AgentBackend: Sendable {
     func weeklyUsage(for account: BackendAccount) async -> Double?
     func listModels(for session: BackendSession, provider: String?) async throws -> [BackendModel]
     func send(_ input: [BackendInput], to sessionID: String, options: BackendTurnOptions) async throws -> BackendTurn
+    func steer(_ input: [BackendInput], sessionID: String, turnID: String) async throws
     func interrupt(sessionID: String, turnID: String) async throws
     func respond(to reply: BackendInteractionReply) async throws
     func readResource(locator: String) async throws -> Data
@@ -55,6 +56,7 @@ public struct BackendCapabilities: OptionSet, Sendable {
     public static let imageAttachments = Self(rawValue: 1 << 5)
     public static let compactContext = Self(rawValue: 1 << 6)
     public static let modelSelection = Self(rawValue: 1 << 7)
+    public static let turnSteering = Self(rawValue: 1 << 8)
 }
 
 public enum BackendKind: String, Codable, CaseIterable, Sendable {

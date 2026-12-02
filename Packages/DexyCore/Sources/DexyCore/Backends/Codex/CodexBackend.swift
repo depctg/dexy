@@ -6,7 +6,7 @@ public struct CodexBackend: AgentBackend {
     private let clientVersion: String
     public let serverVersion: String?
     public var capabilities: BackendCapabilities {
-        [.archivedSessions, .interrupt, .approvals, .structuredInput, .fileResources, .imageAttachments, .compactContext, .modelSelection]
+        [.archivedSessions, .interrupt, .approvals, .structuredInput, .fileResources, .imageAttachments, .compactContext, .modelSelection, .turnSteering]
     }
 
     public static func connect(
