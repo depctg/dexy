@@ -18,7 +18,7 @@ struct TargetSessionsSection: View {
     @State private var pageTask: Task<Void, Never>?
 
     var body: some View {
-        Section(target.name) {
+        Section {
             if !archived {
                 NavigationLink {
                     LiveSessionView(target: target)
@@ -75,12 +75,32 @@ struct TargetSessionsSection: View {
                     Label("Archived Sessions", systemImage: "archivebox")
                 }
             }
+        } header: {
+            HStack(spacing: 6) {
+                Text(target.name)
+                Image(systemName: reachability.image)
+                    .font(.caption2)
+                    .foregroundStyle(reachability.color)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(target.name)
+            .accessibilityValue(reachability.label)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("serverReachability")
         }
         .task(id: LoadKey(target: target, revision: store.revision, refresh: refresh, retry: retry)) {
             pageTask?.cancel()
             await load(cursor: nil)
         }
         .onDisappear { pageTask?.cancel() }
+    }
+
+    private var reachability: (image: String, color: Color, label: String) {
+        switch store.diagnostics[target.id] {
+        case .connected: ("checkmark.circle.fill", .green, "Online")
+        case .failed: ("xmark.circle.fill", .red, "Offline")
+        case nil: ("circle.dotted", .secondary, "Status unknown")
+        }
     }
 
     private func load(cursor: String?) async {

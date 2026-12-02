@@ -64,12 +64,15 @@ final class ServerStore {
     }
 
     func connect(to target: TargetServer) async throws -> any AgentBackend {
+        let connectionRevision = revision
         do {
             let backend = try await connect(to: target, credentials: credentials(for: target))
-            if targets.contains(target) { diagnostics[target.id] = .connected(version: backend.serverVersion) }
+            if !Task.isCancelled, revision == connectionRevision, targets.contains(target) {
+                diagnostics[target.id] = .connected(version: backend.serverVersion)
+            }
             return backend
         } catch {
-            if !Task.isCancelled, targets.contains(target) {
+            if !Task.isCancelled, revision == connectionRevision, targets.contains(target) {
                 diagnostics[target.id] = .failed(error.localizedDescription)
             }
             throw error

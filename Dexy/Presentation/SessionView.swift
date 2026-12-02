@@ -19,7 +19,6 @@ struct SessionView<Footer: View>: View {
     @State private var movingPreviewToColumn = false
     @State private var scrollPosition = ScrollPosition(idType: String.self)
     @State private var followingLatest = true
-    @State private var scrollingByTouch = false
     @State private var inputDrafts: [String: InputPromptDraft] = [:]
 
     var body: some View {
@@ -135,33 +134,20 @@ struct SessionView<Footer: View>: View {
             .padding(20)
         }
         .defaultScrollAnchor(atLatest ? .bottom : .top, for: .initialOffset)
+        .defaultScrollAnchor(atLatest && followingLatest ? .bottom : nil, for: .sizeChanges)
+        .defaultScrollAnchor(.top, for: .alignment)
+        .scrollBounceBehavior(.basedOnSize)
         .scrollPosition($scrollPosition, anchor: .top)
-        .onScrollPhaseChange { _, phase, context in
-            let wasScrolling = scrollingByTouch
-            scrollingByTouch = phase == .tracking || phase == .interacting || phase == .decelerating
-            if scrollingByTouch || wasScrolling {
-                followingLatest = geometry(context.geometry).nearLatest
-            }
-        }
-        .onScrollGeometryChange(for: TranscriptGeometry.self) { geometry($0) } action: { old, new in
-            if scrollingByTouch {
-                followingLatest = new.nearLatest
-            } else if atLatest && followingLatest && old.height != new.height {
-                scrollPosition.scrollTo(y: new.height)
+        .onScrollPhaseChange { previous, phase, context in
+            if phase == .interacting {
+                followingLatest = false
+            } else if phase == .idle, previous == .interacting || previous == .decelerating {
+                followingLatest = context.geometry.contentSize.height - context.geometry.visibleRect.maxY <= 72
             }
         }
         .scrollDismissesKeyboard(.interactively)
         .accessibilityIdentifier("transcript")
         .safeAreaInset(edge: .bottom, spacing: 0, content: footer)
-    }
-
-    private struct TranscriptGeometry: Equatable {
-        let height: CGFloat
-        let nearLatest: Bool
-    }
-
-    private func geometry(_ scroll: ScrollGeometry) -> TranscriptGeometry {
-        TranscriptGeometry(height: scroll.contentSize.height, nearLatest: scroll.contentSize.height - scroll.visibleRect.maxY <= 72)
     }
 
     private var pendingInputIDs: Set<String> {
