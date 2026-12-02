@@ -66,7 +66,8 @@ enum CodexStatus {
             return .statusChanged(.goal(nil))
         case "thread/settings/updated":
             guard let settings = try? decoder.decode(Notification<SettingsUpdate>.self, from: frame).params.threadSettings else { return nil }
-            return .statusChanged(.settings(workingDirectory: settings.cwd, reasoningLevel: settings.effort))
+            return .statusChanged(.settings(workingDirectory: settings.cwd, reasoningLevel: settings.effort,
+                                            model: settings.model, modelProvider: settings.modelProvider))
         case "thread/tokenUsage/updated":
             guard let usage = try? decoder.decode(Notification<TokenUpdate>.self, from: frame).params.tokenUsage else { return nil }
             return .statusChanged(.contextUsage(usage.fraction))
@@ -87,7 +88,7 @@ enum CodexStatus {
     private struct LimitsUpdate: Decodable { let rateLimits: CodexRateLimits }
 
     private struct SettingsUpdate: Decodable {
-        struct Settings: Decodable { let cwd: String; let effort: String? }
+        struct Settings: Decodable { let cwd: String; let effort: String?; let model: String?; let modelProvider: String? }
         let threadSettings: Settings
     }
 

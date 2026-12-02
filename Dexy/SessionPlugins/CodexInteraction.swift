@@ -9,7 +9,9 @@ struct CodexInteraction {
 
     let requestID: BackendRequestID
     let turnID: String
-    private let content: Content
+    let fileItemKey: String?
+    private var content: Content
+    private var revision: UUID?
 
     init?(_ message: CodexMessage, fileChange: String?) {
         guard let requestID = message.requestID, let params = message.params,
@@ -18,17 +20,19 @@ struct CodexInteraction {
               let itemID = params["itemId"] as? String, !itemID.isEmpty else { return nil }
         self.requestID = requestID
         self.turnID = turnID
+        let fileKey = message.method == "item/fileChange/requestApproval" ? "\(turnID)/\(itemID)" : nil
+        fileItemKey = fileKey
+        revision = fileKey.map { _ in UUID() }
 
         switch message.method {
         case "item/commandExecution/requestApproval":
             guard let approval = Self.commandApproval(params) else { return nil }
             content = approval
         case "item/fileChange/requestApproval":
-            guard let fileChange else { return nil }
             let description = Self.details(params["reason"] as? String, (params["grantRoot"] as? String).map { "Requested path \($0)" })
-            content = .approval(title: "File Change Approval", command: fileChange, reason: description, decisions: [
-                .approve: "accept", .reject: "decline"
-            ])
+            var decisions: [ApprovalChoice: String] = [.reject: "decline"]
+            if fileChange != nil { decisions[.approve] = "accept" }
+            content = .approval(title: "File Change Approval", command: fileChange, reason: description, decisions: decisions)
         case "item/tool/requestUserInput":
             guard let questions = Self.questions(params["questions"]) else { return nil }
             content = .input(questions)
@@ -41,8 +45,9 @@ struct CodexInteraction {
         switch content {
         case let .approval(title, command, reason, decisions):
             let choices: [ApprovalChoice] = [.reject, .cancel, .approve].filter { decisions[$0] != nil }
-            return .approval(command: command, reason: reason, prompt: ApprovalPrompt(
-                id: requestID.key, title: title, choices: choices, resolution: resolution
+            let notice = fileItemKey != nil && command == nil ? Self.details(reason, "Patch details are unavailable.") : reason
+            return .approval(command: command, reason: notice, prompt: ApprovalPrompt(
+                id: requestID.key, title: title, choices: choices, revision: revision, resolution: resolution
             ))
         case let .input(questions):
             return .inputRequest(InputPrompt(id: requestID.key, questions: questions, resolution: resolution))
@@ -52,8 +57,8 @@ struct CodexInteraction {
     func reply(for action: SessionReply) -> BackendInteractionReply? {
         guard action.id == requestID.key else { return nil }
         switch (content, action) {
-        case let (.approval(_, _, _, decisions), .approval(_, choice)):
-            guard let decision = decisions[choice] else { return nil }
+        case let (.approval(_, _, _, decisions), .approval(_, choice, shownRevision)):
+            guard shownRevision == revision, let decision = decisions[choice] else { return nil }
             return .decision(id: requestID, value: decision)
         case let (.input(questions), .input(_, answers)):
             guard answers.count == questions.count, questions.allSatisfy({ question in
@@ -66,6 +71,15 @@ struct CodexInteraction {
         default:
             return nil
         }
+    }
+
+    mutating func updateFileChange(_ patch: String?) -> Bool {
+        guard fileItemKey != nil, case let .approval(title, command, reason, decisions) = content, command != patch else { return false }
+        var choices = decisions
+        choices[.approve] = patch == nil ? nil : "accept"
+        content = .approval(title: title, command: patch, reason: reason, decisions: choices)
+        revision = UUID()
+        return true
     }
 
     private static func commandApproval(_ params: [String: Any]) -> Content? {

@@ -22,12 +22,18 @@ final class LiveSession {
     private(set) var nextCursor: String?
     private(set) var sendingReplies: Set<String> = []
     private(set) var images: [DraftImage] = []
+    private(set) var models: [BackendModel] = []
+    private(set) var loadingModels = false
+    private(set) var modelLoadError: String?
+    private(set) var pendingOptions: BackendTurnOptions?
     private var loadingEarlier = false
     var draft = ""
 
     @ObservationIgnored private var backend: (any AgentBackend)?
     @ObservationIgnored private weak var diagnosticStore: ServerStore?
     @ObservationIgnored private var generation = UUID()
+    @ObservationIgnored private var generationSettingsRevision = 0
+    @ObservationIgnored private var modelLoadID = UUID()
     @ObservationIgnored private var stagedTranscript: (any SessionPlugin)?
 
     init(target: TargetServer, threadID: String?, title: String, archived: Bool) {
@@ -39,9 +45,65 @@ final class LiveSession {
     }
 
     var title: String { transcript.threadName ?? thread?.displayTitle ?? initialTitle }
+    var modelSelectionAvailable: Bool { !archived && capabilities.contains(.modelSelection) }
+    var canChangeModel: Bool { modelSelectionAvailable && isIdle }
+    var modelCatalogKey: String? {
+        guard connected, modelSelectionAvailable, let thread else { return nil }
+        return "\(thread.id)/\(transcript.status.modelProvider ?? "")"
+    }
+    var selectedModel: String? { pendingOptions?.model ?? transcript.status.model }
+    var selectedEffort: String? { pendingOptions == nil ? transcript.status.reasoningEffort : pendingOptions?.reasoningEffort }
+    var selectedModelInfo: BackendModel? { models.first { $0.id == selectedModel } }
+
+    var displayStatus: SessionStatus {
+        var status = transcript.status
+        status.model = selectedModelInfo?.displayName ?? selectedModel
+        status.reasoningEffort = selectedEffort
+        return status
+    }
+
     var canSend: Bool {
-        connected && !sending && !startingCommand && transcript.activeTurnID == nil && transcript.awaitingTurnStart == nil &&
+        isIdle &&
         (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !images.isEmpty)
+    }
+
+    private var isIdle: Bool {
+        connected && !sending && !startingCommand && transcript.activeTurnID == nil && transcript.awaitingTurnStart == nil
+    }
+
+    func loadModels() async {
+        guard modelCatalogKey != nil, !loadingModels, models.isEmpty, let backend, let thread else { return }
+        let id = generation
+        let loadID = UUID()
+        modelLoadID = loadID
+        let provider = transcript.status.modelProvider
+        loadingModels = true
+        modelLoadError = nil
+        defer { if generation == id, modelLoadID == loadID { loadingModels = false } }
+        do {
+            let choices = try await backend.listModels(for: thread, provider: provider)
+            if isCurrent(id), modelLoadID == loadID { models = choices }
+        } catch {
+            if isCurrent(id), modelLoadID == loadID { modelLoadError = error.localizedDescription }
+        }
+    }
+
+    private func resetModelCatalog() {
+        modelLoadID = UUID()
+        models = []
+        loadingModels = false
+        modelLoadError = nil
+    }
+
+    func selectModel(_ id: String?) {
+        guard canChangeModel, id != selectedModel, let model = models.first(where: { $0.id == id }) else { return }
+        let effort = model.defaultReasoningEffort.flatMap { model.reasoningEfforts.contains($0) ? $0 : nil } ?? model.reasoningEfforts.first
+        pendingOptions = .init(model: model.id, reasoningEffort: effort)
+    }
+
+    func selectEffort(_ effort: String?) {
+        guard canChangeModel, let model = selectedModelInfo, let effort, model.reasoningEfforts.contains(effort) else { return }
+        pendingOptions = .init(model: model.id, reasoningEffort: effort)
     }
 
     var matchingCommands: [ComposerCommand] {
@@ -91,6 +153,7 @@ final class LiveSession {
         connected = false
         sending = false
         startingCommand = false
+        resetModelCatalog()
         stopping = false
         sendingReplies.removeAll()
         loadingEarlier = false
@@ -142,12 +205,23 @@ final class LiveSession {
         if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { input.append(.text(text)) }
         input.append(contentsOf: attachments.map { .image(data: $0.jpeg, mimeType: "image/jpeg") })
         let id = generation
+        let options = pendingOptions
+        let settingsRevision = generationSettingsRevision
         sending = true
         notice = nil
         defer { if generation == id { sending = false } }
         do {
-            let turn = try await backend.send(input, to: thread.id)
+            let turn = try await backend.send(input, to: thread.id, options: options ?? .init())
             guard isCurrent(id) else { return }
+            if let options {
+                if settingsRevision == generationSettingsRevision {
+                    transcript.applyStatus(.settings(
+                        workingDirectory: transcript.status.workingDirectory,
+                        reasoningLevel: options.reasoningEffort, model: options.model
+                    ))
+                }
+                pendingOptions = nil
+            }
             if draft == text { draft = "" }
             let sent = Set(attachments.map(\.id))
             images.removeAll { sent.contains($0.id) }
@@ -201,9 +275,9 @@ final class LiveSession {
             guard isCurrent(id) else { return }
             let status: String
             switch action {
-            case .approval(_, .approve): status = "Approval sent"
-            case .approval(_, .reject): status = "Rejection sent"
-            case .approval(_, .cancel): status = "Cancellation sent"
+            case .approval(_, .approve, _): status = "Approval sent"
+            case .approval(_, .reject, _): status = "Rejection sent"
+            case .approval(_, .cancel, _): status = "Cancellation sent"
             case .input: status = "Answer sent"
             }
             transcript.resolve(action.id, status: status)
@@ -245,6 +319,7 @@ final class LiveSession {
                 }
             }
             guard isCurrent(id), let initial = stagedTranscript else { return }
+            if transcript.status.modelProvider != initial.status.modelProvider { pendingOptions = nil }
             self.thread = thread
             transcript = initial
             stagedTranscript = nil
@@ -267,6 +342,9 @@ final class LiveSession {
         do {
             for try await frame in backend.events {
                 guard isCurrent(id) else { return }
+                if frame.sessionID == threadID, case .statusChanged(.settings) = frame.event {
+                    generationSettingsRevision += 1
+                }
                 if startingCommand, frame.sessionID == threadID {
                     switch frame.event {
                     case .turnStarted, .turnCompleted: startingCommand = false
@@ -276,7 +354,12 @@ final class LiveSession {
                 if stagedTranscript != nil {
                     stagedTranscript?.receive(frame, sessionID: threadID)
                 } else {
+                    let previousProvider = transcript.status.modelProvider
                     transcript.receive(frame, sessionID: threadID)
+                    if previousProvider != transcript.status.modelProvider {
+                        pendingOptions = nil
+                        resetModelCatalog()
+                    }
                 }
                 guard frame.sessionID == nil else { continue }
                 switch frame.event {

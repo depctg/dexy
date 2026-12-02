@@ -13,7 +13,8 @@ public protocol AgentBackend: Sendable {
     func latestTurn(sessionID: String) async throws -> BackendTurn?
     func initialStatus(sessionID: String) async -> [BackendStatusUpdate]
     func weeklyUsage(for account: BackendAccount) async -> Double?
-    func send(_ input: [BackendInput], to sessionID: String) async throws -> BackendTurn
+    func listModels(for session: BackendSession, provider: String?) async throws -> [BackendModel]
+    func send(_ input: [BackendInput], to sessionID: String, options: BackendTurnOptions) async throws -> BackendTurn
     func interrupt(sessionID: String, turnID: String) async throws
     func respond(to reply: BackendInteractionReply) async throws
     func readResource(locator: String) async throws -> Data
@@ -25,6 +26,16 @@ public extension AgentBackend {
     func initialStatus(sessionID: String) async -> [BackendStatusUpdate] { [] }
 
     func weeklyUsage(for account: BackendAccount) async -> Double? { nil }
+
+    func listModels(for session: BackendSession, provider: String?) async throws -> [BackendModel] { [] }
+
+    func listModels(for session: BackendSession) async throws -> [BackendModel] {
+        try await listModels(for: session, provider: session.modelProvider)
+    }
+
+    func send(_ input: [BackendInput], to sessionID: String) async throws -> BackendTurn {
+        try await send(input, to: sessionID, options: .init())
+    }
 
     func send(_ text: String, to sessionID: String) async throws -> BackendTurn {
         try await send([.text(text)], to: sessionID)
@@ -43,6 +54,7 @@ public struct BackendCapabilities: OptionSet, Sendable {
     public static let fileResources = Self(rawValue: 1 << 4)
     public static let imageAttachments = Self(rawValue: 1 << 5)
     public static let compactContext = Self(rawValue: 1 << 6)
+    public static let modelSelection = Self(rawValue: 1 << 7)
 }
 
 public enum BackendKind: String, Codable, CaseIterable, Sendable {
@@ -118,13 +130,16 @@ public struct BackendSession: Identifiable, Sendable {
     public let updatedAt: TimeInterval
     public let status: Status
     public let workingDirectory: String?
+    public let model: String?
     public let reasoningLevel: String?
+    public let modelProvider: String?
     public let originator: String?
     let historyFormat: String?
 
     public init(
         id: String, name: String?, preview: String, updatedAt: TimeInterval, status: Status,
-        workingDirectory: String? = nil, reasoningLevel: String? = nil, originator: String? = nil, historyFormat: String? = nil
+        workingDirectory: String? = nil, model: String? = nil, reasoningLevel: String? = nil,
+        modelProvider: String? = nil, originator: String? = nil, historyFormat: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -132,6 +147,8 @@ public struct BackendSession: Identifiable, Sendable {
         self.updatedAt = updatedAt
         self.status = status
         self.workingDirectory = workingDirectory
+        self.model = model
+        self.modelProvider = modelProvider
         self.reasoningLevel = reasoningLevel
         self.originator = originator
         self.historyFormat = historyFormat

@@ -17,7 +17,7 @@ struct CodexSessionPluginTests {
             .goal(.init(objective: "An older goal", state: "active")),
             .account(.signedOut), .weeklyUsage(0.9)
         ])
-        #expect(transcript.status == SessionStatus(workingDirectory: "/repo", reasoningLevel: "High", account: "ChatGPT Plus"))
+        #expect(transcript.status == SessionStatus(workingDirectory: "/repo", reasoningEffort: "high", account: "ChatGPT Plus"))
         #expect(transcript.entries.isEmpty)
         transcript.applyStatus(.weeklyUsage(0.25))
         #expect(transcript.status.weeklyUsage == 0.25)
@@ -49,13 +49,13 @@ struct CodexSessionPluginTests {
         }
     }
 
-    @Test func fallsBackForApprovalsWithDifferentSemantics() throws {
+    @Test func showsApprovalsWithDifferentSemanticsWithoutAnUnboundAction() throws {
         let plugin = CodexSessionPlugin()
         let stdin = try decode(#"{"id":2,"method":"item/commandExecution/requestApproval","params":{"kind":"writeStdin","reason":"Confirm terminal input"}}"#)
         let network = try decode(#"{"id":3,"method":"item/commandExecution/requestApproval","params":{"kind":"command","reason":"Connect to host","networkApprovalContext":{"host":"example.com","protocol":"https"}}}"#)
         for message in [stdin, network] {
-            guard case .unsupported = plugin.interpret(message) else {
-                Issue.record("Expected a readable fallback for this approval kind")
+            guard case .detail = plugin.interpret(message) else {
+                Issue.record("Expected a readable notice for this approval kind")
                 return
             }
         }
@@ -107,11 +107,81 @@ struct CodexSessionPluginTests {
         let request = try decode(#"{"id":1,"method":"item/commandExecution/requestApproval","params":{"turnId":"turn","itemId":"item","command":"printf fixture"}}"#)
         var transcript = CodexTranscript()
         transcript.receive(request.backendMessage(), sessionID: "open-session")
-        guard case .unsupported = transcript.entries.first?.message else {
+        guard case .detail = transcript.entries.first?.message else {
             Issue.record("Expected an inert representation of the unscoped request")
             return
         }
         #expect(transcript.reply(for: .approval(id: "number:1", choice: .approve)) == nil)
+    }
+
+    @Test func rendersEveryThreadItemInTheLocalSchema() throws {
+        let items = [
+            #"{"type":"userMessage","content":[{"type":"text","text":"Hello"},{"type":"audio","fileId":"file"},{"type":"skill","name":"Example","path":"/repo/skill"}]}"#,
+            #"{"type":"hookPrompt","fragments":[{"text":"Hook context"}]}"#,
+            #"{"type":"agentMessage","text":"Reply"}"#,
+            #"{"type":"functionCallOutput","name":"search","output":[{"type":"input_text","text":"Found a match"}]}"#,
+            #"{"type":"plan","text":"First step"}"#,
+            #"{"type":"reasoning","summary":["Review test results"]}"#,
+            #"{"type":"commandExecution","command":"swift test","status":"completed"}"#,
+            #"{"type":"fileChange","changes":[{"path":"/repo/file","diff":"+text"}],"status":"completed"}"#,
+            #"{"type":"mcpToolCall","server":"fixture","tool":"search","status":"completed"}"#,
+            #"{"type":"dynamicToolCall","tool":"lookup","status":"completed"}"#,
+            #"{"type":"collabAgentToolCall","tool":"spawnAgent","status":"completed"}"#,
+            #"{"type":"subAgentActivity","kind":"started","agentPath":"fixture"}"#,
+            #"{"type":"webSearch","query":"SwiftUI"}"#,
+            #"{"type":"imageView","path":"/repo/fixture.png"}"#,
+            #"{"type":"imageGeneration","savedPath":"/repo/fixture.png","status":"completed"}"#,
+            #"{"type":"sleep","durationMs":1500}"#,
+            #"{"type":"enteredReviewMode","review":"Check formatting"}"#,
+            #"{"type":"exitedReviewMode","review":"Review completed"}"#,
+            #"{"type":"contextCompaction"}"#
+        ]
+        let plugin = CodexSessionPlugin(supportsRemotePreviews: true, workingDirectory: "/repo")
+        for item in items {
+            let message = try decode("""
+                {"method":"item/completed","params":{"item":\(item)}}
+                """)
+            if case .unsupported = plugin.interpret(message) { Issue.record("Item was not rendered: \(item)") }
+        }
+    }
+
+    @Test func coalescesLivePlansAndKeepsInternalPayloadsOutOfTheTranscript() throws {
+        let frames = [
+            #"{"method":"item/plan/delta","params":{"threadId":"session","turnId":"turn","itemId":"plan","delta":"First "}}"#,
+            #"{"method":"item/plan/delta","params":{"threadId":"session","turnId":"turn","itemId":"plan","delta":"step"}}"#,
+            #"{"method":"rawResponseItem/completed","params":{"threadId":"session","item":{"text":"Internal envelope"}}}"#,
+            #"{"id":7,"method":"account/chatgptAuthTokens/refresh","params":{"previousAccountId":"private-id"}}"#
+        ]
+        var transcript = CodexTranscript()
+        for frame in frames { transcript.receive(try decode(frame).backendMessage(), sessionID: "session") }
+        #expect(transcript.entries.map(\.message) == [
+            .text(author: "Plan", body: "First step"), .status("Account sign-in needs attention on the server")
+        ])
+    }
+
+    @Test func requiresTheCurrentPatchRevisionForFileApproval() throws {
+        var transcript = CodexTranscript()
+        let pending = #"{"id":3,"method":"item/fileChange/requestApproval","params":{"threadId":"session","turnId":"turn","itemId":"patch"}}"#
+        let previous = #"{"method":"item/started","params":{"threadId":"session","turnId":"turn","item":{"id":"patch","type":"fileChange","changes":[{"path":"/repo/example","diff":"+old"}]}}}"#
+        let current = #"{"method":"item/fileChange/patchUpdated","params":{"threadId":"session","turnId":"turn","itemId":"patch","changes":[{"path":"/repo/example","diff":"+new"}]}}"#
+        transcript.receive(try decode(previous).backendMessage(), sessionID: "session")
+        transcript.receive(try decode(pending).backendMessage(), sessionID: "session")
+        guard case let .approval(command, _, earlier?) = transcript.entries.last?.message else {
+            Issue.record("Expected a pending file approval")
+            return
+        }
+        #expect(command?.contains("+old") == true)
+        transcript.receive(try decode(current).backendMessage(), sessionID: "session")
+        guard case let .approval(updated, _, latest?) = transcript.entries.last?.message else {
+            Issue.record("Expected the revised file approval")
+            return
+        }
+        #expect(updated?.contains("+new") == true)
+        #expect(transcript.reply(for: .approval(id: earlier.id, choice: .approve, revision: earlier.revision)) == nil)
+        guard case .decision = transcript.reply(for: .approval(id: latest.id, choice: .approve, revision: latest.revision)) else {
+            Issue.record("Expected the visible revision to be approvable")
+            return
+        }
     }
 
     @Test func turnsSupportedRemoteLinksIntoDeferredPreviews() throws {

@@ -12,8 +12,8 @@ struct CodexMessageTests {
             (#"{"method":"account/rateLimits/updated","params":{"rateLimits":{"limitId":"codex","primary":{"windowDurationMins":300,"usedPercent":91},"secondary":{"windowDurationMins":10080,"usedPercent":25}}}}"#,
              .weeklyUsage(0.25)),
             (#"{"method":"account/updated","params":{"authMode":null,"planType":null}}"#, .account(.signedOut, invalidatesUsage: true)),
-            (#"{"method":"thread/settings/updated","params":{"threadId":"session","threadSettings":{"cwd":"/repo","effort":"high"}}}"#,
-             .settings(workingDirectory: "/repo", reasoningLevel: "high"))
+            (#"{"method":"thread/settings/updated","params":{"threadId":"session","threadSettings":{"cwd":"/repo","effort":"high","model":"fixture","modelProvider":"local"}}}"#,
+             .settings(workingDirectory: "/repo", reasoningLevel: "high", model: "fixture", modelProvider: "local"))
         ]
         for (json, expected) in fixtures {
             let frame = Data(json.utf8)

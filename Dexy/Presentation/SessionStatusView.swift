@@ -8,16 +8,27 @@ struct SessionStatus: Equatable {
 
     var goal: Goal?
     var workingDirectory: String?
-    var reasoningLevel: String?
+    var model: String?
+    var modelProvider: String?
+    var reasoningEffort: String?
     var weeklyUsage: Double?
     var contextUsage: Double?
     var account: String?
 
     var isEmpty: Bool { self == SessionStatus() }
+    var hasPriorityFields: Bool { model != nil || reasoningEffort != nil || contextUsage != nil || weeklyUsage != nil }
+
+    var reasoningLevel: String? { reasoningEffort.map(Self.effortLabel) }
+
+    static func effortLabel(_ effort: String) -> String {
+        effort == "xhigh" ? "Extra High" : effort.capitalized
+    }
 }
 
-struct SessionStatusView: View {
+struct SessionStatusView<ModelControls: View>: View {
     let status: SessionStatus
+    let hasModelControls: Bool
+    @ViewBuilder let modelControls: () -> ModelControls
     @State private var showsDetails = false
 
     var body: some View {
@@ -27,6 +38,7 @@ struct SessionStatusView: View {
             } label: {
                 HStack(spacing: 8) {
                     VStack(alignment: .leading, spacing: 5) {
+                        summary
                         if let goal = status.goal {
                             HStack {
                                 Label(goal.objective, systemImage: "target")
@@ -35,11 +47,6 @@ struct SessionStatusView: View {
                                     .layoutPriority(1)
                             }
                             .lineLimit(1)
-                        }
-                        ViewThatFits(in: .horizontal) {
-                            summary(showsAccount: true)
-                            summary(showsAccount: false)
-                            Label("Session Status", systemImage: "info.circle")
                         }
                     }
                     Spacer(minLength: 0)
@@ -60,7 +67,49 @@ struct SessionStatusView: View {
         }
     }
 
-    private func summary(showsAccount: Bool) -> some View {
+    @ViewBuilder private var summary: some View {
+        if status.hasPriorityFields {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) {
+                    modelSummary
+                    usageSummary
+                    otherSummary
+                }.fixedSize(horizontal: true, vertical: false)
+                HStack(spacing: 10) {
+                    modelSummary
+                    usageSummary
+                }.fixedSize(horizontal: true, vertical: false)
+                VStack(alignment: .leading, spacing: 4) {
+                    modelSummary
+                    usageSummary
+                }
+            }
+        } else {
+            otherSummary
+        }
+    }
+
+    @ViewBuilder private var modelSummary: some View {
+        if status.model != nil || status.reasoningLevel != nil {
+            HStack(spacing: 10) {
+                if let model = status.model { Text(model).fontWeight(.semibold).foregroundStyle(.primary) }
+                if let level = status.reasoningLevel { Label(level, systemImage: "brain").fixedSize() }
+            }
+            .lineLimit(1)
+        }
+    }
+
+    @ViewBuilder private var usageSummary: some View {
+        if status.contextUsage != nil || status.weeklyUsage != nil {
+            HStack(spacing: 10) {
+                if let usage = status.contextUsage { Text("Context \(percentage(usage))") }
+                if let usage = status.weeklyUsage { Text("Weekly \(percentage(usage))") }
+            }
+            .lineLimit(1)
+        }
+    }
+
+    private var otherSummary: some View {
         HStack(spacing: 10) {
             if let path = status.workingDirectory {
                 Label {
@@ -70,10 +119,7 @@ struct SessionStatusView: View {
                     Image(systemName: "folder")
                 }
             }
-            if let level = status.reasoningLevel { Label(level, systemImage: "brain") }
-            if let usage = status.weeklyUsage { Text("Weekly \(percentage(usage))") }
-            if let usage = status.contextUsage { Text("Context \(percentage(usage))") }
-            if showsAccount, let account = status.account { Label(account, systemImage: "person.crop.circle") }
+            if let account = status.account { Label(account, systemImage: "person.crop.circle") }
         }
         .lineLimit(1)
         .fixedSize(horizontal: true, vertical: false)
@@ -82,13 +128,21 @@ struct SessionStatusView: View {
     private var details: some View {
         NavigationStack {
             Form {
+                if hasModelControls {
+                    modelControls()
+                } else if status.model != nil || status.reasoningLevel != nil {
+                    Section("Generation") {
+                        if let model = status.model { LabeledContent("Model", value: model) }
+                        if let level = status.reasoningLevel { LabeledContent("Reasoning", value: level) }
+                    }
+                }
                 if let goal = status.goal {
                     Section("Goal") {
                         Text(goal.objective)
                         LabeledContent("Status", value: goal.state)
                     }
                 }
-                if status.workingDirectory != nil || status.reasoningLevel != nil || status.account != nil {
+                if status.workingDirectory != nil || status.account != nil {
                     Section {
                         if let path = status.workingDirectory {
                             VStack(alignment: .leading, spacing: 4) {
@@ -96,7 +150,6 @@ struct SessionStatusView: View {
                                 Text(path).font(.footnote.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
                             }
                         }
-                        if let level = status.reasoningLevel { LabeledContent("Reasoning", value: level) }
                         if let account = status.account { LabeledContent("Account", value: account) }
                     }
                 }
@@ -120,9 +173,9 @@ struct SessionStatusView: View {
     }
 
     private var accessibilitySummary: String {
-        [status.goal.map { "Goal \($0.state): \($0.objective)" }, status.workingDirectory,
-         status.reasoningLevel.map { "Reasoning: \($0)" }, status.weeklyUsage.map { "Weekly used: \(percentage($0))" },
-         status.contextUsage.map { "Context used: \(percentage($0))" }, status.account.map { "Account: \($0)" }]
+        [status.model.map { "Model: \($0)" }, status.reasoningLevel.map { "Reasoning: \($0)" },
+         status.contextUsage.map { "Context used: \(percentage($0))" }, status.weeklyUsage.map { "Weekly used: \(percentage($0))" },
+         status.goal.map { "Goal \($0.state): \($0.objective)" }, status.workingDirectory, status.account.map { "Account: \($0)" }]
             .compactMap { $0 }
             .joined(separator: ", ")
     }

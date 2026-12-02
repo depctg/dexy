@@ -5,6 +5,7 @@ struct CodexTranscript: SessionPlugin {
     private var plugin: CodexSessionPlugin
     private var completedTurns: Set<String> = []
     private var assistantText: [String: String] = [:]
+    private var planText: [String: String] = [:]
     private var reasoningParts: [String: [Int: String]] = [:]
     private var fileChanges: [String: String] = [:]
     private var interactions: [String: CodexInteraction] = [:]
@@ -21,7 +22,9 @@ struct CodexTranscript: SessionPlugin {
             workingDirectory: session?.workingDirectory
         )
         status.workingDirectory = session?.workingDirectory
-        status.reasoningLevel = session?.reasoningLevel.map(Self.reasoningLabel)
+        status.model = session?.model
+        status.modelProvider = session?.modelProvider
+        status.reasoningEffort = session?.reasoningLevel
     }
 
     mutating func loadInitialStatus(_ updates: [BackendStatusUpdate]) {
@@ -76,6 +79,7 @@ struct CodexTranscript: SessionPlugin {
             if awaitingTurnStart == turn.id { awaitingTurnStart = nil }
             clearInteractions(for: turn.id)
             assistantText = assistantText.filter { !$0.key.hasPrefix("\(turn.id)/") }
+            planText = planText.filter { !$0.key.hasPrefix("\(turn.id)/") }
             reasoningParts = reasoningParts.filter { !$0.key.hasPrefix("\(turn.id)/") }
             fileChanges = fileChanges.filter { !$0.key.hasPrefix("\(turn.id)/") }
             if turn.status == .failed {
@@ -116,8 +120,8 @@ struct CodexTranscript: SessionPlugin {
         case .itemStarted:
             if let message = try? CodexMessage(frame: received.payload),
                let item = message.params?["item"] as? [String: Any], let id {
-                if received.sessionID == sessionID, item["type"] as? String == "fileChange", let patch = filePatch(item) {
-                    fileChanges[id] = patch
+                if received.sessionID == sessionID, item["type"] as? String == "fileChange" {
+                    updateFileChange(id, changes: item.objects("changes"))
                 }
                 if item["type"] as? String == "agentMessage" {
                     if let text = item["text"] as? String, !text.isEmpty {
@@ -152,6 +156,7 @@ struct CodexTranscript: SessionPlugin {
             if let message = try? CodexMessage(frame: received.payload) {
                 let entry = entry(for: message, received: received)
                 assistantText.removeValue(forKey: entry.id)
+                planText.removeValue(forKey: entry.id)
                 reasoningParts.removeValue(forKey: entry.id)
                 fileChanges.removeValue(forKey: entry.id)
                 upsert(entry)
@@ -167,7 +172,68 @@ struct CodexTranscript: SessionPlugin {
             append(.error("A message from Codex couldn’t be read."))
             return
         }
-        append(message.isRequest ? .unsupported(type: message.type, payload: message.readablePayload) : plugin.interpret(message))
+        if let requestID = message.requestID {
+            if let params = message.params, let request = plugin.requestPresentation(message.type, params) {
+                upsert(TranscriptEntry(id: interactionEntryID(requestID.key), message: request))
+            } else {
+                append(.unsupported(type: message.type, payload: message.readablePayload))
+            }
+            return
+        }
+        if CodexSessionPlugin.backgroundNotifications.contains(message.type) { return }
+        if message.type == "item/fileChange/patchUpdated", received.sessionID != sessionID { return }
+        if let params = message.params, let rendered = plugin.noticePresentation(message.type, params) {
+            if receiveActivity(message.type, params: params, frame: received, itemID: id, rendered: rendered) { return }
+            append(rendered)
+        } else {
+            append(plugin.interpret(message))
+        }
+    }
+
+    private mutating func receiveActivity(
+        _ method: String, params: [String: Any], frame: BackendMessage, itemID: String?, rendered: AppMessage
+    ) -> Bool {
+        switch method {
+        case "item/plan/delta":
+            guard let itemID, let delta = params.string("delta") else { return false }
+            planText[itemID, default: ""] += delta
+            upsert(.init(id: itemID, message: .text(author: "Plan", body: planText[itemID, default: ""])))
+        case "turn/plan/updated", "turn/diff/updated":
+            guard let turn = frame.turnID else { return false }
+            upsert(.init(id: "\(turn)/\(method)", message: rendered))
+        case "hook/started", "hook/completed":
+            guard let hook = (params["run"] as? [String: Any])?.string("id") else { return false }
+            upsert(.init(id: "hook/\(hook)", message: rendered))
+        case "item/autoApprovalReview/started", "item/autoApprovalReview/completed":
+            guard let review = params.string("reviewId") else { return false }
+            upsert(.init(id: "review/\(review)", message: rendered))
+        case "item/mcpToolCall/progress":
+            guard let itemID else { return false }
+            if let index = entries.firstIndex(where: { $0.id == itemID }), case var .detail(details) = entries[index].message {
+                details.summary = params.string("message") ?? details.summary
+                entries[index].message = .detail(details)
+            } else {
+                upsert(.init(id: itemID, message: rendered))
+            }
+        case "item/fileChange/patchUpdated":
+            guard let itemID else { return false }
+            updateFileChange(itemID, changes: params.objects("changes"))
+            upsert(.init(id: itemID, message: rendered))
+        case "item/fileChange/outputDelta", "item/commandExecution/outputDelta":
+            guard let itemID, case let .detail(detail) = rendered,
+                  case let .codeBlock(delta, _) = detail.output else { return false }
+            let id = "\(itemID)/output"
+            if let index = entries.firstIndex(where: { $0.id == id }), case var .detail(output) = entries[index].message,
+               case let .codeBlock(previous, _) = output.output {
+                output.output = .codeBlock(previous + delta)
+                entries[index].message = .detail(output)
+            } else {
+                upsert(.init(id: id, message: rendered))
+            }
+        default:
+            return false
+        }
+        return true
     }
 
     private enum StatusField {
@@ -188,9 +254,11 @@ struct CodexTranscript: SessionPlugin {
         switch update {
         case let .goal(goal):
             status.goal = goal.map { .init(objective: $0.objective, state: Self.goalLabel($0.state)) }
-        case let .settings(path, level):
+        case let .settings(path, level, model, provider):
             status.workingDirectory = path
-            status.reasoningLevel = level.map(Self.reasoningLabel)
+            status.reasoningEffort = level
+            if let model { status.model = model }
+            if let provider { status.modelProvider = provider }
             plugin.workingDirectory = path
         case let .weeklyUsage(fraction): status.weeklyUsage = fraction
         case let .contextUsage(fraction): status.contextUsage = fraction
@@ -205,13 +273,6 @@ struct CodexTranscript: SessionPlugin {
         case "usageLimited": "Usage Limited"
         case "budgetLimited": "Budget Limited"
         default: state.capitalized
-        }
-    }
-
-    private static func reasoningLabel(_ level: String) -> String {
-        switch level {
-        case "xhigh": "Extra High"
-        default: level.capitalized
         }
     }
 
@@ -269,8 +330,18 @@ struct CodexTranscript: SessionPlugin {
 
     private func interactionEntryID(_ id: String) -> String { "request/\(id)" }
 
-    private func filePatch(_ item: [String: Any]) -> String? {
-        guard let changes = item["changes"] as? [[String: Any]], !changes.isEmpty else { return nil }
+    private mutating func updateFileChange(_ itemID: String, changes: [[String: Any]]) {
+        let patch = filePatch(changes)
+        fileChanges[itemID] = patch
+        for key in Array(interactions.keys) {
+            guard var request = interactions[key], request.fileItemKey == itemID, request.updateFileChange(patch) else { continue }
+            interactions[key] = request
+            upsert(.init(id: interactionEntryID(key), message: request.message()))
+        }
+    }
+
+    private func filePatch(_ changes: [[String: Any]]) -> String? {
+        guard !changes.isEmpty else { return nil }
         let patches = changes.compactMap { change -> String? in
             guard let path = change["path"] as? String, !path.isEmpty,
                   let diff = change["diff"] as? String, !diff.isEmpty else { return nil }

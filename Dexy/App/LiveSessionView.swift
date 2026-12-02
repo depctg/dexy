@@ -39,6 +39,7 @@ struct LiveSessionView: View {
         .task(id: retry) {
             await session.run(using: store)
         }
+        .task(id: session.modelCatalogKey) { await session.loadModels() }
         .task(id: pickedPhoto) { await importPhoto() }
     }
 
@@ -61,7 +62,9 @@ struct LiveSessionView: View {
             if !session.connected && !session.connecting {
                 Button("Reconnect") { retry += 1 }
             }
-            SessionStatusView(status: session.transcript.status)
+            SessionStatusView(status: session.displayStatus, hasModelControls: session.modelSelectionAvailable) {
+                SessionModelControls(session: session)
+            }
             if !session.archived {
                 if !session.images.isEmpty {
                     attachmentRow

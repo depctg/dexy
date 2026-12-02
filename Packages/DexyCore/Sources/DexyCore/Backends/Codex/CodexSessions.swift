@@ -11,10 +11,13 @@ private struct CodexThread: Decodable, Sendable {
     let originator: String?
     let historyMode: String?
     let cwd: String?
+    let model: String?
+    let modelProvider: String?
 
     var session: BackendSession { session() }
 
-    func session(workingDirectory: String? = nil, reasoningLevel: String? = nil) -> BackendSession {
+    func session(workingDirectory: String? = nil, model: String? = nil, reasoningLevel: String? = nil,
+                 modelProvider: String? = nil) -> BackendSession {
         let state: BackendSession.Status = switch status?.type {
         case "idle", "notLoaded": .idle
         case "active": .running
@@ -23,7 +26,8 @@ private struct CodexThread: Decodable, Sendable {
         }
         return BackendSession(
             id: id, name: name, preview: preview, updatedAt: updatedAt, status: state,
-            workingDirectory: workingDirectory ?? cwd, reasoningLevel: reasoningLevel,
+            workingDirectory: workingDirectory ?? cwd, model: model ?? self.model, reasoningLevel: reasoningLevel,
+            modelProvider: modelProvider ?? self.modelProvider,
             originator: originator, historyFormat: historyMode
         )
     }
@@ -119,14 +123,19 @@ extension CodexBackend {
         return result.data.first?.turn
     }
 
-    public func send(_ input: [BackendInput], to sessionID: String) async throws -> BackendTurn {
+    public func send(_ input: [BackendInput], to sessionID: String, options: BackendTurnOptions) async throws -> BackendTurn {
         struct Input: Encodable {
             let type: String
             let text: String?
             let text_elements: [String]?
             let url: String?
         }
-        struct Params: Encodable { let threadId: String; let input: [Input] }
+        struct Params: Encodable {
+            let threadId: String
+            let input: [Input]
+            let model: String?
+            let effort: String?
+        }
         struct TurnReply: Decodable { let turn: CodexTurn }
         var attachmentBytes = 0
         let payload = try input.map { item in
@@ -146,7 +155,7 @@ extension CodexBackend {
         }
         let reply = try await connection.request(
             "turn/start",
-            params: Params(threadId: sessionID, input: payload),
+            params: Params(threadId: sessionID, input: payload, model: options.model, effort: options.reasoningEffort),
             as: TurnReply.self
         )
         let turn = reply.turn.turn
@@ -231,9 +240,13 @@ extension CodexBackend {
     private struct ThreadReply: Decodable {
         let thread: CodexThread
         let cwd: String?
+        let model: String?
+        let modelProvider: String?
         let reasoningEffort: String?
 
-        var session: BackendSession { thread.session(workingDirectory: cwd, reasoningLevel: reasoningEffort) }
+        var session: BackendSession {
+            thread.session(workingDirectory: cwd, model: model, reasoningLevel: reasoningEffort, modelProvider: modelProvider)
+        }
     }
 
     private struct CodexTurn: Decodable {

@@ -43,7 +43,7 @@ public struct CodexMessage {
         let item = params["item"] as? [String: Any]
         return BackendMessage(
             backend: .codex, payload: rawFrame, event: event(params),
-            sessionID: params["threadId"] as? String,
+            sessionID: params["threadId"] as? String ?? params["conversationId"] as? String,
             turnID: params["turnId"] as? String,
             itemID: (item?["id"] ?? params["itemId"]) as? String
         )

@@ -5,6 +5,9 @@ indirect enum AppMessage: Equatable {
     case markdown(author: String, body: AttributedString)
     case activity(command: String, status: String, output: String?)
     case reasoning(String)
+    case detail(ActivityDetail)
+    case plan(title: String, explanation: String?, steps: [PlanStep])
+    case codeBlock(String, isDiff: Bool = false)
     case approval(command: String?, reason: String?, prompt: ApprovalPrompt? = nil)
     case inputRequest(InputPrompt)
     case status(String)
@@ -12,6 +15,24 @@ indirect enum AppMessage: Equatable {
     case group([AppMessage])
     case unsupported(type: String, payload: String)
     case error(String)
+}
+
+struct ActivityDetail: Equatable {
+    enum Kind: Equatable {
+        case file, tool, agent, search, image, hook, review, session
+    }
+
+    let kind: Kind
+    let title: String
+    var summary: String? = nil
+    var output: AppMessage? = nil
+}
+
+struct PlanStep: Equatable {
+    let title: String
+    let state: State
+
+    enum State: Equatable { case pending, active, complete }
 }
 
 struct AppPreview: Equatable {
@@ -66,6 +87,7 @@ struct ApprovalPrompt: Equatable {
     let id: String
     let title: String
     let choices: [ApprovalChoice]
+    var revision: UUID? = nil
     var resolution: String?
 }
 
@@ -92,12 +114,12 @@ struct InputQuestion: Equatable, Identifiable {
 }
 
 enum SessionReply {
-    case approval(id: String, choice: ApprovalChoice)
+    case approval(id: String, choice: ApprovalChoice, revision: UUID? = nil)
     case input(id: String, answers: [String: String])
 
     var id: String {
         switch self {
-        case let .approval(id, _), let .input(id, _): id
+        case let .approval(id, _, _), let .input(id, _): id
         }
     }
 }

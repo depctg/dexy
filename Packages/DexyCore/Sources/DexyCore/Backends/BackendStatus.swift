@@ -1,6 +1,6 @@
 public enum BackendStatusUpdate: Sendable, Equatable {
     case goal(BackendGoal?)
-    case settings(workingDirectory: String?, reasoningLevel: String?)
+    case settings(workingDirectory: String?, reasoningLevel: String?, model: String? = nil, modelProvider: String? = nil)
     case weeklyUsage(Double?)
     case contextUsage(Double?)
     case account(BackendAccount, invalidatesUsage: Bool = false)

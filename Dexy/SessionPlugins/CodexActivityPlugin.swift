@@ -1,0 +1,133 @@
+import Foundation
+
+extension CodexSessionPlugin {
+    func interpretActivity(_ item: [String: Any]) -> AppMessage? {
+        switch item["type"] as? String {
+        case "plan":
+            return item.string("text").map { interpretMarkdown($0, author: "Plan") }
+        case "hookPrompt":
+            let fragments = item.objects("fragments").compactMap { $0.string("text") }
+            return detail(.hook, "Hook context", output: textBlock(fragments.joined(separator: "\n\n")))
+        case "functionCallOutput":
+            return detail(.tool, item.string("name") ?? "Function output", output: toolOutput(item["output"]))
+        case "fileChange":
+            return patches(item.objects("changes"), status: item.string("status"))
+        case "mcpToolCall":
+            let tool = item.string("tool") ?? "Tool"
+            let title = item.string("server").map { "\($0) · \(tool)" } ?? tool
+            let result = item["result"] as? [String: Any] ?? [:]
+            let error = (item["error"] as? [String: Any])?.string("message")
+            return detail(.tool, title, summary: error ?? labeled(item.string("status")),
+                          output: toolOutput(result["content"]) ?? jsonBlock(result["structuredContent"]))
+        case "dynamicToolCall":
+            return detail(.tool, item.string("tool") ?? "Tool call", summary: labeled(item.string("status")),
+                          output: toolOutput(item["contentItems"]))
+        case "collabAgentToolCall":
+            let states = item["agentsStates"] as? [String: [String: Any]] ?? [:]
+            let progress = states.keys.sorted().compactMap { key -> String? in
+                guard let agent = states[key] else { return nil }
+                return agent.string("message") ?? labeled(agent.string("status"))
+            }
+            return detail(.agent, labeled(item.string("tool")) ?? "Agent activity", summary: labeled(item.string("status")),
+                          output: textBlock(([item.string("prompt")].compactMap { $0 } + progress).joined(separator: "\n\n")))
+        case "subAgentActivity":
+            return detail(.agent, item.string("agentPath") ?? "Agent", summary: labeled(item.string("kind")))
+        case "webSearch":
+            let action = item["action"] as? [String: Any] ?? [:]
+            let title = switch action.string("type") {
+            case "openPage": "Opened web page"
+            case "findInPage": "Searched web page"
+            default: "Web search"
+            }
+            return detail(.search, title, summary: item.string("query") ?? action.string("url") ?? action.string("pattern"))
+        case "imageView":
+            let preview = item.string("path").flatMap(imagePreview)
+            return detail(.image, "Viewed image", summary: preview == nil ? item.string("path") : nil,
+                          output: preview.map(AppMessage.preview))
+        case "imageGeneration":
+            let result = item.string("result")
+            let preview = item.string("savedPath").flatMap(imagePreview)
+                ?? result.flatMap(imagePreview)
+                ?? result.flatMap { imagePreview("data:image/png;base64,\($0)") }
+            return detail(.image, "Generated image", summary: labeled(item.string("status")),
+                          output: preview.map(AppMessage.preview) ?? textBlock(item.string("revisedPrompt")))
+        case "sleep":
+            let duration = (item["durationMs"] as? Double).map { Duration.milliseconds($0).formatted(.units(allowed: [.seconds, .milliseconds], width: .abbreviated)) }
+            return detail(.session, "Wait", summary: duration)
+        case "enteredReviewMode", "exitedReviewMode":
+            let title = item.string("type") == "enteredReviewMode" ? "Review started" : "Review completed"
+            return detail(.review, title, output: item.string("review").map { interpretMarkdown($0, author: "Review") })
+        case "contextCompaction":
+            return .status("Context compaction")
+        default:
+            return nil
+        }
+    }
+
+    func patches(_ changes: [[String: Any]], status: String?) -> AppMessage {
+        let paths = changes.compactMap { $0.string("path") }
+        let diffs = changes.compactMap { change -> AppMessage? in
+            guard let path = change.string("path"), let diff = change.string("diff") else { return nil }
+            return .detail(.init(kind: .file, title: path, output: .codeBlock(diff, isDiff: true)))
+        }
+        return detail(.file, "File changes", summary: labeled(status) ?? paths.joined(separator: ", "), output: group(diffs))
+    }
+
+    func hook(_ params: [String: Any]) -> AppMessage? {
+        guard let run = params["run"] as? [String: Any] else { return nil }
+        let output = run.objects("entries").compactMap { $0.string("text") }.joined(separator: "\n\n")
+        return detail(.hook, labeled(run.string("eventName")) ?? "Hook", summary: run.string("statusMessage") ?? labeled(run.string("status")),
+                      output: textBlock(output))
+    }
+
+    func detail(_ kind: ActivityDetail.Kind, _ title: String, summary: String? = nil, output: AppMessage? = nil) -> AppMessage {
+        .detail(.init(kind: kind, title: title, summary: summary, output: output))
+    }
+
+    func labeled(_ value: String?) -> String? {
+        value?.replacingOccurrences(of: "([a-z])([A-Z])", with: "$1 $2", options: .regularExpression)
+            .replacingOccurrences(of: "_", with: " ").capitalized
+    }
+
+    func textBlock(_ text: String?) -> AppMessage? {
+        guard let text, !text.isEmpty else { return nil }
+        return .codeBlock(text)
+    }
+
+    private func toolOutput(_ value: Any?) -> AppMessage? {
+        if let text = value as? String { return textBlock(text) }
+        guard let content = value as? [[String: Any]] else { return nil }
+        return group(content.compactMap { part in
+            switch part.string("type") {
+            case "encrypted_content": return .status("Encrypted tool output")
+            case "inputImage", "input_image", "image":
+                let location = part.string("imageUrl") ?? part.string("image_url")
+                if let preview = location.flatMap(imagePreview) { return .preview(preview) }
+                if let bytes = part.string("data"), let mime = part.string("mimeType"),
+                   let preview = imagePreview("data:\(mime);base64,\(bytes)") { return .preview(preview) }
+                return .status("Image output")
+            case "inputAudio", "input_audio", "audio": return .status("Audio output")
+            default: return textBlock(part.string("text")) ?? jsonBlock(part)
+            }
+        })
+    }
+
+    private func jsonBlock(_ value: Any?) -> AppMessage? {
+        guard let value, !(value is NSNull),
+              let data = try? JSONSerialization.data(withJSONObject: value, options: [.fragmentsAllowed, .prettyPrinted, .sortedKeys]) else { return nil }
+        return .codeBlock(String(decoding: data, as: UTF8.self))
+    }
+
+    private func group(_ messages: [AppMessage]) -> AppMessage? {
+        messages.count > 1 ? .group(messages) : messages.first
+    }
+}
+
+extension Dictionary where Key == String, Value == Any {
+    func string(_ key: String) -> String? {
+        guard let value = self[key] as? String, !value.isEmpty else { return nil }
+        return value
+    }
+
+    func objects(_ key: String) -> [[String: Any]] { self[key] as? [[String: Any]] ?? [] }
+}

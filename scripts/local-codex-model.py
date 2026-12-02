@@ -27,7 +27,10 @@ class FixtureModel(BaseHTTPRequestHandler):
         if any(part.get("type") == "input_image" for part in latest_user.get("content", [])):
             text = "Dexy fixture received an image."
         if "Show the preview fixture." in prompt:
-            text = "Here is the [fixture report](preview.txt)."
+            text = "Here are the [fixture report](preview.txt) and [fixture image](preview.png)."
+        if "Dexy selection fixture" in prompt:
+            effort = (payload.get("reasoning") or {}).get("effort")
+            text = f"Selected {payload.get('model')} at {effort}."
         item = {
             "id": f"msg_{uuid.uuid4().hex}",
             "type": "message",
@@ -106,6 +109,23 @@ def large_fixture_image():
 
 
 config, workspace = sys.argv[1:]
+catalog = Path(config).with_name("fixture-models.json")
+catalog.write_text(json.dumps({"models": [
+    {
+        "slug": slug, "display_name": name, "default_reasoning_level": "high",
+        "supported_reasoning_levels": [
+            {"effort": "medium", "description": "Medium effort"},
+            {"effort": "high", "description": "High effort"},
+        ],
+        "shell_type": "unified_exec", "visibility": "list", "supported_in_api": True,
+        "priority": priority, "base_instructions": "Answer the fixture prompt.", "support_verbosity": False,
+        "truncation_policy": {"mode": "tokens", "limit": 10000}, "experimental_supported_tools": [],
+        "context_window": 100000, "input_modalities": ["text", "image"],
+    }
+    for priority, (slug, name) in enumerate([
+        ("dexy-fixture-primary", "Fixture Primary"), ("dexy-fixture-alternate", "Fixture Alternate"),
+    ])
+]}), encoding="utf-8")
 fixture_directory = Path(__file__).with_name("fixtures")
 for filename in ("preview.png", "preview.pdf"):
     shutil.copyfile(fixture_directory / filename, Path(workspace) / filename)
@@ -117,8 +137,9 @@ with (Path(workspace) / "large.txt").open("wb") as file:
 with ThreadingHTTPServer(("127.0.0.1", 0), FixtureModel) as server:
     Path(config).write_text(
         f"""
-model = "gpt-5.4"
+model = "dexy-fixture-primary"
 model_provider = "dexy_fixture"
+model_catalog_json = {json.dumps(str(catalog))}
 model_reasoning_effort = "high"
 model_context_window = 100000
 approval_policy = "on-request"

@@ -20,13 +20,17 @@ struct CodexSessionPlugin {
             let kind = params["kind"]
             let networkContext = params["networkApprovalContext"]
             guard kind == nil || kind as? String == "command",
-                  networkContext == nil || networkContext is NSNull else { break }
+                  networkContext == nil || networkContext is NSNull else {
+                return requestPresentation(message.type, params) ?? .status("Command approval requested")
+            }
             let command = params["command"] as? String
             let reason = params["reason"] as? String
             if command != nil || reason != nil { return .approval(command: command, reason: reason) }
         default:
             break
         }
+        if message.isRequest, let request = requestPresentation(message.type, params) { return request }
+        if !message.isRequest, let notice = noticePresentation(message.type, params) { return notice }
         return .unsupported(type: message.type, payload: message.readablePayload)
     }
 
@@ -42,12 +46,10 @@ struct CodexSessionPlugin {
             guard let command = item["command"] as? String, let status = item["status"] as? String else { return nil }
             return .activity(command: command, status: status, output: item["aggregatedOutput"] as? String)
         case "reasoning":
-            guard let summary = item["summary"] as? [String], !summary.isEmpty else { return nil }
-            return .reasoning(summary.joined(separator: "\n\n"))
-        case "contextCompaction":
-            return .status("Context compaction")
+            let summary = (item["summary"] as? [String] ?? []).filter { !$0.isEmpty }
+            return summary.isEmpty ? .status("Reasoning") : .reasoning(summary.joined(separator: "\n\n"))
         default:
-            return nil
+            return interpretActivity(item)
         }
     }
 
@@ -66,14 +68,14 @@ struct CodexSessionPlugin {
             }
             switch type {
             case "image", "localImage":
-                guard let location = (part["url"] ?? part["path"]) as? String else { return nil }
-                if let image = inlineImage(location) {
-                    messages.append(.preview(image))
-                } else if let url = URL(string: location), let image = preview(for: url) {
-                    messages.append(.preview(image))
-                } else {
-                    messages.append(.status("Image attachment"))
-                }
+                let location = (part["url"] ?? part["path"]) as? String
+                messages.append(location.flatMap(imagePreview).map(AppMessage.preview) ?? .status("Image attachment"))
+            case "audio", "localAudio":
+                let location = (part["url"] ?? part["path"]) as? String
+                messages.append(location.flatMap(resourcePreview).map(AppMessage.preview) ?? .status("Audio attachment"))
+            case "skill", "mention":
+                let name = part["name"] as? String ?? ""
+                messages.append(.detail(.init(kind: .tool, title: type == "skill" ? "Skill" : "Mention", summary: name)))
             default:
                 return nil
             }
@@ -82,6 +84,17 @@ struct CodexSessionPlugin {
             messages.append(.text(author: "You", body: text.joined(separator: "\n\n")))
         }
         return messages.count == 1 ? messages.first : .group(messages)
+    }
+
+    func imagePreview(_ location: String) -> AppPreview? {
+        inlineImage(location) ?? resourcePreview(location).flatMap { preview in
+            if case .remote(_, .image, _) = preview.source { return preview }
+            return nil
+        }
+    }
+
+    func resourcePreview(_ location: String) -> AppPreview? {
+        URL(string: location).flatMap(preview(for:))
     }
 
     private func inlineImage(_ location: String) -> AppPreview? {
@@ -95,7 +108,7 @@ struct CodexSessionPlugin {
         return AppPreview(title: "Attached Image", source: .attachedImage(bytes))
     }
 
-    private func interpretMarkdown(_ text: String) -> AppMessage {
+    func interpretMarkdown(_ text: String, author: String = "Codex") -> AppMessage {
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .full)
         var markdown = (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
         var attachments: [AppMessage] = []
@@ -112,7 +125,7 @@ struct CodexSessionPlugin {
             attribute.value = nil
         }
         markdown = markdown.transformingAttributes(\.imageURL) { $0.value = nil }
-        let message = AppMessage.markdown(author: "Codex", body: markdown)
+        let message = AppMessage.markdown(author: author, body: markdown)
         return attachments.isEmpty ? message : .group([message] + attachments)
     }
 

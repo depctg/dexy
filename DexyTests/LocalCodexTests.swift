@@ -6,6 +6,30 @@ import Testing
 
 @Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["DEXY_LOCAL_CODEX_ENDPOINT"] != nil))
 struct LocalCodexTests {
+    @Test func sendsTheAdvertisedModelAndEffortToTheFixture() async throws {
+        let backend = try await connect()
+        let workspace = try #require(ProcessInfo.processInfo.environment["DEXY_LOCAL_CODEX_WORKSPACE"])
+        let session = try await backend.createSession(workingDirectory: workspace)
+        let choices = try await backend.listModels(for: session)
+        let alternate = try #require(choices.first { $0.displayName == "Fixture Alternate" })
+        #expect(alternate.reasoningEfforts.contains("medium"))
+        let options = BackendTurnOptions(model: alternate.id, reasoningEffort: "medium")
+        let turn = try await backend.send([.text("Dexy selection fixture")], to: session.id, options: options)
+        #expect(try await completion(from: backend, turnID: turn.id) == "completed")
+        let history = try await backend.history(for: session, cursor: nil, limit: 30)
+        var transcript = CodexTranscript()
+        transcript.prepend(history.items)
+        let response = transcript.entries.compactMap { entry -> String? in
+            guard case let .markdown(_, body) = entry.message else { return nil }
+            return String(body.characters)
+        }
+        #expect(response.contains("Selected dexy-fixture-alternate at medium."))
+        let updated = try await backend.resumeSession(id: session.id)
+        #expect(updated.model == alternate.id)
+        #expect(updated.reasoningLevel == "medium")
+        await backend.close()
+    }
+
     @Test func readsFullSharedTUIHistoryThroughPagedThreadsAndItems() async throws {
         let backend = try await connect()
         let page = try await backend.listSessions(.init())

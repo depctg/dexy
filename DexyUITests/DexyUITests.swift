@@ -89,8 +89,24 @@ final class DexyUITests: XCTestCase {
         XCTAssertTrue((status.value as? String)?.contains("Reasoning: High") == true)
         status.tap()
         XCTAssertTrue(app.navigationBars["Session Status"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Working Directory"].exists)
+        let model = app.descendants(matching: .any)["modelPicker"].firstMatch
+        XCTAssertTrue(model.waitForExistence(timeout: 10))
+        model.tap()
+        let alternate = app.descendants(matching: .any)["Fixture Alternate"].firstMatch
+        XCTAssertTrue(alternate.waitForExistence(timeout: 5))
+        alternate.tap()
+        returnToStatus(in: app)
+        let reasoning = app.descendants(matching: .any)["reasoningPicker"].firstMatch
+        XCTAssertTrue(reasoning.waitForExistence(timeout: 5))
+        reasoning.tap()
+        let medium = app.descendants(matching: .any)["Medium"].firstMatch
+        XCTAssertTrue(medium.waitForExistence(timeout: 5))
+        medium.tap()
+        returnToStatus(in: app)
         app.buttons["dismissSessionStatus"].tap()
+        let updatedStatus = status.value as? String ?? ""
+        XCTAssertTrue(updatedStatus.contains("Model: Fixture Alternate"))
+        XCTAssertTrue(updatedStatus.contains("Reasoning: Medium"))
 
         let composer = app.descendants(matching: .any)["sessionComposer"].firstMatch
         XCTAssertTrue(composer.waitForExistence(timeout: 5))
@@ -98,10 +114,32 @@ final class DexyUITests: XCTestCase {
         composer.typeText("Show the preview fixture.")
         app.buttons["Send"].tap()
 
-        let preview = app.buttons["preview.txt"]
-        XCTAssertTrue(preview.waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["preview.txt"].waitForExistence(timeout: 15))
         let context = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", "Context used:"), object: status)
         XCTAssertEqual(XCTWaiter.wait(for: [context], timeout: 10), .completed)
+        openLivePreview("preview.txt", in: app, above: status)
+        let rendered = app.staticTexts["previewContent"]
+        XCTAssertTrue(rendered.waitForExistence(timeout: 15))
+        XCTAssertTrue(rendered.label.contains("Dexy fetched this text from the server."))
+        app.buttons["closePreview"].tap()
+
+        openLivePreview("preview.png", in: app, above: status)
+        XCTAssertTrue(app.images["previewContent"].waitForExistence(timeout: 15))
+        app.buttons["closePreview"].tap()
+        XCTAssertTrue(app.navigationBars["Dexy shared TUI history fixture"].exists)
+    }
+
+    @MainActor
+    private func returnToStatus(in app: XCUIApplication) {
+        let status = app.navigationBars["Session Status"]
+        if status.waitForExistence(timeout: 2) { return }
+        app.buttons["BackButton"].firstMatch.tap()
+        XCTAssertTrue(status.waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    private func openLivePreview(_ title: String, in app: XCUIApplication, above status: XCUIElement) {
+        let preview = app.buttons[title]
         let transcript = app.scrollViews["transcript"]
         let header = app.navigationBars["Dexy shared TUI history fixture"]
         for _ in 0..<6 {
@@ -118,11 +156,7 @@ final class DexyUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(preview.frame.minY, header.frame.maxY)
         XCTAssertLessThan(preview.frame.maxY, status.frame.minY)
         preview.tap()
-        XCTAssertTrue(app.buttons["closePreview"].waitForExistence(timeout: 5))
-        let rendered = app.staticTexts["previewContent"]
-        XCTAssertTrue(rendered.waitForExistence(timeout: 15))
-        XCTAssertTrue(rendered.label.contains("Dexy fetched this text from the server."))
-        app.buttons["closePreview"].tap()
+        XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 5))
     }
 
     @MainActor
