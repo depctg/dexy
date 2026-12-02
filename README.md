@@ -4,7 +4,7 @@ Dexy is a native SwiftUI iPhone client for coding-agent backends. Add a Codex ap
 
 ## Develop
 
-Use Xcode 27.1 or later and an iPhone simulator. Open `Dexy.xcodeproj`, select the shared Dexy scheme, and run on iPhone Duo to try the compact session and the expanded preview. The deployment target is iOS 26.0.
+Use Xcode 27.1 or later and an iPhone simulator. Open `Dexy.xcodeproj`, select the shared Dexy scheme, and run on iPhone Duo to try the session and preview sheet on both displays. The deployment target is iOS 26.0.
 
 ```sh
 ./scripts/check

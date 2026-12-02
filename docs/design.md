@@ -227,7 +227,7 @@ Group
 
 ### Unsupported messages
 
-Every backend message must remain visible.
+Show conversational events in the transcript or session status. Route known transport, catalog, and duplicate notifications through their corresponding state handlers.
 
 If no plugin understands it, fall back to:
 
@@ -366,7 +366,7 @@ Typing `/` should show commands provided by the active backend/session plugin.
 
 Keep the transcript above the native composer and anchor the live transcript to its latest content while the reader is at the end. Preserve the reader’s position while reading or loading earlier messages.
 
-Show a compact session status row next to the composer. The session plugin supplies goal state, working directory, reasoning level, weekly and context usage, and account state when available. Open the full details in a native sheet. Use text percentages for the initial implementation.
+Show a compact session status row next to the composer. In constrained layouts, prioritize model, reasoning effort, context usage, and weekly usage. Open the full details in a native sheet, including model and reasoning pickers when the backend advertises choices, goal state, working directory, and account. Apply generation choices to the next submitted message and show usage as text percentages.
 
 Do not blindly mirror every Codex TUI command. Only expose commands that make sense in the mobile client.
 
@@ -420,6 +420,8 @@ For Codex, the plugin should understand file links emitted by the backend and re
 
 A server filesystem path must never be treated as a local iOS path.
 
+Present file and image previews in a native sheet on every display size. Keep the conversation full width beneath the sheet.
+
 ---
 
 # 10. iPhone Duo
@@ -428,27 +430,7 @@ iPhone Duo is a first-class layout target.
 
 Follow Apple's adaptive-layout guidance rather than building device-specific geometry. Apple recommends standard system components, size classes, safe areas, split views, and arrangement views; these adapt across the outer display, inner display, folding regions, and different poses.
 
-Compact layout:
-
-```text
-Session
-   ↓
-Preview
-```
-
-Expanded inner display:
-
-```text
-┌──────────────────┬──────────────────┐
-│                  │                  │
-│ Conversation     │ Preview          │
-│                  │                  │
-│                  │                  │
-│ Composer         │                  │
-└──────────────────┴──────────────────┘
-```
-
-When no preview is active, the conversation should naturally use the available space.
+Both displays use the same conversation and preview sheet. The conversation naturally uses the available space.
 
 Opening, closing, rotating, or folding the device must preserve the current session and interaction state.
 
