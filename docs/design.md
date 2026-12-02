@@ -448,7 +448,7 @@ For Codex, the plugin should understand file links emitted by the backend and re
 
 A server filesystem path must never be treated as a local iOS path.
 
-Present file and image previews in a native sheet on every display size. Keep the conversation full width beneath the sheet.
+Present images and supported documents in the native Quick Look popup. Show text in a selectable monospaced sheet. Keep the conversation full width beneath the preview.
 
 ---
 
@@ -458,7 +458,7 @@ iPhone Duo is a first-class layout target.
 
 Follow Apple's adaptive-layout guidance rather than building device-specific geometry. Apple recommends standard system components, size classes, safe areas, split views, and arrangement views; these adapt across the outer display, inner display, folding regions, and different poses.
 
-Both displays use the same conversation and preview sheet. The conversation naturally uses the available space.
+Both displays use the same conversation and preview presentation. The conversation naturally uses the available space.
 
 Opening, closing, rotating, or folding the device must preserve the current session and interaction state.
 
