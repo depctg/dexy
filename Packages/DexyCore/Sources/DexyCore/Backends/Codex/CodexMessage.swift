@@ -38,14 +38,17 @@ public struct CodexMessage {
 
     private struct RequestIdentity: Decodable { let id: BackendRequestID }
 
-    public func backendMessage() -> BackendMessage {
+    public func backendMessage() -> BackendMessage { backendMessage(historyTurn: nil) }
+
+    func backendMessage(historyTurn: BackendTurn?) -> BackendMessage {
         let params = params ?? [:]
         let item = params["item"] as? [String: Any]
         return BackendMessage(
             backend: .codex, payload: rawFrame, event: event(params),
             sessionID: params["threadId"] as? String ?? params["conversationId"] as? String,
             turnID: params["turnId"] as? String,
-            itemID: (item?["id"] ?? params["itemId"]) as? String
+            itemID: (item?["id"] ?? params["itemId"]) as? String,
+            historyTurn: historyTurn
         )
     }
 
@@ -72,14 +75,13 @@ public struct CodexMessage {
                 return .reasoningSummaryDelta(index: index, text: delta)
             }
         case "turn/started":
-            if let turn = params["turn"] as? [String: Any], let id = turn["id"] as? String {
-                return .turnStarted(BackendTurn(id: id, status: .running))
+            if let fields = params["turn"] as? [String: Any], let turn = BackendTurn(codexFields: fields, status: .running) {
+                return .turnStarted(turn)
             }
         case "turn/completed":
-            if let turn = params["turn"] as? [String: Any], let id = turn["id"] as? String {
-                let status = BackendTurn.Status(codexState: turn["status"] as? String ?? "")
-                let error = (turn["error"] as? [String: Any])?["message"] as? String
-                return .turnCompleted(BackendTurn(id: id, status: status), error: error)
+            if let fields = params["turn"] as? [String: Any], let turn = BackendTurn(codexFields: fields) {
+                let error = (fields["error"] as? [String: Any])?["message"] as? String
+                return .turnCompleted(turn, error: error)
             }
         case "thread/name/updated": return .sessionNameChanged(params["threadName"] as? String)
         case "serverRequest/resolved":
@@ -100,6 +102,22 @@ public struct CodexMessage {
     private struct Resolution: Decodable {
         struct Params: Decodable { let requestId: BackendRequestID }
         let params: Params
+    }
+}
+
+extension BackendTurn {
+    init?(codexFields fields: [String: Any], status: Status? = nil) {
+        guard let id = fields["id"] as? String else { return nil }
+        self.init(id: id, status: status ?? .init(codexState: fields["status"] as? String ?? ""),
+                  startedAtSeconds: fields["startedAt"] as? Double, completedAtSeconds: fields["completedAt"] as? Double,
+                  durationMs: fields["durationMs"] as? Double)
+    }
+
+    init(id: String, status: Status, startedAtSeconds: Double?, completedAtSeconds: Double?, durationMs: Double?) {
+        self.init(id: id, status: status,
+                  startedAt: startedAtSeconds.map(Date.init(timeIntervalSince1970:)),
+                  completedAt: completedAtSeconds.map(Date.init(timeIntervalSince1970:)),
+                  duration: durationMs.flatMap { $0 >= 0 && $0.isFinite ? .milliseconds($0) : nil })
     }
 }
 

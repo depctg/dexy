@@ -71,6 +71,16 @@ extension CodexBackend {
         return result.thread.session
     }
 
+    public func manageSession(_ action: BackendSessionAction, id: String) async throws {
+        struct Params: Encodable { let threadId: String }
+        struct EmptyReply: Decodable {}
+        let method = switch action {
+        case .archive: "thread/archive"
+        case .delete: "thread/delete"
+        }
+        _ = try await connection.request(method, params: Params(threadId: id), as: EmptyReply.self)
+    }
+
     public func history(for session: BackendSession, cursor: String?, limit: Int) async throws -> BackendPage<BackendMessage> {
         var pageSize = max(1, limit)
         while true {
@@ -112,15 +122,25 @@ extension CodexBackend {
     }
 
     public func latestTurn(sessionID: String) async throws -> BackendTurn? {
+        try await readTurnSummaries(sessionID: sessionID, limit: 1, connection: connection).first
+    }
+
+    public func recentTurns(sessionID: String, limit: Int) async throws -> [BackendTurn] {
+        try await readOnSeparateConnection { reader in
+            try await self.readTurnSummaries(sessionID: sessionID, limit: limit, connection: reader)
+        }
+    }
+
+    private func readTurnSummaries(sessionID: String, limit: Int, connection: CodexConnection) async throws -> [BackendTurn] {
         struct Params: Encodable {
             let threadId: String
-            let limit = 1
+            let limit: Int
             let sortDirection = "desc"
             let itemsView = "notLoaded"
         }
         struct Turns: Decodable { let data: [CodexTurn] }
-        let result = try await connection.request("thread/turns/list", params: Params(threadId: sessionID), as: Turns.self)
-        return result.data.first?.turn
+        let result = try await connection.request("thread/turns/list", params: Params(threadId: sessionID, limit: limit), as: Turns.self)
+        return result.data.map(\.turn)
     }
 
     public func send(_ input: [BackendInput], to sessionID: String, options: BackendTurnOptions) async throws -> BackendTurn {
@@ -137,7 +157,7 @@ extension CodexBackend {
             as: TurnReply.self
         )
         let turn = reply.turn.turn
-        return turn.status == .running ? BackendTurn(id: turn.id, status: .queued) : turn
+        return turn.status == .running ? BackendTurn(id: turn.id, status: .queued, startedAt: turn.startedAt) : turn
     }
 
     public func steer(_ input: [BackendInput], sessionID: String, turnID: String) async throws {
@@ -232,7 +252,8 @@ extension CodexBackend {
             guard let turnID = turn["id"] as? String, let items = turn["items"] as? [[String: Any]] else {
                 throw BackendConnectionError.invalidResponse
             }
-            return try items.map { try Self.historyEvent(threadID: threadID, turnID: turnID, item: $0) }
+            let timing = BackendTurn(codexFields: turn)
+            return try items.map { try Self.historyEvent(threadID: threadID, turnID: turnID, item: $0, turn: timing) }
         }
         return BackendPage(items: messages, nextCursor: nextCursor)
     }
@@ -247,7 +268,7 @@ extension CodexBackend {
     }
 
     private static func historyEvent(
-        threadID: String, turnID: String, item: [String: Any], timing: [String: Any] = [:]
+        threadID: String, turnID: String, item: [String: Any], timing: [String: Any] = [:], turn: BackendTurn? = nil
     ) throws -> BackendMessage {
         var params: [String: Any] = ["threadId": threadID, "turnId": turnID, "item": item]
         for field in ["startedAtMs", "completedAtMs"] {
@@ -257,7 +278,7 @@ extension CodexBackend {
             "method": "item/completed",
             "params": params
         ])
-        return try CodexMessage(frame: payload).backendMessage()
+        return try CodexMessage(frame: payload).backendMessage(historyTurn: turn)
     }
 
     private struct ThreadReply: Decodable {
@@ -275,9 +296,13 @@ extension CodexBackend {
     private struct CodexTurn: Decodable {
         let id: String
         let status: String
+        let startedAt: TimeInterval?
+        let completedAt: TimeInterval?
+        let durationMs: Double?
 
         var turn: BackendTurn {
-            BackendTurn(id: id, status: BackendTurn.Status(codexState: status))
+            BackendTurn(id: id, status: .init(codexState: status), startedAtSeconds: startedAt,
+                        completedAtSeconds: completedAt, durationMs: durationMs)
         }
     }
 }

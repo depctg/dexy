@@ -3,6 +3,17 @@ import Testing
 @testable import DexyCore
 
 struct CodexMessageTests {
+    @Test func carriesServerTurnTimingFromLifecycleNotifications() throws {
+        let frame = Data(#"{"method":"turn/completed","params":{"threadId":"session","turn":{"id":"turn","status":"completed","startedAt":1800000000,"completedAt":1800000060,"durationMs":60450}}}"#.utf8)
+        guard case let .turnCompleted(turn, _) = try CodexMessage(frame: frame).backendMessage().event else {
+            Issue.record("Expected a terminal turn")
+            return
+        }
+        #expect(turn.startedAt == Date(timeIntervalSince1970: 1800000000))
+        #expect(turn.completedAt == Date(timeIntervalSince1970: 1800000060))
+        #expect(turn.duration == .milliseconds(60450))
+    }
+
     @Test func normalizesStatusAndUsesActiveContextWithTheWeeklyCodexBucket() throws {
         let fixtures: [(String, BackendStatusUpdate)] = [
             (#"{"method":"thread/goal/updated","params":{"threadId":"session","goal":{"threadId":"session","objective":"Ship UI","status":"active"}}}"#,

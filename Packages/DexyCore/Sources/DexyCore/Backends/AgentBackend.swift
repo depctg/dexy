@@ -9,8 +9,10 @@ public protocol AgentBackend: Sendable {
     func createSession(workingDirectory: String?) async throws -> BackendSession
     func resumeSession(id: String) async throws -> BackendSession
     func readSession(id: String) async throws -> BackendSession
+    func manageSession(_ action: BackendSessionAction, id: String) async throws
     func history(for session: BackendSession, cursor: String?, limit: Int) async throws -> BackendPage<BackendMessage>
     func latestTurn(sessionID: String) async throws -> BackendTurn?
+    func recentTurns(sessionID: String, limit: Int) async throws -> [BackendTurn]
     func initialStatus(sessionID: String) async -> [BackendStatusUpdate]
     func weeklyUsage(for account: BackendAccount) async -> Double?
     func listModels(for session: BackendSession, provider: String?) async throws -> [BackendModel]
@@ -24,6 +26,8 @@ public protocol AgentBackend: Sendable {
 }
 
 public extension AgentBackend {
+    func recentTurns(sessionID: String, limit: Int) async throws -> [BackendTurn] { [] }
+
     func initialStatus(sessionID: String) async -> [BackendStatusUpdate] { [] }
 
     func weeklyUsage(for account: BackendAccount) async -> Double? { nil }
@@ -57,7 +61,10 @@ public struct BackendCapabilities: OptionSet, Sendable {
     public static let compactContext = Self(rawValue: 1 << 6)
     public static let modelSelection = Self(rawValue: 1 << 7)
     public static let turnSteering = Self(rawValue: 1 << 8)
+    public static let deleteSessions = Self(rawValue: 1 << 9)
 }
+
+public enum BackendSessionAction: Sendable { case archive, delete }
 
 public enum BackendKind: String, Codable, CaseIterable, Sendable {
     case codex
@@ -87,10 +94,11 @@ public struct BackendMessage: Sendable {
     public let sessionID: String?
     public let turnID: String?
     public let itemID: String?
+    public let historyTurn: BackendTurn?
 
     public init(
         backend: BackendKind, payload: Data, event: Event = .native,
-        sessionID: String? = nil, turnID: String? = nil, itemID: String? = nil
+        sessionID: String? = nil, turnID: String? = nil, itemID: String? = nil, historyTurn: BackendTurn? = nil
     ) {
         self.backend = backend
         self.payload = payload
@@ -98,6 +106,7 @@ public struct BackendMessage: Sendable {
         self.sessionID = sessionID
         self.turnID = turnID
         self.itemID = itemID
+        self.historyTurn = historyTurn
     }
 }
 
@@ -162,10 +171,16 @@ public struct BackendTurn: Sendable {
 
     public let id: String
     public let status: Status
+    public let startedAt: Date?
+    public let completedAt: Date?
+    public let duration: Duration?
 
-    public init(id: String, status: Status) {
+    public init(id: String, status: Status, startedAt: Date? = nil, completedAt: Date? = nil, duration: Duration? = nil) {
         self.id = id
         self.status = status
+        self.startedAt = startedAt
+        self.completedAt = completedAt
+        self.duration = duration
     }
 }
 
