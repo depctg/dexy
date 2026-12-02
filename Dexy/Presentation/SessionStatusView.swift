@@ -43,9 +43,7 @@ struct SessionStatusView<ModelControls: View>: View {
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
-                .padding(.horizontal, 9)
-                .padding(.vertical, 5)
-                .background(.fill.tertiary, in: .capsule)
+                .padding(.horizontal, 8)
                 .frame(minHeight: 36)
                 .contentShape(.rect)
             }

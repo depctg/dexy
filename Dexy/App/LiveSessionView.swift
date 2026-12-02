@@ -90,7 +90,7 @@ struct LiveSessionView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.bar)
+        .background(Color(uiColor: .systemBackground))
     }
 
     private var retryButton: some View {
