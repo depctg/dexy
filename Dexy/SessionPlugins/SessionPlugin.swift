@@ -5,8 +5,11 @@ protocol SessionPlugin {
     var activeTurnID: String? { get }
     var awaitingTurnStart: String? { get }
     var threadName: String? { get }
+    var status: SessionStatus { get }
 
     mutating func prepend(_ messages: [BackendMessage])
+    mutating func loadInitialStatus(_ updates: [BackendStatusUpdate])
+    mutating func applyStatus(_ update: BackendStatusUpdate)
     mutating func receive(_ message: BackendMessage, sessionID: String)
     mutating func started(_ turn: BackendTurn)
     mutating func submitted(_ turn: BackendTurn)

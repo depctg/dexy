@@ -59,7 +59,14 @@ class FixtureModel(BaseHTTPRequestHandler):
                     time.sleep(10)
                 item["content"] = [{"type": "output_text", "text": text}]
             self.event(type="response.output_item.done", item=item)
-            self.event(type="response.completed", response={"id": f"resp_{uuid.uuid4().hex}", "end_turn": True})
+            self.event(type="response.completed", response={
+                "id": f"resp_{uuid.uuid4().hex}", "end_turn": True,
+                "usage": {
+                    "input_tokens": 1200, "input_tokens_details": {"cached_tokens": 0},
+                    "output_tokens": 30, "output_tokens_details": {"reasoning_tokens": 5},
+                    "total_tokens": 1230,
+                },
+            })
         except (BrokenPipeError, ConnectionResetError):
             return
 
@@ -112,6 +119,8 @@ with ThreadingHTTPServer(("127.0.0.1", 0), FixtureModel) as server:
         f"""
 model = "gpt-5.4"
 model_provider = "dexy_fixture"
+model_reasoning_effort = "high"
+model_context_window = 100000
 approval_policy = "on-request"
 sandbox_mode = "read-only"
 

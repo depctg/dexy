@@ -305,6 +305,7 @@ Personal Server
 Show only useful information:
 
 - target server;
+- each target’s last checked reachability, using a symbol and an accessibility label;
 - recent sessions;
 - lightweight running/error state where appropriate.
 
@@ -362,6 +363,10 @@ Support:
 - command completion.
 
 Typing `/` should show commands provided by the active backend/session plugin.
+
+Keep the transcript above the native composer and anchor the live transcript to its latest content while the reader is at the end. Preserve the reader’s position while reading or loading earlier messages.
+
+Show a compact session status row next to the composer. The session plugin supplies goal state, working directory, reasoning level, weekly and context usage, and account state when available. Open the full details in a native sheet. Use text percentages for the initial implementation.
 
 Do not blindly mirror every Codex TUI command. Only expose commands that make sense in the mobile client.
 
@@ -730,7 +735,7 @@ unknown-message fallback
 
 Avoid excessive UI snapshot tests and mock-heavy infrastructure.
 
-UI work should receive a small manual smoke check on:
+Run a small manual smoke check for UI work at the standard iOS text size (`Large` in Simulator). Cover:
 
 ```text
 normal iPhone
@@ -739,7 +744,6 @@ Duo inner display
 fold/unfold
 session + preview
 dark/light
-Dynamic Type
 ```
 
 ---

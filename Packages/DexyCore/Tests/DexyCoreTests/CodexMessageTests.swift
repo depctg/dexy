@@ -3,6 +3,36 @@ import Testing
 @testable import DexyCore
 
 struct CodexMessageTests {
+    @Test func normalizesStatusAndUsesActiveContextWithTheWeeklyCodexBucket() throws {
+        let fixtures: [(String, BackendStatusUpdate)] = [
+            (#"{"method":"thread/goal/updated","params":{"threadId":"session","goal":{"threadId":"session","objective":"Ship UI","status":"active"}}}"#,
+             .goal(.init(objective: "Ship UI", state: "active"))),
+            (#"{"method":"thread/tokenUsage/updated","params":{"threadId":"session","tokenUsage":{"total":{"totalTokens":94000},"last":{"totalTokens":12000},"modelContextWindow":100000}}}"#,
+             .contextUsage(0.12)),
+            (#"{"method":"account/rateLimits/updated","params":{"rateLimits":{"limitId":"codex","primary":{"windowDurationMins":300,"usedPercent":91},"secondary":{"windowDurationMins":10080,"usedPercent":25}}}}"#,
+             .weeklyUsage(0.25)),
+            (#"{"method":"account/updated","params":{"authMode":null,"planType":null}}"#, .account(.signedOut, invalidatesUsage: true)),
+            (#"{"method":"thread/settings/updated","params":{"threadId":"session","threadSettings":{"cwd":"/repo","effort":"high"}}}"#,
+             .settings(workingDirectory: "/repo", reasoningLevel: "high"))
+        ]
+        for (json, expected) in fixtures {
+            let frame = Data(json.utf8)
+            let message = try CodexMessage(frame: frame).backendMessage()
+            guard case let .statusChanged(update) = message.event else {
+                Issue.record("Expected a shared status update for \(json)")
+                continue
+            }
+            #expect(update == expected)
+            #expect(message.payload == frame)
+        }
+
+        let sparse = Data(#"{"method":"account/rateLimits/updated","params":{"rateLimits":{"limitId":"codex","primary":{"windowDurationMins":300,"usedPercent":50}}}}"#.utf8)
+        guard case .metadata = try CodexMessage(frame: sparse).backendMessage().event else {
+            Issue.record("A sparse update without a weekly window must leave an existing weekly value intact")
+            return
+        }
+    }
+
     @Test func normalizesScopedDeltasAndPreservesNativeBytes() throws {
         let frame = Data(#"{"method":"item/agentMessage/delta","params":{"threadId":"session","turnId":"turn","itemId":"reply","delta":"Hello","extra":true}}"#.utf8)
         let message = try CodexMessage(frame: frame).backendMessage()

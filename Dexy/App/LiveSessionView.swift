@@ -61,6 +61,7 @@ struct LiveSessionView: View {
             if !session.connected && !session.connecting {
                 Button("Reconnect") { retry += 1 }
             }
+            SessionStatusView(status: session.transcript.status)
             if !session.archived {
                 if !session.images.isEmpty {
                     attachmentRow

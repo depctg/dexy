@@ -2,22 +2,30 @@ import DexyCore
 import Foundation
 
 struct CodexTranscript: SessionPlugin {
-    private let plugin: CodexSessionPlugin
+    private var plugin: CodexSessionPlugin
     private var completedTurns: Set<String> = []
     private var assistantText: [String: String] = [:]
     private var reasoningParts: [String: [Int: String]] = [:]
     private var fileChanges: [String: String] = [:]
     private var interactions: [String: CodexInteraction] = [:]
+    private var liveStatusFields: Set<StatusField> = []
     private(set) var entries: [TranscriptEntry] = []
     private(set) var activeTurnID: String?
     private(set) var awaitingTurnStart: String?
     private(set) var threadName: String?
+    private(set) var status = SessionStatus()
 
     init(session: BackendSession? = nil, capabilities: BackendCapabilities = []) {
         plugin = CodexSessionPlugin(
             supportsRemotePreviews: capabilities.contains(.fileResources),
             workingDirectory: session?.workingDirectory
         )
+        status.workingDirectory = session?.workingDirectory
+        status.reasoningLevel = session?.reasoningLevel.map(Self.reasoningLabel)
+    }
+
+    mutating func loadInitialStatus(_ updates: [BackendStatusUpdate]) {
+        for update in updates where !liveStatusFields.contains(StatusField(update)) { applyStatus(update) }
     }
 
     @MainActor func loadPreview(_ request: AppPreview, backend: any AgentBackend) async throws -> PreviewDocument {
@@ -78,6 +86,18 @@ struct CodexTranscript: SessionPlugin {
             threadName = name
             return
         case .metadata:
+            return
+        case let .statusChanged(update):
+            let field = StatusField(update)
+            switch field {
+            case .account, .weeklyUsage:
+                guard received.sessionID == nil else { return }
+            case .goal, .settings, .contextUsage:
+                guard received.sessionID == sessionID else { return }
+            }
+            liveStatusFields.insert(field)
+            if case .account(_, invalidatesUsage: true) = update { liveStatusFields.insert(.weeklyUsage) }
+            applyStatus(update)
             return
         case let .interactionRequested(requestID):
             if received.sessionID == sessionID,
@@ -148,6 +168,66 @@ struct CodexTranscript: SessionPlugin {
             return
         }
         append(message.isRequest ? .unsupported(type: message.type, payload: message.readablePayload) : plugin.interpret(message))
+    }
+
+    private enum StatusField {
+        case goal, settings, weeklyUsage, contextUsage, account
+
+        init(_ update: BackendStatusUpdate) {
+            self = switch update {
+            case .goal: .goal
+            case .settings: .settings
+            case .weeklyUsage: .weeklyUsage
+            case .contextUsage: .contextUsage
+            case .account: .account
+            }
+        }
+    }
+
+    mutating func applyStatus(_ update: BackendStatusUpdate) {
+        switch update {
+        case let .goal(goal):
+            status.goal = goal.map { .init(objective: $0.objective, state: Self.goalLabel($0.state)) }
+        case let .settings(path, level):
+            status.workingDirectory = path
+            status.reasoningLevel = level.map(Self.reasoningLabel)
+            plugin.workingDirectory = path
+        case let .weeklyUsage(fraction): status.weeklyUsage = fraction
+        case let .contextUsage(fraction): status.contextUsage = fraction
+        case let .account(account, invalidatesUsage):
+            status.account = Self.accountLabel(account)
+            if invalidatesUsage { status.weeklyUsage = nil }
+        }
+    }
+
+    private static func goalLabel(_ state: String) -> String {
+        switch state {
+        case "usageLimited": "Usage Limited"
+        case "budgetLimited": "Budget Limited"
+        default: state.capitalized
+        }
+    }
+
+    private static func reasoningLabel(_ level: String) -> String {
+        switch level {
+        case "xhigh": "Extra High"
+        default: level.capitalized
+        }
+    }
+
+    private static func accountLabel(_ account: BackendAccount) -> String {
+        switch account {
+        case .signedOut: "Signed Out"
+        case let .authenticated(method, plan):
+            switch method.lowercased() {
+            case "chatgpt", "chatgptauthtokens": plan.map { "ChatGPT \($0.capitalized)" } ?? "ChatGPT"
+            case "apikey": "API Key"
+            case "personalaccesstoken": "Access Token"
+            case "amazonbedrock", "bedrockapikey", "bedrockaccesskeys": "Amazon Bedrock"
+            case "gcp": "Google Cloud"
+            default: "Signed In"
+            }
+        }
     }
 
     func reply(for action: SessionReply) -> BackendInteractionReply? {

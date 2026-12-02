@@ -74,11 +74,22 @@ final class DexyUITests: XCTestCase {
         let recentList = app.collectionViews.firstMatch
         let recent = recentList.buttons["recentSession-\(tuiThread)"]
         XCTAssertTrue(recentList.buttons["New Session"].waitForExistence(timeout: 15))
+        let reachability = app.descendants(matching: .any)["serverReachability"].firstMatch
+        let online = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Online"), object: reachability)
+        XCTAssertEqual(XCTWaiter.wait(for: [online], timeout: 10), .completed)
         for _ in 0..<10 where !recent.isHittable { recentList.swipeUp() }
         XCTAssertTrue(recent.isHittable)
         recent.tap()
         let tuiPrompt = app.staticTexts["Dexy shared TUI history fixture"]
         XCTAssertTrue(tuiPrompt.waitForExistence(timeout: 10))
+
+        let status = app.buttons["sessionStatus"]
+        XCTAssertTrue(status.waitForExistence(timeout: 5))
+        XCTAssertTrue((status.value as? String)?.contains("Reasoning: High") == true)
+        status.tap()
+        XCTAssertTrue(app.navigationBars["Session Status"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Working Directory"].exists)
+        app.buttons["dismissSessionStatus"].tap()
 
         let composer = app.descendants(matching: .any)["sessionComposer"].firstMatch
         XCTAssertTrue(composer.waitForExistence(timeout: 5))
@@ -88,11 +99,13 @@ final class DexyUITests: XCTestCase {
 
         let preview = app.buttons["preview.txt"]
         XCTAssertTrue(preview.waitForExistence(timeout: 15))
+        let context = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", "Context used:"), object: status)
+        XCTAssertEqual(XCTWaiter.wait(for: [context], timeout: 10), .completed)
         let transcript = app.scrollViews["transcript"]
         let header = app.navigationBars["Dexy shared TUI history fixture"]
         for _ in 0..<6 {
             let frame = preview.frame
-            if !preview.exists || frame.maxY >= composer.frame.minY {
+            if !preview.exists || frame.maxY >= status.frame.minY {
                 transcript.swipeUp()
             } else if frame.minY < header.frame.maxY {
                 transcript.swipeDown()
@@ -102,9 +115,9 @@ final class DexyUITests: XCTestCase {
         }
         XCTAssertTrue(preview.isHittable)
         XCTAssertGreaterThanOrEqual(preview.frame.minY, header.frame.maxY)
-        XCTAssertLessThan(preview.frame.maxY, composer.frame.minY)
+        XCTAssertLessThan(preview.frame.maxY, status.frame.minY)
         preview.tap()
-        XCTAssertTrue(app.navigationBars["preview.txt"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["closePreview"].waitForExistence(timeout: 5))
         let rendered = app.staticTexts["previewContent"]
         XCTAssertTrue(rendered.waitForExistence(timeout: 15))
         XCTAssertTrue(rendered.label.contains("Dexy fetched this text from the server."))

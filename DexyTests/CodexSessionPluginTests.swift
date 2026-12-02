@@ -4,6 +4,25 @@ import Testing
 @testable import Dexy
 
 struct CodexSessionPluginTests {
+    @Test func sessionStatusRejectsForeignThreadsAndPreservesLiveUpdatesOverInitialReads() throws {
+        var transcript = CodexTranscript()
+        let messages = [
+            #"{"method":"thread/settings/updated","params":{"threadId":"current","threadSettings":{"cwd":"/repo","effort":"high"}}}"#,
+            #"{"method":"thread/goal/updated","params":{"threadId":"other","goal":{"threadId":"other","objective":"Other goal","status":"active"}}}"#,
+            #"{"method":"thread/goal/cleared","params":{"threadId":"current"}}"#,
+            #"{"method":"account/updated","params":{"authMode":"chatgpt","planType":"plus"}}"#
+        ]
+        for message in messages { transcript.receive(try decode(message).backendMessage(), sessionID: "current") }
+        transcript.loadInitialStatus([
+            .goal(.init(objective: "An older goal", state: "active")),
+            .account(.signedOut), .weeklyUsage(0.9)
+        ])
+        #expect(transcript.status == SessionStatus(workingDirectory: "/repo", reasoningLevel: "High", account: "ChatGPT Plus"))
+        #expect(transcript.entries.isEmpty)
+        transcript.applyStatus(.weeklyUsage(0.25))
+        #expect(transcript.status.weeklyUsage == 0.25)
+    }
+
     @Test func preservesTheFullFrameAndRendersUnknownEvents() throws {
         let frame = Data(#"{"method":"example/future","params":{"items":[{"kind":"new"}]},"futureField":true}"#.utf8)
         let message = try CodexMessage(frame: frame)

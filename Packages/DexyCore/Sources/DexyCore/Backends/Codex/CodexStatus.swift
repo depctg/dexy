@@ -1,0 +1,155 @@
+import Foundation
+
+extension CodexBackend {
+    public func initialStatus(sessionID: String) async -> [BackendStatusUpdate] {
+        async let goal = try? connection.request(
+            "thread/goal/get", params: SessionParams(threadId: sessionID), as: GoalReply.self
+        )
+        let account = try? await connection.request("account/read", params: Empty(), as: AccountReply.self)
+        var updates: [BackendStatusUpdate] = []
+        if let account {
+            updates.append(.account(account.status))
+            if let weekly = await weeklyUsage(for: account.status) {
+                updates.append(.weeklyUsage(weekly))
+            }
+        }
+        if let result = await goal, result.goal == nil || result.goal?.threadId == sessionID {
+            updates.append(.goal(result.goal?.value))
+        }
+        return updates
+    }
+
+    public func weeklyUsage(for account: BackendAccount) async -> Double? {
+        guard case let .authenticated(method, _) = account, ["chatgpt", "chatgptAuthTokens"].contains(method) else { return nil }
+        let limits = try? await connection.request("account/rateLimits/read", params: Empty(), as: LimitsReply.self)
+        return limits?.weeklyUsage
+    }
+
+    private struct SessionParams: Encodable { let threadId: String }
+    private struct Empty: Encodable {}
+    private struct GoalReply: Decodable { let goal: CodexGoal? }
+
+    private struct AccountReply: Decodable {
+        struct Account: Decodable {
+            let type: String
+            let planType: String?
+        }
+
+        let account: Account?
+
+        var status: BackendAccount {
+            guard let account else { return .signedOut }
+            return .authenticated(method: account.type, plan: account.planType)
+        }
+    }
+
+    private struct LimitsReply: Decodable {
+        let rateLimits: CodexRateLimits
+        let rateLimitsByLimitId: [String: CodexRateLimits]?
+
+        var weeklyUsage: Double? {
+            if let codex = rateLimitsByLimitId?["codex"] { return codex.weeklyUsage }
+            return rateLimits.isDefaultBucket ? rateLimits.weeklyUsage : nil
+        }
+    }
+}
+
+enum CodexStatus {
+    static func event(method: String?, frame: Data) -> BackendMessage.Event? {
+        let decoder = JSONDecoder()
+        switch method {
+        case "thread/goal/updated":
+            guard let update = try? decoder.decode(Notification<GoalUpdate>.self, from: frame).params,
+                  update.threadId == update.goal.threadId else { return nil }
+            return .statusChanged(.goal(update.goal.value))
+        case "thread/goal/cleared":
+            return .statusChanged(.goal(nil))
+        case "thread/settings/updated":
+            guard let settings = try? decoder.decode(Notification<SettingsUpdate>.self, from: frame).params.threadSettings else { return nil }
+            return .statusChanged(.settings(workingDirectory: settings.cwd, reasoningLevel: settings.effort))
+        case "thread/tokenUsage/updated":
+            guard let usage = try? decoder.decode(Notification<TokenUpdate>.self, from: frame).params.tokenUsage else { return nil }
+            return .statusChanged(.contextUsage(usage.fraction))
+        case "account/rateLimits/updated":
+            guard let limits = try? decoder.decode(Notification<LimitsUpdate>.self, from: frame).params.rateLimits else { return nil }
+            guard limits.isDefaultBucket, let weekly = limits.weeklyUsage else { return .metadata }
+            return .statusChanged(.weeklyUsage(weekly))
+        case "account/updated":
+            guard let account = try? decoder.decode(Notification<AccountUpdate>.self, from: frame).params else { return nil }
+            return .statusChanged(.account(account.status, invalidatesUsage: account.reason != "workspaceRoutingReady"))
+        default:
+            return nil
+        }
+    }
+
+    private struct Notification<Params: Decodable>: Decodable { let params: Params }
+    private struct GoalUpdate: Decodable { let threadId: String; let goal: CodexGoal }
+    private struct LimitsUpdate: Decodable { let rateLimits: CodexRateLimits }
+
+    private struct SettingsUpdate: Decodable {
+        struct Settings: Decodable { let cwd: String; let effort: String? }
+        let threadSettings: Settings
+    }
+
+    private struct TokenUpdate: Decodable {
+        struct Usage: Decodable {
+            struct Last: Decodable { let totalTokens: Int }
+            let last: Last
+            let modelContextWindow: Int?
+
+            var fraction: Double? {
+                guard let modelContextWindow, modelContextWindow > 0, last.totalTokens >= 0 else { return nil }
+                return min(1, Double(last.totalTokens) / Double(modelContextWindow))
+            }
+        }
+        let tokenUsage: Usage
+    }
+
+    private struct AccountUpdate: Decodable {
+        let authMode: String?
+        let planType: String?
+        let reason: String?
+
+        private enum CodingKeys: CodingKey { case authMode, planType, reason }
+
+        init(from decoder: Decoder) throws {
+            let fields = try decoder.container(keyedBy: CodingKeys.self)
+            authMode = try fields.decode(String?.self, forKey: .authMode)
+            planType = try fields.decodeIfPresent(String.self, forKey: .planType)
+            reason = try fields.decodeIfPresent(String.self, forKey: .reason)
+        }
+
+        var status: BackendAccount {
+            guard let authMode else { return .signedOut }
+            return .authenticated(method: authMode, plan: planType)
+        }
+    }
+}
+
+private struct CodexGoal: Decodable {
+    let threadId: String
+    let objective: String
+    let status: String
+
+    var value: BackendGoal { BackendGoal(objective: objective, state: status) }
+}
+
+private struct CodexRateLimits: Decodable {
+    struct Window: Decodable {
+        let usedPercent: Double
+        let windowDurationMins: Int?
+    }
+
+    let limitId: String?
+    let primary: Window?
+    let secondary: Window?
+
+    var isDefaultBucket: Bool { limitId == nil || limitId == "codex" }
+
+    var weeklyUsage: Double? {
+        guard let percent = [secondary, primary].compactMap({ $0 })
+            .first(where: { $0.windowDurationMins == 10_080 })?.usedPercent,
+              (0...100).contains(percent) else { return nil }
+        return percent / 100
+    }
+}

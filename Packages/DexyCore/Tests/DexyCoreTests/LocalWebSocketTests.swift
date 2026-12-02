@@ -21,6 +21,22 @@ struct LocalWebSocketTests {
         }
     }
 
+    @Test func readsTheCurrentGoalFromLocalCodex() async throws {
+        struct GoalParams: Encodable {
+            let threadId: String
+            let origin = "user"
+            let objective = "Verify Dexy’s session status"
+        }
+
+        let backend = try await connect()
+        let session = try await backend.createSession(workingDirectory: nil)
+        let params = GoalParams(threadId: session.id)
+        _ = try await backend.connection.requestFrame("thread/goal/set", params: params)
+        let status = await backend.initialStatus(sessionID: session.id)
+        await backend.close()
+        #expect(status.contains(.goal(.init(objective: params.objective, state: "active"))))
+    }
+
     private func connect() async throws -> CodexBackend {
         let token = try #require(ProcessInfo.processInfo.environment["DEXY_LOCAL_CODEX_TOKEN"])
         let target = try localTarget()

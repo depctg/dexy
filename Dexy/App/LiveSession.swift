@@ -253,6 +253,8 @@ final class LiveSession {
             capabilities = backend.capabilities
             connected = true
             connecting = false
+            let status = await backend.initialStatus(sessionID: thread.id)
+            if isCurrent(id) { transcript.loadInitialStatus(status) }
             await observer
         } catch {
             if isCurrent(id) { report(error) }
@@ -260,6 +262,8 @@ final class LiveSession {
     }
 
     private func receiveEvents(from backend: any AgentBackend, threadID: String, generation id: UUID) async {
+        var quotaRefresh: Task<Void, Never>?
+        defer { quotaRefresh?.cancel() }
         do {
             for try await frame in backend.events {
                 guard isCurrent(id) else { return }
@@ -273,6 +277,24 @@ final class LiveSession {
                     stagedTranscript?.receive(frame, sessionID: threadID)
                 } else {
                     transcript.receive(frame, sessionID: threadID)
+                }
+                guard frame.sessionID == nil else { continue }
+                switch frame.event {
+                case let .statusChanged(.account(account, invalidatesUsage: true)):
+                    quotaRefresh?.cancel()
+                    quotaRefresh = Task {
+                        guard let weekly = await backend.weeklyUsage(for: account), isCurrent(id) else { return }
+                        let update = BackendStatusUpdate.weeklyUsage(weekly)
+                        if stagedTranscript != nil {
+                            stagedTranscript?.applyStatus(update)
+                        } else {
+                            transcript.applyStatus(update)
+                        }
+                    }
+                case .statusChanged(.weeklyUsage):
+                    quotaRefresh?.cancel()
+                default:
+                    break
                 }
             }
         } catch {

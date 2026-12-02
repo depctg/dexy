@@ -11,6 +11,8 @@ public protocol AgentBackend: Sendable {
     func readSession(id: String) async throws -> BackendSession
     func history(for session: BackendSession, cursor: String?, limit: Int) async throws -> BackendPage<BackendMessage>
     func latestTurn(sessionID: String) async throws -> BackendTurn?
+    func initialStatus(sessionID: String) async -> [BackendStatusUpdate]
+    func weeklyUsage(for account: BackendAccount) async -> Double?
     func send(_ input: [BackendInput], to sessionID: String) async throws -> BackendTurn
     func interrupt(sessionID: String, turnID: String) async throws
     func respond(to reply: BackendInteractionReply) async throws
@@ -20,6 +22,10 @@ public protocol AgentBackend: Sendable {
 }
 
 public extension AgentBackend {
+    func initialStatus(sessionID: String) async -> [BackendStatusUpdate] { [] }
+
+    func weeklyUsage(for account: BackendAccount) async -> Double? { nil }
+
     func send(_ text: String, to sessionID: String) async throws -> BackendTurn {
         try await send([.text(text)], to: sessionID)
     }
@@ -56,6 +62,7 @@ public struct BackendMessage: Sendable {
         case interactionRequested(BackendRequestID)
         case interactionResolved(BackendRequestID)
         case notice(String)
+        case statusChanged(BackendStatusUpdate)
         case metadata
         case native
     }
@@ -111,12 +118,13 @@ public struct BackendSession: Identifiable, Sendable {
     public let updatedAt: TimeInterval
     public let status: Status
     public let workingDirectory: String?
+    public let reasoningLevel: String?
     public let originator: String?
     let historyFormat: String?
 
     public init(
         id: String, name: String?, preview: String, updatedAt: TimeInterval, status: Status,
-        workingDirectory: String? = nil, originator: String? = nil, historyFormat: String? = nil
+        workingDirectory: String? = nil, reasoningLevel: String? = nil, originator: String? = nil, historyFormat: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -124,6 +132,7 @@ public struct BackendSession: Identifiable, Sendable {
         self.updatedAt = updatedAt
         self.status = status
         self.workingDirectory = workingDirectory
+        self.reasoningLevel = reasoningLevel
         self.originator = originator
         self.historyFormat = historyFormat
     }

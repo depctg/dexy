@@ -12,7 +12,9 @@ private struct CodexThread: Decodable, Sendable {
     let historyMode: String?
     let cwd: String?
 
-    var session: BackendSession {
+    var session: BackendSession { session() }
+
+    func session(workingDirectory: String? = nil, reasoningLevel: String? = nil) -> BackendSession {
         let state: BackendSession.Status = switch status?.type {
         case "idle", "notLoaded": .idle
         case "active": .running
@@ -21,7 +23,8 @@ private struct CodexThread: Decodable, Sendable {
         }
         return BackendSession(
             id: id, name: name, preview: preview, updatedAt: updatedAt, status: state,
-            workingDirectory: cwd, originator: originator, historyFormat: historyMode
+            workingDirectory: workingDirectory ?? cwd, reasoningLevel: reasoningLevel,
+            originator: originator, historyFormat: historyMode
         )
     }
 }
@@ -46,7 +49,7 @@ extension CodexBackend {
     public func createSession(workingDirectory: String?) async throws -> BackendSession {
         struct Params: Encodable { let cwd: String? }
         let result = try await connection.request("thread/start", params: Params(cwd: workingDirectory), as: ThreadReply.self)
-        return result.thread.session
+        return result.session
     }
 
     public func resumeSession(id: String) async throws -> BackendSession {
@@ -55,7 +58,7 @@ extension CodexBackend {
             let excludeTurns = true
         }
         let result = try await connection.request("thread/resume", params: Params(threadId: id), as: ThreadReply.self)
-        return result.thread.session
+        return result.session
     }
 
     public func readSession(id: String) async throws -> BackendSession {
@@ -225,7 +228,13 @@ extension CodexBackend {
         return try CodexMessage(frame: payload).backendMessage()
     }
 
-    private struct ThreadReply: Decodable { let thread: CodexThread }
+    private struct ThreadReply: Decodable {
+        let thread: CodexThread
+        let cwd: String?
+        let reasoningEffort: String?
+
+        var session: BackendSession { thread.session(workingDirectory: cwd, reasoningLevel: reasoningEffort) }
+    }
 
     private struct CodexTurn: Decodable {
         let id: String
