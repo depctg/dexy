@@ -1,6 +1,6 @@
 import Foundation
 
-indirect enum AppMessage: Equatable {
+indirect enum AppMessage: Equatable, Sendable {
     case text(author: String, body: String)
     case markdown(author: String, body: AttributedString)
     case run(CommandRun)
@@ -18,8 +18,8 @@ indirect enum AppMessage: Equatable {
     case error(String)
 }
 
-struct ActivityDetail: Equatable {
-    enum Kind: Equatable {
+struct ActivityDetail: Equatable, Sendable {
+    enum Kind: Equatable, Sendable {
         case file, tool, agent, search, image, hook, review, session
     }
 
@@ -29,14 +29,14 @@ struct ActivityDetail: Equatable {
     var output: AppMessage? = nil
 }
 
-struct PlanStep: Equatable {
+struct PlanStep: Equatable, Sendable {
     let title: String
     let state: State
 
-    enum State: Equatable { case pending, active, complete }
+    enum State: Equatable, Sendable { case pending, active, complete }
 }
 
-struct AppPreview: Equatable {
+struct AppPreview: Equatable, Sendable {
     enum Kind: Equatable, Sendable { case text, image, document }
     enum Source: Equatable, Sendable {
         case bundledText(String)
@@ -71,16 +71,16 @@ enum PreviewDocument: Sendable {
     case file(Data, fileExtension: String)
 }
 
-struct TranscriptEntry: Identifiable, Equatable {
-    enum Role: Equatable { case user, assistant }
+struct TranscriptEntry: Identifiable, Equatable, Sendable {
+    enum Role: Equatable, Sendable { case user, assistant }
 
     let id: String
     var message: AppMessage
     var role: Role? = nil
 }
 
-struct CommandRun: Equatable {
-    enum Status: Equatable {
+struct CommandRun: Equatable, Sendable {
+    enum Status: Equatable, Sendable {
         case running, completed, failed, declined, interrupted
     }
 
@@ -91,9 +91,9 @@ struct CommandRun: Equatable {
     var exitCode: Int?
 }
 
-struct ReasoningBlock: Equatable {
-    struct Step: Identifiable, Equatable {
-        enum Content: Equatable {
+struct ReasoningBlock: Equatable, Sendable {
+    struct Step: Identifiable, Equatable, Sendable {
+        enum Content: Equatable, Sendable {
             case summary(String)
             case wait(String?)
         }
@@ -117,13 +117,13 @@ struct ReasoningBlock: Equatable {
     }
 }
 
-struct AssistantReply: Equatable {
+struct AssistantReply: Equatable, Sendable {
     let body: AppMessage
     let reasoning: ReasoningBlock
     let reasoningDuration: Duration?
 }
 
-enum ApprovalChoice: String, Identifiable {
+enum ApprovalChoice: String, Identifiable, Sendable {
     case reject
     case cancel
     case approve
@@ -131,7 +131,7 @@ enum ApprovalChoice: String, Identifiable {
     var id: Self { self }
 }
 
-struct ApprovalPrompt: Equatable {
+struct ApprovalPrompt: Equatable, Sendable {
     let id: String
     let title: String
     let choices: [ApprovalChoice]
@@ -139,14 +139,14 @@ struct ApprovalPrompt: Equatable {
     var resolution: String?
 }
 
-struct InputPrompt: Equatable {
+struct InputPrompt: Equatable, Sendable {
     let id: String
     let questions: [InputQuestion]
     var resolution: String?
 }
 
-struct InputQuestion: Equatable, Identifiable {
-    struct Option: Equatable, Identifiable {
+struct InputQuestion: Equatable, Identifiable, Sendable {
+    struct Option: Equatable, Identifiable, Sendable {
         let label: String
         let detail: String
 

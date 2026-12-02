@@ -7,7 +7,7 @@ struct DemoServer: Identifiable {
     let sessions: [DemoSession]
 }
 
-struct DemoSession: Identifiable {
+struct DemoSession: Identifiable, Sendable {
     let id: String
     let title: String
     let directory: String

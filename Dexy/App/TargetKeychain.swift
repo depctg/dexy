@@ -2,7 +2,7 @@ import DexyCore
 import Foundation
 import Security
 
-struct TargetKeychain {
+struct TargetKeychain: Sendable {
     var service = "com.depctg.dexy.target-credentials"
 
     func read(for target: TargetServer) throws -> TargetCredentials {

@@ -92,7 +92,7 @@ final class LiveSession {
     }
 
     func loadModels() async {
-        guard modelCatalogKey != nil, !loadingModels, models.isEmpty, let backend, let thread else { return }
+        guard modelCatalogKey != nil, models.isEmpty, let backend, let thread else { return }
         let id = generation
         let loadID = UUID()
         modelLoadID = loadID

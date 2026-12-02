@@ -69,7 +69,7 @@ struct ServerEditor: View {
                 }
             }
             Section {
-                Button("Save", action: save)
+                Button("Save") { Task { await save() } }
                     .accessibilityIdentifier("saveServer")
             }
         }
@@ -77,7 +77,7 @@ struct ServerEditor: View {
         .disabled(!ready || testTask != nil)
         .navigationTitle(target == nil ? "New Server" : "Edit Server")
         .navigationBarTitleDisplayMode(.inline)
-        .task { load() }
+        .task { await load() }
         .onChange(of: draft) { _, _ in diagnostic = nil }
         .onDisappear { testTask?.cancel() }
         .alert("Server Settings", isPresented: $showProblem) {
@@ -99,21 +99,23 @@ struct ServerEditor: View {
         }
     }
 
-    private func load() {
+    private func load() async {
         guard !ready else { return }
         do {
             if let target {
-                draft.credentials = try store.credentials(for: target)
+                draft.credentials = try await store.credentials(for: target)
             }
             ready = true
+        } catch is CancellationError {
+            return
         } catch {
             present(error)
         }
     }
 
-    private func save() {
+    private func save() async {
         do {
-            try store.save(draft.target(), credentials: draft.credentials, diagnostic: diagnostic)
+            try await store.save(draft.target(), credentials: draft.credentials, diagnostic: diagnostic)
             dismiss()
         } catch {
             present(error)

@@ -64,7 +64,7 @@ struct SessionRow: View {
             case let .remote(thread, target, archived):
                 LiveSessionView(target: target, threadID: thread.id, title: thread.displayTitle, archived: archived)
             case let .demo(session, _):
-                SessionView(title: session.title, entries: session.entries())
+                DemoSessionView(session: session)
             }
         } label: {
             VStack(alignment: .leading, spacing: 4) {

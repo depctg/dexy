@@ -6,26 +6,49 @@ import Observation
 @Observable
 final class ServerStore {
     private static let storageKey = "targetServers"
-    private let defaults: UserDefaults
+    private let suiteName: String?
     private let keychain: TargetKeychain
+    @ObservationIgnored private var targetLoad: Task<[TargetServer], Never>?
 
-    private(set) var targets: [TargetServer]
+    private(set) var targets: [TargetServer] = []
+    private(set) var hasLoadedTargets = false
     private(set) var diagnostics: [UUID: ConnectionDiagnostic] = [:]
     private(set) var recentProtocolErrors: [UUID: String] = [:]
     private(set) var revision = 0
 
-    init(defaults: UserDefaults = .standard, keychain: TargetKeychain = TargetKeychain()) {
-        self.defaults = defaults
+    init(suiteName: String? = nil, keychain: TargetKeychain = TargetKeychain()) {
+        self.suiteName = suiteName
         self.keychain = keychain
-        targets = defaults.data(forKey: Self.storageKey)
-            .flatMap { try? JSONDecoder().decode([TargetServer].self, from: $0) } ?? []
     }
 
-    func credentials(for target: TargetServer) throws -> TargetCredentials {
-        try keychain.read(for: target)
+    func loadTargets() async {
+        guard !hasLoadedTargets else { return }
+        let suite = suiteName
+        let storageKey = Self.storageKey
+        let load = targetLoad ?? Task.detached(priority: .userInitiated) {
+            let data = Self.preferences(in: suite).data(forKey: storageKey)
+            return data.flatMap { try? JSONDecoder().decode([TargetServer].self, from: $0) } ?? []
+        }
+        targetLoad = load
+        let saved = await load.value
+        guard !hasLoadedTargets else { return }
+        targets = saved
+        hasLoadedTargets = true
+        targetLoad = nil
     }
 
-    func save(_ target: TargetServer, credentials: TargetCredentials, diagnostic: ConnectionDiagnostic?) throws {
+    func credentials(for target: TargetServer) async throws -> TargetCredentials {
+        let keychain = self.keychain
+        try Task.checkCancellation()
+        let credentials = try await Task.detached(priority: .userInitiated) {
+            try keychain.read(for: target)
+        }.value
+        try Task.checkCancellation()
+        return credentials
+    }
+
+    func save(_ target: TargetServer, credentials: TargetCredentials, diagnostic: ConnectionDiagnostic?) async throws {
+        await loadTargets()
         try BackendConnector.validate(target, credentials: credentials)
         var updated = targets
         var previous: TargetServer?
@@ -37,7 +60,7 @@ final class ServerStore {
         }
         let data = try JSONEncoder().encode(updated)
         try keychain.save(credentials, for: target)
-        defaults.set(data, forKey: Self.storageKey)
+        Self.preferences(in: suiteName).set(data, forKey: Self.storageKey)
         targets = updated
         diagnostics[target.id] = diagnostic
         recentProtocolErrors.removeValue(forKey: target.id)
@@ -47,11 +70,12 @@ final class ServerStore {
         revision += 1
     }
 
-    func remove(_ target: TargetServer) throws {
+    func remove(_ target: TargetServer) async throws {
+        await loadTargets()
         let updated = targets.filter { $0.id != target.id }
         let data = try JSONEncoder().encode(updated)
         try keychain.removeAll(for: target.id)
-        defaults.set(data, forKey: Self.storageKey)
+        Self.preferences(in: suiteName).set(data, forKey: Self.storageKey)
         targets = updated
         diagnostics.removeValue(forKey: target.id)
         recentProtocolErrors.removeValue(forKey: target.id)
@@ -82,6 +106,10 @@ final class ServerStore {
     func connect(to target: TargetServer, credentials: TargetCredentials) async throws -> any AgentBackend {
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.0"
         return try await BackendConnector.connect(to: target, credentials: credentials, clientVersion: version)
+    }
+
+    nonisolated private static func preferences(in suite: String?) -> UserDefaults {
+        suite.flatMap(UserDefaults.init(suiteName:)) ?? .standard
     }
 }
 

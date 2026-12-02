@@ -43,7 +43,6 @@ struct LiveSessionView: View {
         .task(id: retry) {
             await session.run(using: store)
         }
-        .task(id: session.modelCatalogKey) { await session.loadModels() }
     }
 
     private var earlierAction: (() -> Void)? {

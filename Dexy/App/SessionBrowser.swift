@@ -42,7 +42,9 @@ struct SessionBrowser: View {
 
     private var catalog: some View {
         List {
-            if recents {
+            if !store.hasLoadedTargets {
+                ProgressView("Loading servers…")
+            } else if recents {
                 recentSections
                 Section {
                     NavigationLink { SessionBrowser() } label: {
@@ -60,7 +62,8 @@ struct SessionBrowser: View {
             pageTask?.cancel()
             await load(replacing: true)
         }
-        .task(id: LoadKey(targets: targets, revision: store.revision, reload: reload, allPages: searchesEarlierPages)) {
+        .task(id: LoadKey(targets: targets, loaded: store.hasLoadedTargets, revision: store.revision,
+                          reload: reload, allPages: searchesEarlierPages)) {
             pageTask?.cancel()
             await load(replacing: true)
         }
@@ -191,6 +194,7 @@ struct SessionBrowser: View {
     }
 
     private func load(replacing: Bool) async {
+        guard store.hasLoadedTargets else { return }
         let id = UUID()
         activeLoad = id
         let allPages = searchesEarlierPages
@@ -252,6 +256,7 @@ struct SessionBrowser: View {
 
     private struct LoadKey: Equatable {
         let targets: [TargetServer]
+        let loaded: Bool
         let revision: Int
         let reload: Int
         let allPages: Bool

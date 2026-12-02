@@ -33,7 +33,7 @@ struct SessionModelControls: View {
         } footer: {
             if session.pendingOptions != nil { Text("Applies when you send your next message.") }
         }
-        .task { await session.loadModels() }
+        .task(id: session.modelCatalogKey) { await session.loadModels() }
     }
 
     private var modelPicker: some View {

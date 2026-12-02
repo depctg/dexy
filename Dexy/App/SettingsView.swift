@@ -16,11 +16,13 @@ struct SettingsView: View {
                     }
                     .swipeActions(allowsFullSwipe: false) {
                         Button("Delete", role: .destructive) {
-                            do {
-                                try store.remove(target)
-                            } catch {
-                                deletionError = error.localizedDescription
-                                showDeletionError = true
+                            Task {
+                                do {
+                                    try await store.remove(target)
+                                } catch {
+                                    deletionError = error.localizedDescription
+                                    showDeletionError = true
+                                }
                             }
                         }
                     }
@@ -32,7 +34,9 @@ struct SettingsView: View {
                 }
             }
             Section("Diagnostics") {
-                if store.targets.isEmpty {
+                if !store.hasLoadedTargets {
+                    ProgressView("Loading servers…")
+                } else if store.targets.isEmpty {
                     LabeledContent("Connection", value: "Offline examples")
                         .accessibilityIdentifier("connectionStatus")
                 }

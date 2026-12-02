@@ -6,7 +6,9 @@ struct DexyApp: App {
 
     var body: some Scene {
         WindowGroup {
-            HomeView().environment(servers)
+            HomeView()
+                .environment(servers)
+                .task { await servers.loadTargets() }
         }
     }
 
@@ -15,9 +17,7 @@ struct DexyApp: App {
         if let value = ProcessInfo.processInfo.environment["DEXY_UI_TEST_STORAGE"],
            let id = UUID(uuidString: value) {
             let suite = "com.depctg.dexy.ui-tests.\(id.uuidString)"
-            if let defaults = UserDefaults(suiteName: suite) {
-                return ServerStore(defaults: defaults, keychain: TargetKeychain(service: suite))
-            }
+            return ServerStore(suiteName: suite, keychain: TargetKeychain(service: suite))
         }
         #endif
         return ServerStore()
