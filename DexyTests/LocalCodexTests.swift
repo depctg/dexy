@@ -6,6 +6,40 @@ import Testing
 
 @Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["DEXY_LOCAL_CODEX_ENDPOINT"] != nil))
 struct LocalCodexTests {
+    @Test func steersOnlyTheExpectedActiveTurn() async throws {
+        let backend = try await connect()
+        let workspace = try #require(ProcessInfo.processInfo.environment["DEXY_LOCAL_CODEX_WORKSPACE"])
+        let session = try await backend.createSession(workingDirectory: workspace)
+        let turn = try await backend.send("Dexy integration wait", to: session.id)
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask {
+                for try await frame in backend.events {
+                    switch frame.event {
+                    case let .turnStarted(active) where active.id == turn.id:
+                        await #expect(throws: BackendConnectionError.self) {
+                            try await backend.steer([.text("Wrong turn")], sessionID: session.id, turnID: UUID().uuidString)
+                        }
+                        try await backend.steer([.text("Please focus on the fixture.")], sessionID: session.id, turnID: active.id)
+                        try await backend.interrupt(sessionID: session.id, turnID: active.id)
+                    case let .turnCompleted(completed, _) where completed.id == turn.id:
+                        #expect(completed.status == .interrupted)
+                        return
+                    default:
+                        break
+                    }
+                }
+                throw BackendConnectionError.closed
+            }
+            group.addTask {
+                try await Task.sleep(for: .seconds(8))
+                throw BackendConnectionError.timeout
+            }
+            defer { group.cancelAll() }
+            try #require(try await group.next())
+        }
+        await backend.close()
+    }
+
     @Test func sendsTheAdvertisedModelAndEffortToTheFixture() async throws {
         let backend = try await connect()
         let workspace = try #require(ProcessInfo.processInfo.environment["DEXY_LOCAL_CODEX_WORKSPACE"])
@@ -163,23 +197,25 @@ struct LocalCodexTests {
         await backend.close()
     }
 
-    @Test func sendsAnImageAndRunsTheContextCompactionCommand() async throws {
+    @Test func sendsMultipleImagesAndRunsTheContextCompactionCommand() async throws {
         let backend = try await connect()
         let workspace = try #require(ProcessInfo.processInfo.environment["DEXY_LOCAL_CODEX_WORKSPACE"])
         let thread = try await backend.createSession(workingDirectory: workspace)
         let image = try await backend.readResource(locator: workspace + "/preview.png")
-        let turn = try await backend.send([.text("Describe the attached test image."), .image(data: image, mimeType: "image/png")], to: thread.id)
+        let turn = try await backend.send([
+            .text("Describe the attached test images."), .image(data: image, mimeType: "image/png"), .image(data: image, mimeType: "image/png")
+        ], to: thread.id)
         #expect(try await completion(from: backend, turnID: turn.id) == "completed")
         let history = try await backend.history(for: thread, cursor: nil, limit: 30)
-        #expect(history.items.contains { String(decoding: $0.payload, as: UTF8.self).contains("Dexy fixture received an image.") })
+        #expect(history.items.contains { String(decoding: $0.payload, as: UTF8.self).contains("Dexy fixture received 2 images.") })
         var transcript = CodexTranscript(session: thread, capabilities: backend.capabilities)
         transcript.prepend(history.items)
         #expect(transcript.entries.contains { entry in
             guard case let .group(nodes) = entry.message else { return false }
-            return nodes.contains { node in
+            return nodes.filter { node in
                 if case .preview = node { return true }
                 return false
-            }
+            }.count == 2
         })
 
         let commands = CodexTranscript().commands(for: backend.capabilities)
@@ -272,7 +308,7 @@ struct LocalCodexTests {
                        completed["id"] as? String == turn.id {
                         #expect(completed["status"] as? String == "completed")
                         result.commandOutput = transcript.entries.compactMap { entry in
-                            if case let .activity(_, _, output) = entry.message { return output }
+                            if case let .run(run) = entry.message { return run.output }
                             return nil
                         }.last
                         return result

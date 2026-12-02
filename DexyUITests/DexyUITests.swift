@@ -127,6 +127,50 @@ final class DexyUITests: XCTestCase {
         XCTAssertTrue(app.images["previewContent"].waitForExistence(timeout: 15))
         app.buttons["closePreview"].tap()
         XCTAssertTrue(app.navigationBars["Dexy shared TUI history fixture"].exists)
+
+        let addPhotos = app.buttons["composerAttachments"]
+        XCTAssertTrue(addPhotos.isHittable)
+        XCTAssertFalse(app.buttons["Send"].isEnabled)
+        if environment["DEXY_TEST_PHOTOS"] == "1" {
+            selectTwoPhotos(in: app, using: addPhotos)
+        }
+        composer.tap()
+        composer.typeText("Dexy composer hold")
+        app.buttons["Send"].tap()
+        let stop = app.buttons["Stop"]
+        XCTAssertTrue(stop.waitForExistence(timeout: 8))
+        composer.tap()
+        composer.typeText("Please focus on the fixture.")
+        XCTAssertTrue(app.buttons["Send"].isEnabled)
+        XCTAssertFalse(stop.exists)
+        app.buttons["Send"].tap()
+        XCTAssertTrue(app.staticTexts["Please focus on the fixture."].waitForExistence(timeout: 10))
+        let idle = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND enabled == false"),
+                                             object: app.buttons["Send"])
+        XCTAssertEqual(XCTWaiter.wait(for: [idle], timeout: 10), .completed)
+
+        composer.tap()
+        composer.typeText("Dexy composer hold for stop")
+        app.buttons["Send"].tap()
+        XCTAssertTrue(stop.waitForExistence(timeout: 8))
+        stop.tap()
+        XCTAssertTrue(app.buttons["Send"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["Send"].isEnabled)
+    }
+
+    @MainActor
+    private func selectTwoPhotos(in app: XCUIApplication, using addPhotos: XCUIElement) {
+        addPhotos.tap()
+        let photos = app.images.matching(identifier: "PXGGridLayout-Info")
+        XCTAssertTrue(photos.element(boundBy: 1).waitForExistence(timeout: 8))
+        photos.element(boundBy: 0).tap()
+        photos.element(boundBy: 1).tap()
+        let done = app.buttons.matching(NSPredicate(format: "label IN %@", ["Add", "Done", "完成", "添加"])).firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        done.tap()
+        let remove = app.buttons.matching(identifier: "Remove photo")
+        let imported = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == 2"), object: remove)
+        XCTAssertEqual(XCTWaiter.wait(for: [imported], timeout: 12), .completed)
     }
 
     @MainActor
@@ -172,6 +216,23 @@ final class DexyUITests: XCTestCase {
         XCTAssertTrue(recentSession.waitForExistence(timeout: 5))
         recentSession.tap()
         XCTAssertTrue(app.navigationBars["Build diagnostics"].exists)
+
+        let run = app.staticTexts["Run"].firstMatch
+        XCTAssertTrue(run.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Completed"].exists)
+        XCTAssertTrue(app.staticTexts["swift test -c release"].exists)
+        XCTAssertFalse(app.staticTexts["18 tests passed"].exists)
+        run.tap()
+        XCTAssertTrue(app.staticTexts["18 tests passed"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Exit code 0"].exists)
+        run.tap()
+
+        let marker = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Reasoned for")).firstMatch
+        XCTAssertTrue(marker.waitForExistence(timeout: 5))
+        marker.tap()
+        XCTAssertTrue(app.staticTexts["Check the build output and confirm that the summary matches the test results."]
+            .waitForExistence(timeout: 5))
+        marker.tap()
 
         let previewButton = app.buttons["summary.txt"]
         let transcript = app.scrollViews["transcript"]

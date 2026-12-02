@@ -4,6 +4,133 @@ import Testing
 @testable import Dexy
 
 struct CodexSessionPluginTests {
+    @Test func updatesRunInPlaceAndFoldsOnlyReasoningAndWaitsIntoTheReply() throws {
+        let frames = [
+            #"{"method":"turn/started","params":{"threadId":"session","turn":{"id":"turn"}}}"#,
+            #"{"method":"item/started","params":{"threadId":"session","turnId":"turn","startedAtMs":1000,"item":{"id":"first","type":"reasoning","summary":[]}}}"#,
+            #"{"method":"item/reasoning/summaryTextDelta","params":{"threadId":"session","turnId":"turn","itemId":"first","summaryIndex":0,"delta":"Inspecting the report."}}"#,
+            #"{"method":"item/completed","params":{"threadId":"session","turnId":"turn","item":{"id":"first","type":"reasoning","summary":[]}}}"#,
+            #"{"method":"item/completed","params":{"threadId":"session","turnId":"turn","item":{"id":"wait","type":"sleep","durationMs":200}}}"#,
+            #"{"method":"item/started","params":{"threadId":"session","turnId":"turn","item":{"id":"command","type":"commandExecution","command":"/bin/zsh -lc 'printf report'","commandActions":[{"command":"printf report"}],"status":"inProgress"}}}"#,
+            #"{"method":"item/commandExecution/outputDelta","params":{"threadId":"session","turnId":"turn","itemId":"command","delta":"report"}}"#,
+            #"{"method":"item/completed","params":{"threadId":"session","turnId":"turn","item":{"id":"command","type":"commandExecution","command":"/bin/zsh -lc 'printf report'","commandActions":[{"command":"printf report"}],"status":"completed","exitCode":0}}}"#,
+            #"{"method":"item/completed","params":{"threadId":"session","turnId":"turn","item":{"id":"search","type":"webSearch","query":"report"}}}"#,
+            #"{"method":"item/reasoning/summaryTextDelta","params":{"threadId":"session","turnId":"turn","itemId":"last","summaryIndex":0,"delta":"Reviewing the output."}}"#,
+            #"{"method":"item/completed","params":{"threadId":"session","turnId":"turn","item":{"id":"update","type":"agentMessage","text":"The command ran.","phase":"commentary"}}}"#,
+            #"{"method":"item/completed","params":{"threadId":"session","turnId":"turn","item":{"id":"partial","type":"agentMessage","text":"Partial result.","phase":"partial_answer"}}}"#,
+            #"{"method":"item/started","params":{"threadId":"session","turnId":"turn","startedAtMs":13500,"item":{"id":"reply","type":"agentMessage","text":"","phase":"final_answer"}}}"#,
+            #"{"method":"item/agentMessage/delta","params":{"threadId":"session","turnId":"turn","itemId":"reply","delta":"Done"}}"#,
+            #"{"method":"turn/completed","params":{"threadId":"session","turn":{"id":"turn","status":"completed"}}}"#
+        ]
+        var transcript = CodexTranscript()
+        for frame in frames.prefix(7) { transcript.receive(try decode(frame).backendMessage(), sessionID: "session") }
+        let activeIDs = transcript.entries.map(\.id)
+        #expect(activeIDs.count == 2)
+        guard case let .reasoning(reasoning) = transcript.entries.first?.message,
+              case let .run(running) = transcript.entries.last?.message else {
+            Issue.record("Expected distinct reasoning and command rows")
+            return
+        }
+        #expect(!reasoning.isRunning)
+        #expect(reasoning.steps.map(\.id) == ["turn/first", "turn/wait"])
+        #expect(reasoning.steps.first?.content == .summary("Inspecting the report."))
+        #expect(running == CommandRun(command: "/bin/zsh -lc 'printf report'", summary: "printf report",
+                                      status: .running, output: "report"))
+
+        for frame in frames.dropFirst(7).dropLast(3) { transcript.receive(try decode(frame).backendMessage(), sessionID: "session") }
+        #expect(transcript.entries.map(\.id).prefix(2) == activeIDs.prefix(2))
+        guard case let .markdown(author, partial) = transcript.entries.last?.message else {
+            Issue.record("Expected the partial answer to stay separate from reasoning")
+            return
+        }
+        #expect(author == "Codex")
+        #expect(String(partial.characters) == "Partial result.")
+        guard case let .run(completed) = transcript.entries[1].message else {
+            Issue.record("Expected the original Run row")
+            return
+        }
+        #expect(completed.status == .completed)
+        #expect(completed.output == "report")
+        #expect(completed.exitCode == 0)
+
+        for frame in frames.suffix(3) { transcript.receive(try decode(frame).backendMessage(), sessionID: "session") }
+        #expect(transcript.entries.map(\.id) == ["turn/command", "turn/search", "turn/update", "turn/partial", "turn/reply"])
+        guard case let .reply(reply) = transcript.entries.last?.message else {
+            Issue.record("Expected a Codex reply with reasoning")
+            return
+        }
+        #expect(reply.reasoning.steps.map(\.id) == ["turn/first", "turn/wait", "turn/last"])
+        #expect(reply.reasoningDuration == .milliseconds(12500))
+        #expect(reply.body == .text(author: "Codex", body: "Done"))
+    }
+
+    @Test func reconcilesAnOverlappingHistorySnapshotWithALiveRun() throws {
+        let started = #"{"method":"item/started","params":{"threadId":"session","turnId":"turn","item":{"id":"run","type":"commandExecution","command":"pwd","status":"inProgress"}}}"#
+        let frames = [
+            #"{"method":"item/completed","params":{"threadId":"session","turnId":"turn","item":{"id":"question","type":"userMessage","content":[{"type":"text","text":"Where am I?"}]}}}"#,
+            #"{"method":"item/completed","params":{"threadId":"session","turnId":"turn","item":{"id":"think","type":"reasoning","summary":["Find the current directory."]}}}"#,
+            #"{"method":"item/completed","params":{"threadId":"session","turnId":"turn","item":{"id":"run","type":"commandExecution","command":"pwd","status":"completed","aggregatedOutput":"/workspace","exitCode":0}}}"#,
+            #"{"method":"item/completed","params":{"threadId":"session","turnId":"turn","item":{"id":"reply","type":"agentMessage","text":"You are in /workspace.","phase":"final_answer"}}}"#
+        ]
+        var transcript = CodexTranscript()
+        transcript.receive(try decode(started).backendMessage(), sessionID: "session")
+        let runID = try #require(transcript.entries.first?.id)
+        transcript.prepend(try frames.map { try decode($0).backendMessage() })
+        #expect(transcript.entries.map(\.id) == ["turn/question", runID, "turn/reply"])
+        guard case let .run(run) = transcript.entries[1].message, case .reply = transcript.entries[2].message else {
+            Issue.record("Expected the completed Run before the reply with reasoning")
+            return
+        }
+        #expect(run.status == .completed)
+        #expect(run.output == "/workspace")
+    }
+
+    @Test func marksAnUnfinishedRunWhenTheTurnFails() throws {
+        let frames = [
+            #"{"method":"item/started","params":{"threadId":"session","turnId":"turn","item":{"id":"run","type":"commandExecution","command":"pwd","status":"inProgress"}}}"#,
+            #"{"method":"turn/completed","params":{"threadId":"session","turn":{"id":"turn","status":"failed","error":{"message":"Failed"}}}}"#
+        ]
+        var transcript = CodexTranscript()
+        for frame in frames { transcript.receive(try decode(frame).backendMessage(), sessionID: "session") }
+        guard case let .run(run) = transcript.entries.first?.message else {
+            Issue.record("Expected the unfinished Run to remain visible")
+            return
+        }
+        #expect(run.status == .interrupted)
+    }
+
+    @Test func foldsHistoryIntoAnExistingReplyAcrossPageBoundaries() throws {
+        let previous = #"{"method":"item/completed","params":{"threadId":"session","turnId":"turn","item":{"id":"thinking","type":"reasoning","summary":["Check result"],"startedAtMs":2000}}}"#
+        let wait = #"{"method":"item/completed","params":{"threadId":"session","turnId":"turn","item":{"id":"wait","type":"sleep","durationMs":200}}}"#
+        let reply = #"{"method":"item/completed","params":{"threadId":"session","turnId":"turn","item":{"id":"reply","type":"agentMessage","text":"Done","phase":"final_answer","startedAtMs":5000}}}"#
+        var transcript = CodexTranscript()
+        transcript.prepend(try [wait, reply].map { try decode($0).backendMessage() })
+        #expect(transcript.entries.map(\.id) == ["turn/reply"])
+        transcript.prepend(try [previous, wait].map { try decode($0).backendMessage() })
+        #expect(transcript.entries.map(\.id) == ["turn/reply"])
+        guard case let .reply(answer) = transcript.entries.first?.message else {
+            Issue.record("Expected the original reply to include earlier reasoning")
+            return
+        }
+        #expect(answer.reasoning.steps.map(\.id) == ["turn/thinking", "turn/wait"])
+        #expect(answer.reasoningDuration == .seconds(3))
+    }
+
+    @Test func leavesReasoningStandaloneBeforeAFollowUpWithoutAReply() throws {
+        let thinking = #"{"method":"item/completed","params":{"threadId":"session","turnId":"turn","item":{"id":"thinking","type":"reasoning","summary":["Check result"]}}}"#
+        let followUp = #"{"method":"item/completed","params":{"threadId":"session","turnId":"turn","item":{"id":"follow-up","type":"userMessage","content":[{"type":"text","text":"Follow-up"}]}}}"#
+        let reply = #"{"method":"item/completed","params":{"threadId":"session","turnId":"turn","item":{"id":"reply","type":"agentMessage","text":"Done"}}}"#
+        var transcript = CodexTranscript()
+        transcript.prepend(try [thinking, followUp, reply].map { try decode($0).backendMessage() })
+        #expect(transcript.entries.map(\.id) == ["reasoning/turn/thinking", "turn/follow-up", "turn/reply"])
+        guard case let .markdown(author, answer) = transcript.entries.last?.message else {
+            Issue.record("Expected the follow-up reply to stand alone")
+            return
+        }
+        #expect(author == "Codex")
+        #expect(String(answer.characters) == "Done")
+    }
+
     @Test func sessionStatusRejectsForeignThreadsAndPreservesLiveUpdatesOverInitialReads() throws {
         var transcript = CodexTranscript()
         let messages = [
@@ -82,9 +209,16 @@ struct CodexSessionPluginTests {
     @Test func loadsTheBundledExampleThroughTheParserAndPlugin() {
         let session = DemoServer.examples[0].sessions[0]
         let messages = session.messages()
-        #expect(messages.count == 5)
+        #expect(messages.count == 4)
         #expect(messages.first == .text(author: "You", body: "Check the release build and summarize the results."))
-        #expect(messages.contains(.activity(command: "swift test -c release", status: "completed", output: "18 tests passed")))
+        guard case let .run(run) = messages[1], case let .reply(reply) = messages[2] else {
+            Issue.record("Expected a standalone command and a reply with reasoning")
+            return
+        }
+        #expect(run.command == "swift test -c release")
+        #expect(run.output == "18 tests passed")
+        #expect(reply.reasoning.steps.count == 1)
+        #expect(reply.reasoningDuration == .seconds(11))
     }
 
     @Test func preservesMarkdownBlocksAndPreventsAutomaticImageRequests() throws {

@@ -197,7 +197,7 @@ A plugin may interpret:
 - meaningful control sequences embedded in textual content;
 - links or resources referenced by a message.
 
-One backend message may produce one or multiple app-message nodes.
+The session plugin reduces each backend message against its current typed transcript. It can add rows, update an existing row, or combine related messages within a turn. SwiftUI renders each app-message node and its declared children.
 
 Example:
 
@@ -331,16 +331,8 @@ You
 Please inspect scheduler.cc
 
 
-Codex
-────────────────────────────
-There are two likely races...
-
-
-Command
-────────────────────────────
-$ git diff scheduler.cc
-
-✓ completed
+Run                  ✓ Completed
+git diff scheduler.cc           ›
 
 
 Approval Required
@@ -348,9 +340,23 @@ Approval Required
 Run benchmark.py
 
 Reject                 Approve
+
+
+Reasoned for 11 sec             ›
+Codex
+────────────────────────────
+There are two likely races...
 ```
 
 Use native typography, spacing, materials, symbols, and separators rather than custom chrome.
+
+## Transcript
+
+Give each command a Run row with a shortened command and its current status. Expanding the row shows the full command and output. Update the same row through completion.
+
+Combine adjacent reasoning and waits as events arrive. Fold the reasoning into a later final reply within the same turn segment. Mark the reply with its elapsed reasoning time when available and let readers expand the details. Leave reasoning visible on its own if the segment has no reply.
+
+Keep the transcript above the native composer and anchor the live transcript to its latest content while the reader is at the end. Preserve the reader’s position while reading or loading earlier messages.
 
 ## Composer
 
@@ -359,12 +365,12 @@ Support:
 - multiline input;
 - Send;
 - Stop / Interrupt;
-- attachments where supported;
+- multiple attachments through one picker where supported;
 - command completion.
 
 Typing `/` should show commands provided by the active backend/session plugin.
 
-Keep the transcript above the native composer and anchor the live transcript to its latest content while the reader is at the end. Preserve the reader’s position while reading or loading earlier messages.
+Use a single composer surface with an attachment control on the left and a round submission control on the right. Show progress while submission is pending. During an active turn, offer a follow-up when the draft has content and the backend can accept it. With an empty draft, offer Stop.
 
 Show a compact session status row next to the composer. In constrained layouts, prioritize model, reasoning effort, context usage, and weekly usage. Open the full details in a native sheet, including model and reasoning pickers when the backend advertises choices, goal state, working directory, and account. Apply generation choices to the next submitted message and show usage as text percentages.
 

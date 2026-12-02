@@ -12,7 +12,7 @@ Dexy creates sessions with `thread/start` and opens existing sessions with `thre
 
 History replies can exceed Foundation’s default 1 MiB WebSocket frame limit. Dexy accepts frames up to 16 MiB and bounds the unread event queue by count and bytes. History reads use a separate connection and retry oversized pages with a smaller limit.
 
-`turn/start` acknowledges submission before the turn is necessarily active. Dexy waits for `turn/started` before offering Stop, then uses `turn/interrupt` with the active turn ID. A completion event that arrives before the submission reply takes precedence.
+`turn/start` acknowledges submission before the turn is necessarily active. Dexy waits for `turn/started` before offering Stop, then uses `turn/interrupt` with the active turn ID. A completion event that arrives before the submission reply takes precedence. Sending a follow-up during an active turn uses `turn/steer` with the expected turn ID. Failed steering preserves the draft and attachments. [Codex app-server protocol](https://github.com/openai/codex/blob/main/codex-rs/app-server/README.md)
 
 ## Transcript
 
@@ -22,8 +22,8 @@ History replies can exceed Foundation’s default 1 MiB WebSocket frame limit. D
 | --- | --- |
 | `item/completed` with `userMessage` | Full-width user text when all content parts are text |
 | `item/agentMessage/delta` and `agentMessage` | Streaming text replaced by structured Markdown when the item completes |
-| `item/reasoning/summaryTextDelta` and `reasoning` | Readable reasoning summaries |
-| `item/started`, `item/commandExecution/outputDelta`, and completed command items | Monospaced command and streaming output with authoritative final status |
+| `item/reasoning/summaryTextDelta`, `reasoning`, and `sleep` | One expandable reasoning block for adjacent summaries and waits, folded into the final reply when it arrives |
+| `item/started`, `item/commandExecution/outputDelta`, and completed command items | One Run row per command item, updated in place with status and output. The collapsed header shortens the command. The expanded row shows the full command, output, and exit code when available |
 | Plans, file changes, tools, subagents, hooks, search, and review | Labeled activity, plan checklists, and inline results or highlighted diffs |
 | Image viewing and generation | Image activity with a preview when bytes or a server path are available |
 | `item/commandExecution/requestApproval` and `item/fileChange/requestApproval` | Native approval controls for supported one-time decisions |
@@ -32,9 +32,11 @@ History replies can exceed Foundation’s default 1 MiB WebSocket frame limit. D
 | Transport, catalog, and raw response notifications | Background handling for metadata and duplicate envelopes |
 | Unknown method, unknown item type, or unsupported shape | An identifiable label and readable JSON |
 
+The plugin combines reasoning and waits from the same turn segment in the next final reply, including when a Run separates the reasoning. A user follow-up starts a new segment within the same turn. Older phase-less assistant messages can also take reasoning. When the session has no later reply, the reasoning stays in the transcript. A reply shows elapsed time to its first response when timestamps or live observations provide it. Historical timings come from the item-list envelope or timestamps stored on the item. Timings can be absent in older sessions.
+
 The plugin recognizes absolute server paths, local-form `file:` links, and paths relative to the thread’s working directory. It strips line anchors and fetches the selected file through `fs/readFile` on a separate connection so an oversized preview cannot stop live turn notifications. Remote previews are limited to 8 MiB. The app renders text and images directly and uses Quick Look for supported documents. It writes downloaded documents to generated temporary paths. Only HTTPS links open externally.
 
-The composer uses `turn/start` with text and image inputs. Dexy sends images as base64 data URLs and can render supported image items in the saved transcript. The mobile command list exposes `/compact`, which maps to `thread/compact/start`.
+The composer uses `turn/start` with text and image inputs. The native Photos picker accepts up to three images per draft. Dexy sends images as base64 data URLs and can render supported image items in the saved transcript. The mobile command list exposes `/compact`, which maps to `thread/compact/start`.
 
 The status sheet lists options from the thread provider’s paginated `model/list` catalog. `turn/start` sends the selected `model` and `effort` on the next message. The session then follows settings reported by Codex and reloads the catalog when the provider changes. The controls operate on the open thread. [Codex app-server protocol](https://github.com/openai/codex/blob/main/codex-rs/app-server/README.md)
 

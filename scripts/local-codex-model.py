@@ -21,11 +21,12 @@ class FixtureModel(BaseHTTPRequestHandler):
             (item for item in reversed(payload.get("input", [])) if item.get("role") == "user"),
             {},
         )
-        slow_turn = "Dexy integration wait" in json.dumps(latest_user)
         prompt = json.dumps(latest_user)
+        delay = 20 if "Dexy composer hold" in prompt else 10 if "Dexy integration wait" in prompt else 0
         text = "Dexy fixture response from local Codex."
-        if any(part.get("type") == "input_image" for part in latest_user.get("content", [])):
-            text = "Dexy fixture received an image."
+        images = sum(part.get("type") == "input_image" for part in latest_user.get("content", []))
+        if images:
+            text = "Dexy fixture received an image." if images == 1 else f"Dexy fixture received {images} images."
         if "Show the preview fixture." in prompt:
             text = "Here are the [fixture report](preview.txt) and [fixture image](preview.png)."
         if "Dexy selection fixture" in prompt:
@@ -58,8 +59,8 @@ class FixtureModel(BaseHTTPRequestHandler):
             self.event(type="response.output_item.added", item=item)
             if item["type"] == "message":
                 self.event(type="response.output_text.delta", delta=text)
-                if slow_turn:
-                    time.sleep(10)
+                if delay:
+                    time.sleep(delay)
                 item["content"] = [{"type": "output_text", "text": text}]
             self.event(type="response.output_item.done", item=item)
             self.event(type="response.completed", response={
