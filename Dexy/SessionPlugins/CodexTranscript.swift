@@ -62,7 +62,11 @@ struct CodexTranscript: SessionPlugin {
     }
 
     private mutating func savedEntries(from messages: [BackendMessage]) -> [TranscriptEntry] {
-        messages.map { received -> TranscriptEntry in
+        messages.compactMap { received -> TranscriptEntry? in
+            if case let .turnCompleted(turn, _) = received.event {
+                history.recordTurn(turn)
+                return nil
+            }
             guard let message = try? CodexMessage(frame: received.payload) else {
                 return TranscriptEntry(id: UUID().uuidString, message: .error("An earlier message couldn’t be read."))
             }
@@ -149,7 +153,7 @@ struct CodexTranscript: SessionPlugin {
                let interaction = CodexInteraction(message, fileChange: id.flatMap { fileChanges[$0] }),
                !completedTurns.contains(interaction.turnID) {
                 interactions[requestID.key] = interaction
-                upsert(TranscriptEntry(id: interactionEntryID(requestID.key), message: interaction.message()))
+                upsert(TranscriptEntry(id: interactionEntryID(requestID.key), message: interaction.message()), turnID: interaction.turnID)
                 return
             }
         case let .interactionResolved(requestID):
@@ -233,9 +237,9 @@ struct CodexTranscript: SessionPlugin {
         }
         if let requestID = message.requestID {
             if let params = message.params, let request = plugin.requestPresentation(message.type, params) {
-                upsert(TranscriptEntry(id: interactionEntryID(requestID.key), message: request))
+                upsert(TranscriptEntry(id: interactionEntryID(requestID.key), message: request), turnID: received.turnID)
             } else {
-                append(.unsupported(type: message.type, payload: message.readablePayload))
+                append(.unsupported(type: message.type, payload: message.readablePayload), turnID: received.turnID)
             }
             return
         }
@@ -243,9 +247,9 @@ struct CodexTranscript: SessionPlugin {
         if message.type == "item/fileChange/patchUpdated", received.sessionID != sessionID { return }
         if let params = message.params, let rendered = plugin.noticePresentation(message.type, params) {
             if receiveActivity(message.type, params: params, frame: received, itemID: id, rendered: rendered) { return }
-            append(rendered)
+            append(rendered, turnID: received.turnID)
         } else {
-            append(plugin.interpret(message))
+            append(plugin.interpret(message), turnID: received.turnID)
         }
     }
 
@@ -256,23 +260,23 @@ struct CodexTranscript: SessionPlugin {
         case "item/plan/delta":
             guard let itemID, let delta = params.string("delta") else { return false }
             planText[itemID, default: ""] += delta
-            upsert(.init(id: itemID, message: .text(author: "Plan", body: planText[itemID, default: ""])))
+            upsert(.init(id: itemID, message: .text(author: "Plan", body: planText[itemID, default: ""])), turnID: frame.turnID)
         case "turn/plan/updated", "turn/diff/updated":
             guard let turn = frame.turnID else { return false }
-            upsert(.init(id: "\(turn)/\(method)", message: rendered))
+            upsert(.init(id: "\(turn)/\(method)", message: rendered), turnID: turn)
         case "hook/started", "hook/completed":
             guard let hook = (params["run"] as? [String: Any])?.string("id") else { return false }
-            upsert(.init(id: "hook/\(hook)", message: rendered))
+            upsert(.init(id: "hook/\(hook)", message: rendered), turnID: frame.turnID)
         case "item/autoApprovalReview/started", "item/autoApprovalReview/completed":
             guard let review = params.string("reviewId") else { return false }
-            upsert(.init(id: "review/\(review)", message: rendered))
+            upsert(.init(id: "review/\(review)", message: rendered), turnID: frame.turnID)
         case "mcpServer/startupStatus/updated":
             guard let name = params.string("name") else { return false }
             let key = [frame.sessionID ?? "", params.string("environmentId") ?? "", name]
             upsert(.init(id: lifecycleID("tool-startup", key), message: rendered))
         case "modelProvider/authRecoveryStarted", "modelProvider/authRecoveryCompleted":
             guard let turn = frame.turnID, let provider = params.string("provider") else { return false }
-            upsert(.init(id: lifecycleID("provider-auth", [turn, provider]), message: rendered))
+            upsert(.init(id: lifecycleID("provider-auth", [turn, provider]), message: rendered), turnID: turn)
         case "externalAgentConfig/import/progress", "externalAgentConfig/import/completed":
             guard let id = params.string("importId") else { return false }
             upsert(.init(id: lifecycleID("config-import", [id]), message: rendered))
@@ -280,9 +284,9 @@ struct CodexTranscript: SessionPlugin {
             guard let itemID else { return false }
             if case var .detail(details) = history[itemID] {
                 details.summary = params.string("message") ?? details.summary
-                upsert(.init(id: itemID, message: .detail(details)))
+                upsert(.init(id: itemID, message: .detail(details)), turnID: frame.turnID)
             } else {
-                upsert(.init(id: itemID, message: rendered))
+                upsert(.init(id: itemID, message: rendered), turnID: frame.turnID)
             }
         case "item/fileChange/patchUpdated":
             guard let itemID, let turn = frame.turnID else { return false }
@@ -438,8 +442,8 @@ struct CodexTranscript: SessionPlugin {
         upsert(.init(id: entry.id, message: .run(run)))
     }
 
-    private mutating func upsert(_ entry: TranscriptEntry) {
-        history.upsert(entry)
+    private mutating func upsert(_ entry: TranscriptEntry, turnID: String? = nil) {
+        history.upsert(entry, turnID: turnID)
     }
 
     private func interactionEntryID(_ id: String) -> String { "request/\(id)" }
@@ -469,7 +473,7 @@ struct CodexTranscript: SessionPlugin {
         for id in ids { resolve(id, status: "Closed") }
     }
 
-    private mutating func append(_ message: AppMessage) {
-        upsert(TranscriptEntry(id: UUID().uuidString, message: message))
+    private mutating func append(_ message: AppMessage, turnID: String? = nil) {
+        upsert(TranscriptEntry(id: UUID().uuidString, message: message), turnID: turnID)
     }
 }

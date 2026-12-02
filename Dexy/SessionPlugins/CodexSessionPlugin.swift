@@ -141,7 +141,8 @@ struct CodexSessionPlugin {
             attribute.value = nil
         }
         markdown = markdown.transformingAttributes(\.imageURL) { $0.value = nil }
-        let message = AppMessage.markdown(author: author, body: markdown)
+        let hasMathDelimiters = text.contains("$") || text.contains("\\(") || text.contains("\\[")
+        let message = AppMessage.markdown(author: author, body: .init(text: markdown, mathSource: hasMathDelimiters ? text : nil))
         return attachments.isEmpty ? message : .group([message] + attachments)
     }
 

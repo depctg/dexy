@@ -96,7 +96,7 @@ struct LocalCodexTests {
         transcript.prepend(history.items)
         let response = transcript.entries.compactMap { entry -> String? in
             guard case let .markdown(_, body) = entry.message else { return nil }
-            return String(body.characters)
+            return String(body.text.characters)
         }
         #expect(response.contains("Selected dexy-fixture-alternate at medium."))
         let updated = try await backend.resumeSession(id: session.id)
@@ -126,7 +126,7 @@ struct LocalCodexTests {
             return
         }
         #expect(author == "Codex")
-        #expect(String(body.characters) == "Dexy fixture response from local Codex.")
+        #expect(String(body.text.characters) == "Dexy fixture response from local Codex.")
         await backend.close()
     }
 

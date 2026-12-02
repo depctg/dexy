@@ -8,6 +8,7 @@ struct DexyApp: App {
         WindowGroup {
             HomeView()
                 .environment(servers)
+                .defaultAppStorage(servers.preferences)
                 .task { await servers.loadTargets() }
         }
     }

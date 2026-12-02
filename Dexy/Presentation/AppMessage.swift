@@ -2,9 +2,10 @@ import Foundation
 
 indirect enum AppMessage: Equatable, Sendable {
     case text(author: String, body: String)
-    case markdown(author: String, body: AttributedString)
+    case markdown(author: String, body: MarkdownBody)
     case run(CommandRun)
     case fileEdits([FileEditBatch])
+    case turnActivities([TranscriptEntry])
     case reasoning(ReasoningBlock)
     case reply(AssistantReply)
     case detail(ActivityDetail)
@@ -17,6 +18,11 @@ indirect enum AppMessage: Equatable, Sendable {
     case group([AppMessage])
     case unsupported(type: String, payload: String)
     case error(String)
+}
+
+struct MarkdownBody: Equatable, Hashable, Sendable {
+    let text: AttributedString
+    let mathSource: String?
 }
 
 struct ActivityDetail: Equatable, Sendable {
@@ -79,8 +85,48 @@ struct TranscriptEntry: Identifiable, Equatable, Sendable {
     var message: AppMessage
     var role: Role? = nil
     var endsTurn = false
+    var completedTurnID: String? = nil
     var timestamp: Date? = nil
     var workDuration: Duration? = nil
+}
+
+extension TranscriptEntry {
+    static func foldingActivities(in entries: [Self]) -> [Self] {
+        var activities: [String: [Self]] = [:]
+        var lastActivity: [String: String] = [:]
+        var finalReplies: [String: String] = [:]
+
+        for entry in entries {
+            guard let turn = entry.completedTurnID, entry.role != .user else { continue }
+            if entry.endsTurn {
+                finalReplies[turn] = entry.id
+                if case let .reply(reply) = entry.message {
+                    var reasoning = reply.reasoning
+                    reasoning.elapsed = reply.reasoningDuration ?? reasoning.elapsed
+                    activities[turn, default: []].append(.init(id: "final-reasoning/\(entry.id)", message: .reasoning(reasoning)))
+                }
+            } else {
+                activities[turn, default: []].append(entry)
+                lastActivity[turn] = entry.id
+            }
+        }
+
+        var rows: [Self] = []
+        for var entry in entries {
+            guard let turn = entry.completedTurnID, entry.role != .user, let children = activities[turn] else {
+                rows.append(entry)
+                continue
+            }
+            if entry.id == (finalReplies[turn] ?? lastActivity[turn]) {
+                rows.append(.init(id: "activities/\(turn)", message: .turnActivities(children)))
+            }
+            if entry.endsTurn {
+                if case let .reply(reply) = entry.message { entry.message = reply.body }
+                rows.append(entry)
+            }
+        }
+        return rows
+    }
 }
 
 struct CommandRun: Equatable, Sendable {

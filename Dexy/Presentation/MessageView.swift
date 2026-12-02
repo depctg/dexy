@@ -7,8 +7,11 @@ struct MessageView: View {
     var inputDraft: (String) -> Binding<InputPromptDraft> = { _ in .constant(InputPromptDraft()) }
     let openPreview: (AppPreview) -> Void
     var searchReveal: UUID?
+    var activitySearchTarget: String?
+    var scrollToActivity: ((String) -> Void)?
     @State private var expandedRun = false
     @State private var expandedFiles = false
+    @State private var expandedActivities = false
 
     var body: some View {
         switch message {
@@ -16,7 +19,7 @@ struct MessageView: View {
             entry(author) { Text(body).textSelection(.enabled) }
         case let .markdown(author, body):
             entry(author) {
-                StructuredText(String(body.characters), parser: PreparedMarkdown(content: body))
+                StructuredText(String(body.text.characters), parser: PreparedMarkdown(content: body))
                     .textual.textSelection(.enabled)
                     .id(body)
             }
@@ -24,6 +27,31 @@ struct MessageView: View {
             commandRun(run)
         case let .fileEdits(batches):
             fileEdits(batches)
+        case let .turnActivities(children):
+            DisclosureGroup(isExpanded: $expandedActivities) {
+                LazyVStack(alignment: .leading, spacing: 16) {
+                    ForEach(children) { child in
+                        MessageView(message: child.message, interactions: interactions, inputDraft: inputDraft, openPreview: openPreview,
+                                    searchReveal: activitySearchTarget == child.id ? searchReveal : nil)
+                            .id(child.id)
+                    }
+                }
+                .padding(.top, 12)
+                .task(id: expandedActivities ? searchReveal : nil) {
+                    guard expandedActivities, searchReveal != nil, let target = activitySearchTarget else { return }
+                    await Task.yield()
+                    if !Task.isCancelled { scrollToActivity?(target) }
+                }
+            } label: {
+                Label("Turn Activity", systemImage: "list.bullet")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .padding(12)
+            .background(.fill.tertiary, in: .rect(cornerRadius: 12))
+            .onChange(of: searchReveal, initial: true) {
+                if searchReveal != nil { expandedActivities = true }
+            }
         case let .reasoning(reasoning):
             ReasoningBlockView(reasoning: reasoning, searchReveal: searchReveal)
         case let .reply(reply):
@@ -451,10 +479,4 @@ private extension ActivityDetail.Kind {
         case .session: .secondary
         }
     }
-}
-
-private struct PreparedMarkdown: MarkupParser {
-    let content: AttributedString
-
-    func attributedString(for input: String) throws -> AttributedString { content }
 }

@@ -26,6 +26,57 @@ final class DexyUITests: XCTestCase {
     }
 
     @MainActor
+    func testFoldsCompletedActivitiesAndRendersRichReplies() {
+        continueAfterFailure = false
+        let app = makeApp()
+        app.launch()
+        app.buttons["Settings"].tap()
+        let toggle = app.switches["foldCompletedActivities"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        XCTAssertEqual(toggle.value as? String, "0")
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
+        XCTAssertEqual(toggle.value as? String, "1")
+        app.terminate()
+        app.launch()
+
+        let release = app.buttons["recentSession-build-diagnostics"]
+        XCTAssertTrue(release.waitForExistence(timeout: 5))
+        release.tap()
+        let activity = app.staticTexts["Turn Activity"]
+        XCTAssertTrue(activity.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["summary.txt"].exists)
+        XCTAssertFalse(app.staticTexts["Run"].exists)
+        activity.tap()
+        XCTAssertTrue(app.staticTexts["Run"].waitForExistence(timeout: 5))
+        activity.tap()
+
+        app.buttons["searchMessages"].tap()
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText("18 tests passed")
+        let result = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "18 tests passed")).firstMatch
+        XCTAssertTrue(result.waitForExistence(timeout: 5))
+        result.tap()
+        XCTAssertTrue(app.staticTexts["18 tests passed"].waitForExistence(timeout: 5))
+
+        app.terminate()
+        app.launch()
+        let website = app.buttons["recentSession-website-cleanup"]
+        XCTAssertTrue(website.waitForExistence(timeout: 5))
+        website.tap()
+        let link = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Setup guide")).firstMatch
+        XCTAssertTrue(link.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Result"].exists)
+        XCTAssertTrue(app.staticTexts["Passed"].exists)
+        XCTAssertFalse(activity.exists)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "Codex rich Markdown"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+    }
+
+    @MainActor
     func testSearchesForAProjectAndAMessage() {
         continueAfterFailure = false
         let app = makeApp()

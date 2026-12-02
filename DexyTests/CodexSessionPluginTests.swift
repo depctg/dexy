@@ -1,6 +1,7 @@
 import DexyCore
 import Foundation
 import Testing
+import Textual
 @testable import Dexy
 
 struct CodexSessionPluginTests {
@@ -161,7 +162,7 @@ struct CodexSessionPluginTests {
             Issue.record("Expected the latest saved reply")
             return
         }
-        #expect(String(body.characters) == "Updated")
+        #expect(String(body.text.characters) == "Updated")
     }
 
     @Test func refreshChecksAnUnfinishedItemBehindTheLatestSavedPage() throws {
@@ -244,7 +245,7 @@ struct CodexSessionPluginTests {
             return
         }
         #expect(author == "Codex")
-        #expect(String(answer.characters) == "Done")
+        #expect(String(answer.text.characters) == "Done")
     }
 
     @Test func onlyUsesTurnStartForTheOpeningPromptAndWaitsForAnAmbiguousReplyToEnd() throws {
@@ -344,8 +345,8 @@ struct CodexSessionPluginTests {
 
         #expect(author == "Codex")
         #expect(Array(nodes.dropFirst()) == [.preview(preview)])
-        #expect(body.runs.compactMap(\.link).map(\.absoluteString) == ["https://example.com/docs"])
-        #expect(String(body.characters).contains("Other file"))
+        #expect(body.text.runs.compactMap(\.link).map(\.absoluteString) == ["https://example.com/docs"])
+        #expect(String(body.text.characters).contains("Other file"))
     }
 
     @Test func loadsTheBundledExampleThroughTheParserAndPlugin() {
@@ -371,14 +372,122 @@ struct CodexSessionPluginTests {
             Issue.record("Expected structured Markdown")
             return
         }
-        #expect(body.runs.allSatisfy { $0.imageURL == nil })
-        #expect(String(body.characters).contains("let status = true"))
-        #expect(body.runs.contains { run in
+        #expect(body.text.runs.allSatisfy { $0.imageURL == nil })
+        #expect(String(body.text.characters).contains("let status = true"))
+        #expect(body.text.runs.contains { run in
             run.presentationIntent?.components.contains { component in
                 if case .codeBlock = component.kind { return true }
                 return false
             } == true
         })
+    }
+
+    @MainActor
+    @Test func rendersMathLinksAndTablesWithTheCodexMarkdownPipeline() throws {
+        let text = #"""
+        See the [guide](https://example.com/setup) or [run](http://example.com).
+        The pass rate is $p = 1$ and literal math stays in code: `$p = 2$`.
+
+        $$p = \frac{4}{4}$$
+
+        Costs $10 or $20. The literal is \$cash\$. The set is $\{1, 2\}$.
+
+        Inline \(x^2\), then
+
+        \[\frac{1}{2}\]
+
+        ![Remote](https://example.com/remote.png)
+
+        | Check | Result |
+        | :--- | ---: |
+        | Links | Passed |
+        """#
+        guard case let .markdown(_, body) = CodexSessionPlugin().interpretMarkdown(text) else {
+            Issue.record("Expected structured Markdown")
+            return
+        }
+        let rendered = try PreparedMarkdown(content: body).attributedString(for: "")
+        let math = rendered.runs.compactMap { $0.attachment?.description }
+        #expect(math == ["$p = 1$", #"$$p = \frac{4}{4}$$"#, #"$\{1, 2\}$"#, "$x^2$", #"$$\frac{1}{2}$$"#])
+        #expect(rendered.runs.compactMap(\.link).map(\.absoluteString) == ["https://example.com/setup"])
+        #expect(rendered.runs.allSatisfy { $0.imageURL == nil })
+        #expect(rendered.runs.contains { run in
+            run.presentationIntent?.components.contains { component in
+                if case .table = component.kind { return true }
+                return false
+            } == true
+        })
+        #expect(String(rendered.characters).contains("$p = 2$"))
+        #expect(String(rendered.characters).contains("Costs $10 or $20. The literal is $cash$."))
+    }
+
+    @Test func foldsTurnActivitiesOnlyAfterCompletionAndPreservesUserAndFinalRows() throws {
+        let frames = [
+            #"{"method":"turn/started","params":{"threadId":"session","turn":{"id":"turn","startedAt":1}}}"#,
+            #"{"method":"item/completed","params":{"threadId":"session","turnId":"turn","item":{"id":"user","type":"userMessage","content":[{"type":"text","text":"Run the check"}]}}}"#,
+            #"{"method":"item/completed","params":{"threadId":"session","turnId":"turn","item":{"id":"comment","type":"agentMessage","text":"Checking.","phase":"commentary"}}}"#,
+            #"{"method":"turn/plan/updated","params":{"threadId":"session","turnId":"turn","plan":[{"step":"Check","status":"completed"}]}}"#,
+            #"{"method":"item/completed","params":{"threadId":"session","turnId":"turn","item":{"id":"run","type":"commandExecution","command":"pwd","status":"completed"}}}"#,
+            #"{"method":"item/completed","params":{"threadId":"session","turnId":"turn","item":{"id":"followup","type":"userMessage","content":[{"type":"text","text":"Report the result"}]}}}"#,
+            #"{"method":"item/completed","params":{"threadId":"session","turnId":"turn","item":{"id":"reason","type":"reasoning","summary":["Confirm the output"]}}}"#,
+            #"{"method":"item/completed","params":{"threadId":"session","turnId":"turn","item":{"id":"final","type":"agentMessage","text":"Done.","phase":"final_answer"}}}"#,
+            #"{"method":"turn/completed","params":{"threadId":"session","turn":{"id":"turn","status":"completed","completedAt":4,"durationMs":3000}}}"#,
+            #"{"method":"item/completed","params":{"threadId":"session","turnId":"next","item":{"id":"run","type":"commandExecution","command":"pwd","status":"inProgress"}}}"#
+        ]
+        var transcript = CodexTranscript()
+        for frame in frames.prefix(8) { transcript.receive(try decode(frame).backendMessage(), sessionID: "session") }
+        #expect(TranscriptEntry.foldingActivities(in: transcript.entries) == transcript.entries)
+        for frame in frames.suffix(2) { transcript.receive(try decode(frame).backendMessage(), sessionID: "session") }
+        let rows = TranscriptEntry.foldingActivities(in: transcript.entries)
+        #expect(rows.map(\.id) == ["turn/user", "turn/followup", "activities/turn", "turn/final", "next/run"])
+        guard case let .turnActivities(children) = rows[2].message, case .markdown = rows[3].message else {
+            Issue.record("Expected foldable activity and a visible final reply")
+            return
+        }
+        #expect(children.map(\.id) == ["turn/comment", "turn/turn/plan/updated", "turn/run", "final-reasoning/turn/final"])
+        #expect(rows[3].workDuration == .seconds(3))
+    }
+
+    @MainActor
+    @Test func displayMathLeavesMarkdownAfterATildeCodeFenceIntact() throws {
+        let text = #"""
+        ~~~sh
+        echo $$
+        ~~~
+
+        Then $$x+y$$
+
+        | Check | Result |
+        | --- | --- |
+        | Test | Pass |
+        """#
+        guard case let .markdown(_, body) = CodexSessionPlugin().interpretMarkdown(text) else {
+            Issue.record("Expected structured Markdown")
+            return
+        }
+        let rendered = try PreparedMarkdown(content: body).attributedString(for: "")
+        #expect(String(rendered.characters).contains("echo $$"))
+        #expect(rendered.runs.compactMap { $0.attachment?.description } == ["$$x+y$$"])
+        #expect(rendered.runs.contains { run in
+            run.presentationIntent?.components.contains { component in
+                if case .table = component.kind { return true }
+                return false
+            } == true
+        })
+    }
+
+    @Test func keepsLegacyReplyVisibleAndLeavesAnEarlyPlanUnfolded() throws {
+        let saved = try [
+            #"{"method":"item/completed","params":{"threadId":"session","turnId":"old","item":{"id":"answer","type":"agentMessage","text":"The check passed."}}}"#,
+            #"{"method":"item/completed","params":{"threadId":"session","turnId":"old","item":{"id":"cleanup","type":"commandExecution","command":"pwd","status":"completed"}}}"#,
+            #"{"method":"turn/completed","params":{"threadId":"session","turn":{"id":"old","status":"completed"}}}"#
+        ].map { try decode($0).backendMessage() }
+        let plan = try decode(#"{"method":"turn/plan/updated","params":{"threadId":"session","turnId":"next","plan":[{"step":"Check","status":"pending"}]}}"#)
+        var transcript = CodexTranscript()
+        transcript.prepend(saved)
+        transcript.receive(plan.backendMessage(), sessionID: "session")
+        let rows = TranscriptEntry.foldingActivities(in: transcript.entries)
+        #expect(rows.map(\.id) == ["activities/old", "old/answer", "next/turn/plan/updated"])
     }
 
     @Test func anUnscopedInteractiveRequestRemainsInert() throws {
@@ -488,7 +597,7 @@ struct CodexSessionPluginTests {
             Issue.record("Expected the complete assistant message")
             return
         }
-        #expect(String(body.characters).contains("confirm the examples"))
+        #expect(String(body.text.characters).contains("confirm the examples"))
     }
 
     private func decode(_ json: String) throws -> CodexMessage {

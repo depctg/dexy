@@ -1,7 +1,12 @@
 import SwiftUI
 
+enum SessionPreferences {
+    static let foldCompletedActivities = "foldCompletedActivities"
+}
+
 struct SettingsView: View {
     @Environment(ServerStore.self) private var store
+    @AppStorage(SessionPreferences.foldCompletedActivities) private var foldCompletedActivities = false
     @State private var deletionError = ""
     @State private var showDeletionError = false
 
@@ -32,6 +37,14 @@ struct SettingsView: View {
                 } label: {
                     Label("Add Server", systemImage: "plus")
                 }
+            }
+            Section {
+                Toggle("Fold Completed Turn Activities", isOn: $foldCompletedActivities)
+                    .accessibilityIdentifier("foldCompletedActivities")
+            } header: {
+                Text("Sessions")
+            } footer: {
+                Text("Group activity into one row when a turn ends. The final reply stays visible.")
             }
             Section("Diagnostics") {
                 if !store.hasLoadedTargets {

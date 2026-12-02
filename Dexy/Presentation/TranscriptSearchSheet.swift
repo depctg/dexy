@@ -80,7 +80,7 @@ private extension AppMessage {
         case let .text(_, body), let .codeBlock(body, _), let .status(body), let .error(body):
             body
         case let .markdown(_, body):
-            String(body.characters)
+            String(body.text.characters)
         case let .reply(reply):
             [reply.body.searchableText, AppMessage.reasoning(reply.reasoning).searchableText].joined(separator: "\n")
         case let .reasoning(block):
@@ -103,6 +103,8 @@ private extension AppMessage {
             [prompt?.title, command, reason].compactMap { $0 }.joined(separator: "\n")
         case let .inputRequest(prompt):
             prompt.questions.map(\.question).joined(separator: "\n")
+        case let .turnActivities(children):
+            children.map { $0.message.searchableText }.joined(separator: "\n")
         case let .group(messages):
             messages.map(\.searchableText).joined(separator: "\n")
         case let .preview(preview):

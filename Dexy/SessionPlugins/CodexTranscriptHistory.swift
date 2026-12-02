@@ -34,6 +34,7 @@ struct CodexTranscriptHistory {
     private var entries: [TranscriptEntry] = []
     private var itemTimings: [String: ItemTiming] = [:]
     private var turnTimings: [String: TurnTiming] = [:]
+    private var activityTurns: [String: String] = [:]
     private var groupRowIDs: [String: String] = [:]
 
     var hasItems: Bool { entries.contains { itemTimings[$0.id] != nil } }
@@ -54,13 +55,15 @@ struct CodexTranscriptHistory {
 
     func presentation(activeTurn: String?) -> [TranscriptEntry] {
         let rows = groupedEntries(activeTurn: activeTurn)
-        var lastItemByTurn: [String: String] = [:]
+        var turnsWithItems: Set<String> = []
+        var lastAssistantByTurn: [String: String] = [:]
         var finalReplyByTurn: [String: String] = [:]
         var latestTurn: String?
         for entry in entries {
             guard let timing = itemTimings[entry.id], let turn = timing.turnID else { continue }
             latestTurn = turn
-            lastItemByTurn[turn] = entry.id
+            turnsWithItems.insert(turn)
+            if entry.role == .assistant { lastAssistantByTurn[turn] = entry.id }
             if timing.role == .finalReply, timing.finished { finalReplyByTurn[turn] = entry.id }
         }
 
@@ -70,6 +73,14 @@ struct CodexTranscriptHistory {
         var firstPromptByTurn: [String: ItemTiming] = [:]
 
         for var entry in rows {
+            let itemID = groupedItemIDs(entry.message).first ?? entry.id
+            if let turn = itemTimings[itemID]?.turnID ?? activityTurns[itemID], turn != activeTurn {
+                switch turnTimings[turn]?.status {
+                case .completed, .failed, .interrupted: entry.completedTurnID = turn
+                case nil where turnsWithItems.contains(turn) && latestTurn != turn: entry.completedTurnID = turn
+                default: break
+                }
+            }
             if case let .reasoning(block) = entry.message {
                 pending = (entry, block)
                 continue
@@ -100,7 +111,7 @@ struct CodexTranscriptHistory {
                     let turnTiming = turnTimings[turn]
                     let turnEnded = turnTiming?.status == .completed || (turnTiming?.status == nil && latestTurn != turn)
                     let isLastPhaseLessReply = finalReplyByTurn[turn] == nil && timing.role == .unspecifiedReply
-                        && lastItemByTurn[turn] == entry.id
+                        && lastAssistantByTurn[turn] == entry.id
                         && turn != activeTurn && turnEnded
                     let isFinished = timing.finished && (turn != activeTurn || timing.end != nil)
                     if isFinished, finalReplyByTurn[turn] == entry.id || isLastPhaseLessReply {
@@ -159,7 +170,8 @@ struct CodexTranscriptHistory {
 
     subscript(id: String) -> AppMessage? { entries.last { $0.id == id }?.message }
 
-    mutating func upsert(_ entry: TranscriptEntry) {
+    mutating func upsert(_ entry: TranscriptEntry, turnID: String? = nil) {
+        if let turnID { activityTurns[entry.id] = turnID }
         if let index = entries.lastIndex(where: { $0.id == entry.id }) {
             entries[index] = entry
         } else {
@@ -217,6 +229,7 @@ struct CodexTranscriptHistory {
     mutating func retain(_ previous: Self) {
         itemTimings.merge(previous.itemTimings) { current, _ in current }
         turnTimings.merge(previous.turnTimings) { current, _ in current }
+        activityTurns.merge(previous.activityTurns) { current, _ in current }
         prepend(previous.entries)
         groupRowIDs.merge(previous.groupRowIDs) { current, _ in current }
     }

@@ -16,6 +16,7 @@ final class ServerStore {
     private(set) var recentProtocolErrors: [UUID: String] = [:]
     private(set) var revision = 0
     private(set) var sessionRevision = 0
+    var preferences: UserDefaults { Self.preferences(in: suiteName) }
 
     init(suiteName: String? = nil, keychain: TargetKeychain = TargetKeychain()) {
         self.suiteName = suiteName

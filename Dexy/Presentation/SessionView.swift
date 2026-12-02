@@ -9,16 +9,18 @@ struct SessionView<Footer: View>: View {
     var loadRemotePreview: ((AppPreview) async throws -> PreviewDocument)?
     @ViewBuilder let footer: () -> Footer
 
+    @AppStorage(SessionPreferences.foldCompletedActivities) private var foldCompletedActivities = false
     @State private var preview: PreviewSelection?
     @State private var showsSearch = false
     @State private var searchResultID: String?
-    @State private var revealedResult: (row: String, request: UUID)?
+    @State private var revealedResult: (row: String, activity: String?, request: UUID)?
     @State private var scrollPosition = ScrollPosition(idType: String.self)
     @State private var followingLatest = true
     @State private var inputDrafts: [String: InputPromptDraft] = [:]
 
     var body: some View {
-        conversation
+        let rows = displayedEntries
+        conversation(rows)
             .onChange(of: pendingInputIDs) {
                 inputDrafts = inputDrafts.filter { pendingInputIDs.contains($0.key) }
             }
@@ -39,7 +41,10 @@ struct SessionView<Footer: View>: View {
                 FilePreviewSheet(preview: selection.preview, loadRemote: loadRemotePreview)
             }
             .sheet(isPresented: $showsSearch, onDismiss: revealSearchResult) {
-                TranscriptSearchSheet(entries: entries, loadEarlier: loadEarlier) { id in
+                TranscriptSearchSheet(entries: rows.flatMap { row in
+                    if case let .turnActivities(children) = row.message { return children }
+                    return [row]
+                }, loadEarlier: loadEarlier) { id in
                     searchResultID = id
                     showsSearch = false
                 }
@@ -51,49 +56,59 @@ struct SessionView<Footer: View>: View {
         let preview: AppPreview
     }
 
-    private var conversation: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 16) {
-                if let loadEarlier {
-                    Button("Load Earlier Messages") {
-                        followingLatest = false
-                        loadEarlier()
-                    }
-                        .frame(maxWidth: .infinity)
-                }
-                ForEach(entries) { entry in
-                    VStack(alignment: .leading, spacing: 16) {
-                        if entry.id != entries.first?.id { Divider() }
-                        messageRow(entry)
-                    }
-                }
-            }
-            .scrollTargetLayout()
-            .padding(20)
-        }
-        .defaultScrollAnchor(atLatest ? .bottom : .top, for: .initialOffset)
-        .defaultScrollAnchor(atLatest && followingLatest ? .bottom : nil, for: .sizeChanges)
-        .defaultScrollAnchor(.top, for: .alignment)
-        .scrollBounceBehavior(.basedOnSize)
-        .scrollPosition($scrollPosition, anchor: .top)
-        .onScrollPhaseChange { previous, phase, context in
-            if phase == .interacting {
-                followingLatest = false
-            } else if phase == .idle, previous == .interacting || previous == .decelerating {
-                followingLatest = context.geometry.contentSize.height - context.geometry.visibleRect.maxY <= 72
-            }
-        }
-        .scrollDismissesKeyboard(.interactively)
-        .accessibilityIdentifier("transcript")
-        .safeAreaInset(edge: .bottom, spacing: 0, content: footer)
+    private var displayedEntries: [TranscriptEntry] {
+        foldCompletedActivities ? TranscriptEntry.foldingActivities(in: entries) : entries
     }
 
-    private func messageRow(_ entry: TranscriptEntry) -> some View {
+    private func conversation(_ rows: [TranscriptEntry]) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 16) {
+                    if let loadEarlier {
+                        Button("Load Earlier Messages") {
+                            followingLatest = false
+                            loadEarlier()
+                        }
+                            .frame(maxWidth: .infinity)
+                    }
+                    ForEach(rows) { entry in
+                        VStack(alignment: .leading, spacing: 16) {
+                            if entry.id != rows.first?.id { Divider() }
+                            messageRow(entry) { id in
+                                withAnimation { proxy.scrollTo(id, anchor: .top) }
+                            }
+                        }
+                    }
+                }
+                .scrollTargetLayout()
+                .padding(20)
+            }
+            .defaultScrollAnchor(atLatest ? .bottom : .top, for: .initialOffset)
+            .defaultScrollAnchor(atLatest && followingLatest ? .bottom : nil, for: .sizeChanges)
+            .defaultScrollAnchor(.top, for: .alignment)
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollPosition($scrollPosition, anchor: .top)
+            .onScrollPhaseChange { previous, phase, context in
+                if phase == .interacting {
+                    followingLatest = false
+                } else if phase == .idle, previous == .interacting || previous == .decelerating {
+                    followingLatest = context.geometry.contentSize.height - context.geometry.visibleRect.maxY <= 72
+                }
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .accessibilityIdentifier("transcript")
+            .safeAreaInset(edge: .bottom, spacing: 0, content: footer)
+        }
+    }
+
+    private func messageRow(_ entry: TranscriptEntry, scrollToActivity: @escaping (String) -> Void) -> some View {
         let tint: Color = entry.endsTurn ? .indigo : .clear
         return VStack(alignment: .leading, spacing: 8) {
             MessageView(message: entry.message, interactions: interactions,
                         inputDraft: inputDraft, openPreview: openPreview,
-                        searchReveal: revealedResult?.row == entry.id ? revealedResult?.request : nil)
+                        searchReveal: revealedResult?.row == entry.id ? revealedResult?.request : nil,
+                        activitySearchTarget: revealedResult?.activity,
+                        scrollToActivity: scrollToActivity)
             if entry.workDuration != nil || entry.timestamp != nil {
                 HStack(spacing: 10) {
                     if let duration = entry.workDuration {
@@ -117,9 +132,18 @@ struct SessionView<Footer: View>: View {
     private func revealSearchResult() {
         guard let id = searchResultID else { return }
         searchResultID = nil
-        revealedResult = (id, UUID())
+        let group = displayedEntries.first { row in
+            guard case let .turnActivities(children) = row.message else { return false }
+            return children.contains { $0.id == id }
+        }
+        let rowID = group?.id ?? id
+        revealedResult = (rowID, group == nil ? nil : id, UUID())
         followingLatest = false
-        withAnimation { scrollPosition.scrollTo(id: id, anchor: .top) }
+        if group != nil {
+            scrollPosition.scrollTo(id: rowID, anchor: .top)
+        } else {
+            withAnimation { scrollPosition.scrollTo(id: rowID, anchor: .top) }
+        }
     }
 
     private var pendingInputIDs: Set<String> {
