@@ -104,7 +104,8 @@ struct SessionView<Footer: View>: View {
     }
 
     private func messageRow(_ entry: TranscriptEntry, scrollToActivity: @escaping (String) -> Void) -> some View {
-        let tint: Color = entry.endsTurn ? .indigo : .clear
+        let highlightsReply = entry.endsTurn && !entry.message.isTurnInterruption
+        let tint: Color = highlightsReply ? .indigo : .clear
         return VStack(alignment: .leading, spacing: 8) {
             MessageView(message: entry.message, interactions: interactions,
                         inputDraft: inputDraft, openPreview: openPreview,
@@ -126,7 +127,7 @@ struct SessionView<Footer: View>: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(entry.endsTurn ? 14 : 0)
+        .padding(highlightsReply ? 14 : 0)
         .background(tint.opacity(0.09), in: .rect(cornerRadius: 14))
         .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(tint.opacity(0.24)).allowsHitTesting(false) }
     }

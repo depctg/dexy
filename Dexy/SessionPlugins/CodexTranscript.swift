@@ -64,6 +64,13 @@ struct CodexTranscript: SessionPlugin {
             guard case .itemCompleted = frame.event,
                   let message = try? CodexMessage(frame: frame.payload),
                   let item = message.params?["item"] as? [String: Any] else { return false }
+            if let turn = frame.turnID, turn != activeTurnID,
+               history.confirmedInterruption(in: turn) || frame.historyTurn.map({
+                   $0.status == .interrupted && ($0.completedAt != nil || $0.duration != nil)
+               }) == true,
+               !history.containsItem(in: turn) {
+                return true
+            }
             switch item.string("type") {
             case "userMessage": return true
             case "agentMessage":
@@ -154,6 +161,10 @@ struct CodexTranscript: SessionPlugin {
         if turn.status == .queued, activeTurnID != turn.id, !completedTurns.contains(turn.id) {
             awaitingTurnStart = turn.id
         }
+    }
+
+    mutating func markInterruptedByUser(_ turnID: String) {
+        history.markInterruptedByUser(turnID)
     }
 
     mutating func receive(_ received: BackendMessage, sessionID: String) {

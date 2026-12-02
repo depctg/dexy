@@ -247,6 +247,10 @@ final class DexyUITests: XCTestCase {
         stop.tap()
         XCTAssertTrue(app.buttons["Send"].waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["Send"].isEnabled)
+        let interruption = app.descendants(matching: .any)["turnInterruption"].firstMatch
+        XCTAssertTrue(interruption.waitForExistence(timeout: 8))
+        XCTAssertEqual(interruption.label, "You stopped this turn")
+        XCTAssertFalse(app.descendants(matching: .any)["composerWorking"].firstMatch.exists)
 
         app.terminate()
         app.launch()
@@ -303,11 +307,12 @@ final class DexyUITests: XCTestCase {
         let thinking = app.staticTexts["Thinking"]
         XCTAssertTrue(thinking.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Inspecting the fixture and checking the result."].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["The reasoning fixture"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["**The reasoning fixture**"].waitForExistence(timeout: 8))
         XCTAssertNotEqual(working.label, initial)
         XCTAssertTrue(working.exists)
+        XCTAssertLessThan(working.frame.maxY, app.buttons["sessionStatus"].frame.minY)
         let screenshot = XCTAttachment(screenshot: app.screenshot())
-        screenshot.name = "Working composer and live Markdown"
+        screenshot.name = "Working strip and plain-text streaming"
         screenshot.lifetime = .keepAlways
         add(screenshot)
         XCTAssertTrue(app.staticTexts["The reasoning fixture is complete."].waitForExistence(timeout: 10))

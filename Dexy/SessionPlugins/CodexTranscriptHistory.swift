@@ -29,6 +29,11 @@ struct CodexTranscriptHistory {
         var status: BackendTurn.Status?
         var observedStart: Receipt?
         var observedCompletion: Receipt?
+        var interruptedByUser = false
+
+        var isConfirmedInterruption: Bool {
+            status == .interrupted && (completedAt != nil || duration != nil || observedCompletion != nil)
+        }
     }
 
     private var entries: [TranscriptEntry] = []
@@ -57,6 +62,10 @@ struct CodexTranscriptHistory {
         turnTimings[turnID]?.startedAt ?? turnTimings[turnID]?.observedStart?.date
     }
 
+    func containsItem(in turnID: String) -> Bool { entries.contains { itemTimings[$0.id]?.turnID == turnID } }
+
+    func confirmedInterruption(in turnID: String) -> Bool { turnTimings[turnID]?.isConfirmedInterruption == true }
+
     func presentation(activeTurn: String?) -> [TranscriptEntry] {
         let rows = groupedEntries(activeTurn: activeTurn)
         var turnsWithItems: Set<String> = []
@@ -77,8 +86,7 @@ struct CodexTranscriptHistory {
         var firstPromptByTurn: [String: ItemTiming] = [:]
 
         for var entry in rows {
-            let itemID = groupedItemIDs(entry.message).first ?? entry.id
-            if let turn = itemTimings[itemID]?.turnID ?? activityTurns[itemID], turn != activeTurn {
+            if let turn = turnID(for: entry), turn != activeTurn {
                 switch turnTimings[turn]?.status {
                 case .completed, .failed, .interrupted: entry.completedTurnID = turn
                 case nil where turnsWithItems.contains(turn) && latestTurn != turn: entry.completedTurnID = turn
@@ -118,16 +126,14 @@ struct CodexTranscriptHistory {
                         && lastAssistantByTurn[turn] == entry.id
                         && turn != activeTurn && turnEnded
                     let isFinished = timing.finished && (turn != activeTurn || timing.end != nil)
-                    if isFinished, finalReplyByTurn[turn] == entry.id || isLastPhaseLessReply {
+                    if turnTiming?.isConfirmedInterruption == true {
+                        entry.preservesInterruptedReply = lastAssistantByTurn[turn] == entry.id
+                            && (!timing.finished || timing.role != .intermediateReply)
+                    } else if isFinished, finalReplyByTurn[turn] == entry.id || isLastPhaseLessReply {
                         entry.endsTurn = true
                         entry.timestamp = turnTiming?.completedAt ?? timing.completedAt
                             ?? turnTiming?.observedCompletion?.date ?? timing.observedCompletion?.date
-                        let prompt = firstPromptByTurn[turn]
-                        entry.workDuration = turnTiming?.duration
-                            ?? elapsed(from: turnTiming?.startedAt ?? prompt?.completedAt ?? prompt?.startedAt,
-                                       to: turnTiming?.completedAt ?? timing.completedAt)
-                            ?? observedElapsed(from: turnTiming?.observedStart ?? prompt?.observedCompletion ?? prompt?.observedStart,
-                                               to: turnTiming?.observedCompletion ?? timing.observedCompletion)
+                        entry.workDuration = workedFor(turnTiming, prompt: firstPromptByTurn[turn], finalItem: timing)
                     }
                 }
             }
@@ -135,7 +141,43 @@ struct CodexTranscriptHistory {
             visible.append(entry)
         }
         if let pending { visible.append(pending.entry) }
-        return visible
+        return addingInterruptions(to: visible, activeTurn: activeTurn, prompts: firstPromptByTurn)
+    }
+
+    private func addingInterruptions(
+        to rows: [TranscriptEntry], activeTurn: String?, prompts: [String: ItemTiming]
+    ) -> [TranscriptEntry] {
+        var anchors: [String: String] = [:]
+        for row in rows {
+            guard let turn = turnID(for: row), turn != activeTurn, turnTimings[turn]?.isConfirmedInterruption == true else { continue }
+            anchors[turn] = row.id
+        }
+        guard !anchors.isEmpty else { return rows.filter { !$0.message.isTurnInterruption } }
+        var result: [TranscriptEntry] = []
+        for row in rows {
+            if !row.message.isTurnInterruption { result.append(row) }
+            guard let turn = turnID(for: row), anchors[turn] == row.id, let timing = turnTimings[turn] else { continue }
+            result.append(.init(id: interruptionID(for: turn),
+                                message: .turnInterrupted(timing.interruptedByUser ? .localUser : .unspecified),
+                                endsTurn: true, completedTurnID: turn,
+                                timestamp: timing.completedAt ?? timing.observedCompletion?.date,
+                                workDuration: workedFor(timing, prompt: prompts[turn])))
+        }
+        return result
+    }
+
+    private func workedFor(_ turn: TurnTiming?, prompt: ItemTiming?, finalItem: ItemTiming? = nil) -> Duration? {
+        turn?.duration
+            ?? elapsed(from: turn?.startedAt ?? prompt?.completedAt ?? prompt?.startedAt,
+                       to: turn?.completedAt ?? finalItem?.completedAt)
+            ?? observedElapsed(from: turn?.observedStart ?? prompt?.observedCompletion ?? prompt?.observedStart,
+                               to: turn?.observedCompletion ?? finalItem?.observedCompletion)
+    }
+
+    private func interruptionID(for turn: String) -> String { "interruption/\(turn)" }
+
+    mutating func markInterruptedByUser(_ turnID: String) {
+        turnTimings[turnID, default: .init()].interruptedByUser = true
     }
 
     mutating func recordTiming(
@@ -170,6 +212,10 @@ struct CodexTranscriptHistory {
         timing.completedAt = turn.completedAt ?? timing.completedAt
         timing.duration = turn.duration ?? timing.duration
         turnTimings[turn.id] = timing
+        if live, turn.status == .interrupted {
+            // Keep a chronological anchor even if the turn ended before emitting any items.
+            upsert(.init(id: interruptionID(for: turn.id), message: .turnInterrupted(.unspecified)), turnID: turn.id)
+        }
     }
 
     subscript(id: String) -> AppMessage? { entries.last { $0.id == id }?.message }
@@ -345,6 +391,11 @@ struct CodexTranscriptHistory {
 
     private func turnID(for reasoning: ReasoningBlock) -> String? {
         reasoning.steps.first.flatMap { itemTimings[$0.id]?.turnID }
+    }
+
+    private func turnID(for entry: TranscriptEntry) -> String? {
+        let itemID = groupedItemIDs(entry.message).first ?? entry.id
+        return itemTimings[itemID]?.turnID ?? activityTurns[itemID]
     }
 
     private func timestamp(ms: Double?) -> Date? {

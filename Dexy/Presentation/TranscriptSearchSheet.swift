@@ -107,6 +107,8 @@ private extension AppMessage {
             prompt.questions.map(\.question).joined(separator: "\n")
         case let .turnActivities(children):
             children.map { $0.message.searchableText }.joined(separator: "\n")
+        case let .turnInterrupted(interruption):
+            interruption.title
         case let .group(messages):
             messages.map(\.searchableText).joined(separator: "\n")
         case let .preview(preview):

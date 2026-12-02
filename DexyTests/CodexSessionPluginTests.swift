@@ -507,7 +507,45 @@ struct CodexSessionPluginTests {
         transcript.loadTurnTimings([BackendTurn(id: "external", status: .interrupted,
                                                 startedAt: start, completedAt: start.addingTimeInterval(10))])
         #expect(transcript.activeTurnStartedAt == nil)
-        #expect(TranscriptEntry.foldingActivities(in: transcript.entries).map(\.id) == ["activities/external", "external/reply"])
+        #expect(TranscriptEntry.foldingActivities(in: transcript.entries).map(\.id) ==
+                ["activities/external", "external/reply", "interruption/external"])
+        #expect(transcript.entries.last?.message == .turnInterrupted(.unspecified))
+    }
+
+    @Test func showsOneConfirmedStopAfterThePartialReplyAndKeepsBothVisibleWhenFolding() throws {
+        let frames = try [
+            #"{"method":"turn/started","params":{"threadId":"session","turn":{"id":"stop","startedAt":10}}}"#,
+            #"{"method":"item/completed","params":{"threadId":"session","turnId":"stop","item":{"id":"prompt","type":"userMessage","content":[{"type":"text","text":"Check the build"}]}}}"#,
+            #"{"method":"item/started","params":{"threadId":"session","turnId":"stop","item":{"id":"run","type":"commandExecution","command":"pwd","status":"inProgress"}}}"#,
+            #"{"method":"item/started","params":{"threadId":"session","turnId":"stop","item":{"id":"answer","type":"agentMessage","phase":"commentary","text":""}}}"#,
+            #"{"method":"item/agentMessage/delta","params":{"threadId":"session","turnId":"stop","itemId":"answer","delta":"The build was"}}"#,
+            #"{"method":"turn/completed","params":{"threadId":"session","turn":{"id":"stop","status":"interrupted","completedAt":13,"durationMs":3000}}}"#
+        ].map { try decode($0).backendMessage() }
+        var transcript = CodexTranscript()
+        for frame in frames.dropLast() { transcript.receive(frame, sessionID: "session") }
+        transcript.markInterruptedByUser("stop")
+        #expect(!transcript.entries.contains { $0.message.isTurnInterruption })
+        let stopped = try #require(frames.last)
+        transcript.receive(stopped, sessionID: "session")
+        transcript.receive(stopped, sessionID: "session")
+        let rows = transcript.entries
+        #expect(rows.map(\.id) == ["stop/prompt", "stop/run", "stop/answer", "interruption/stop"])
+        #expect(rows.last?.message == .turnInterrupted(.localUser))
+        #expect(rows.last?.endsTurn == true)
+        #expect(rows.last?.timestamp == Date(timeIntervalSince1970: 13))
+        #expect(rows.last?.workDuration == .seconds(3))
+        #expect(rows.dropLast().allSatisfy { !$0.endsTurn })
+        let folded = TranscriptEntry.foldingActivities(in: rows)
+        #expect(folded.map(\.id) == ["stop/prompt", "activities/stop", "stop/answer", "interruption/stop"])
+        #expect(folded[2].message == .streamingText(author: "Codex", body: "The build was"))
+        #expect(transcript.activeTurnStartedAt == nil)
+    }
+
+    @Test func createsAnInterruptionEvenIfTheTurnEndsBeforeAnyItems() throws {
+        let frame = try decode(#"{"method":"turn/completed","params":{"threadId":"session","turn":{"id":"early","status":"interrupted"}}}"#)
+        var transcript = CodexTranscript()
+        transcript.receive(frame.backendMessage(), sessionID: "session")
+        #expect(transcript.entries.map(\.message) == [.turnInterrupted(.unspecified)])
     }
 
     @MainActor

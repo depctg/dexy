@@ -555,6 +555,7 @@ final class LiveSession {
                     default: break
                     }
                     if case let .turnCompleted(turn, _) = frame.event, stoppingTurnID == turn.id {
+                        if turn.status == .interrupted { transcript.markInterruptedByUser(turn.id) }
                         stoppingTurnID = nil
                     }
                     switch frame.event {

@@ -7,6 +7,7 @@ indirect enum AppMessage: Equatable, Sendable {
     case run(CommandRun)
     case fileEdits([FileEditBatch])
     case turnActivities([TranscriptEntry])
+    case turnInterrupted(TurnInterruption)
     case reasoning(ReasoningBlock)
     case reply(AssistantReply)
     case detail(ActivityDetail)
@@ -19,6 +20,22 @@ indirect enum AppMessage: Equatable, Sendable {
     case group([AppMessage])
     case unsupported(type: String, payload: String)
     case error(String)
+
+    var isTurnInterruption: Bool {
+        if case .turnInterrupted = self { return true }
+        return false
+    }
+}
+
+enum TurnInterruption: Equatable, Sendable {
+    case localUser, unspecified
+
+    var title: String {
+        switch self {
+        case .localUser: "You stopped this turn"
+        case .unspecified: "Turn interrupted"
+        }
+    }
 }
 
 struct MarkdownBody: Equatable, Hashable, Sendable {
@@ -86,6 +103,7 @@ struct TranscriptEntry: Identifiable, Equatable, Sendable {
     var message: AppMessage
     var role: Role? = nil
     var endsTurn = false
+    var preservesInterruptedReply = false
     var completedTurnID: String? = nil
     var timestamp: Date? = nil
     var workDuration: Duration? = nil
@@ -95,12 +113,12 @@ extension TranscriptEntry {
     static func foldingActivities(in entries: [Self]) -> [Self] {
         var activities: [String: [Self]] = [:]
         var lastActivity: [String: String] = [:]
-        var finalReplies: [String: String] = [:]
+        var closingRows: [String: String] = [:]
 
         for entry in entries {
             guard let turn = entry.completedTurnID, entry.role != .user else { continue }
-            if entry.endsTurn {
-                finalReplies[turn] = entry.id
+            if entry.endsTurn || entry.preservesInterruptedReply {
+                if closingRows[turn] == nil { closingRows[turn] = entry.id }
                 if case let .reply(reply) = entry.message {
                     var reasoning = reply.reasoning
                     reasoning.elapsed = reply.reasoningDuration ?? reasoning.elapsed
@@ -118,10 +136,10 @@ extension TranscriptEntry {
                 rows.append(entry)
                 continue
             }
-            if entry.id == (finalReplies[turn] ?? lastActivity[turn]) {
+            if entry.id == (closingRows[turn] ?? lastActivity[turn]) {
                 rows.append(.init(id: "activities/\(turn)", message: .turnActivities(children)))
             }
-            if entry.endsTurn {
+            if entry.endsTurn || entry.preservesInterruptedReply {
                 if case let .reply(reply) = entry.message { entry.message = reply.body }
                 rows.append(entry)
             }

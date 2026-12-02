@@ -22,6 +22,7 @@ protocol SessionPlugin {
     mutating func receive(_ message: BackendMessage, sessionID: String)
     mutating func started(_ turn: BackendTurn)
     mutating func submitted(_ turn: BackendTurn)
+    mutating func markInterruptedByUser(_ turnID: String)
     func reply(for action: SessionReply) -> BackendInteractionReply?
     mutating func resolve(_ id: String, status: String)
     @MainActor func loadPreview(_ request: AppPreview, backend: any AgentBackend) async throws -> PreviewDocument

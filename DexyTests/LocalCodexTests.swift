@@ -159,6 +159,11 @@ struct LocalCodexTests {
         let turn = try await backend.send("Dexy integration wait", to: thread.id)
         #expect(turn.status == .queued)
         #expect(try await completion(from: backend, turnID: turn.id, interruptThreadID: thread.id) == "interrupted")
+        let history = try await backend.history(for: thread, cursor: nil, limit: 30)
+        var transcript = CodexTranscript()
+        transcript.prepend(history.items)
+        transcript.loadTurnTimings(try await backend.recentTurns(sessionID: thread.id, limit: 30))
+        #expect(transcript.entries.last?.message == .turnInterrupted(.unspecified))
         await backend.close()
     }
 
