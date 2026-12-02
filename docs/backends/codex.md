@@ -24,7 +24,9 @@ When loading earlier history, explicit final replies and user messages are page 
 
 `turn/start` acknowledges submission before the turn is necessarily active. Dexy waits for `turn/started` before offering Stop, then uses `turn/interrupt` with the active turn ID. A completion event that arrives before the submission reply takes precedence. Sending a follow-up during an active turn uses `turn/steer` with the expected turn ID. Failed steering preserves the draft and attachments. [Codex app-server protocol](https://github.com/openai/codex/blob/main/codex-rs/app-server/README.md)
 
-`turn/interrupt` returns an empty acknowledgement. Dexy uses `turn/completed` with status `interrupted` to show the end-of-turn marker and attributes it to the current user when it matches a pending local Stop. Saved interruptions with completion evidence use a neutral marker because the saved turn carries no stopper identity.
+`turn/interrupt` returns an empty acknowledgement. Dexy uses `turn/completed` with status `interrupted` to show the end-of-turn marker and attributes it to the current user when it matches a pending local Stop. Interruptions loaded solely from server history use a neutral marker because the saved turn carries no stopper identity.
+
+Codex can omit an unfinished assistant item from saved history after Stop. Dexy saves the observed Markdown for a confirmed interrupted reply on the device. It restores the reply when its turn is loaded, uses the saved server reply when available, and displays the interruption on the final reply. Local copies belong to a server target and session. Permanent session deletion or removal of a server clears the corresponding copies.
 
 ## Transcript
 

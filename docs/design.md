@@ -368,7 +368,7 @@ When Fold Completed Turn Activities is enabled, show one collapsed disclosure pe
 
 Show plain text as Codex streams. Apply the full Markdown renderer, including math and file previews, when the item completes.
 
-Show a compact end-of-turn marker when the server confirms an interruption. Keep the last partial reply visible and identify stops from the current client when they can be matched to a local Stop request.
+When the server confirms an interruption, format the last assistant reply as the final reply and show the interruption and turn timing with it. Keep a device-local copy of interrupted streaming text so reopening can restore it when the server omits it. Use a standalone interruption marker for turns without reply text.
 
 Give each command a Run row with a shortened command and its current status. Expanding the row shows the full command and output. Update the same row through completion.
 
