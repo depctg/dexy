@@ -85,6 +85,8 @@ This separation is the main architectural invariant of the project.
 
 Keep networking and backend implementations in a separate, UI-free Swift package. The package owns the backend contract, transports, native protocol adapters, and core tests. The SwiftUI app owns session plugins, the app message tree, and presentation.
 
+Load saved server metadata after starting the first scene. Read credentials when a connection or server editor needs them. Defer example transcripts and model catalogs until their corresponding views open.
+
 ---
 
 # 3. Networking
@@ -378,7 +380,7 @@ Typing `/` should show commands provided by the active backend/session plugin.
 
 Use a single composer surface with an attachment control on the left and a round submission control on the right. Show progress while submission is pending. During an active turn, offer a follow-up when the draft has content and the backend can accept it. With an empty draft, offer Stop.
 
-Show a slim, content-width session status row next to the composer. Keep model, reasoning effort, context usage, and weekly usage on one line. Open the full details in a native sheet, including model and reasoning pickers when the backend advertises choices, goal state, working directory, and account. Apply generation choices to the next submitted message and show usage as text percentages.
+Show a plain, content-width line of session information above the composer. Keep model, reasoning effort, context usage, and weekly usage on one line. Open the full details in a native sheet, including model and reasoning pickers when the backend advertises choices, goal state, working directory, and account. Apply generation choices to the next submitted message and show usage as text percentages.
 
 Do not blindly mirror every Codex TUI command. Only expose commands that make sense in the mobile client.
 
@@ -715,6 +717,8 @@ Provide one command:
 ```bash
 ./scripts/check
 ```
+
+Set `TEST_RUNNER_DEXY_MEASURE_LAUNCH=1` to include the XCTest launch measurement with one saved loopback server.
 
 Prioritize tests for logic that is easy to break:
 

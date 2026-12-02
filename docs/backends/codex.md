@@ -4,6 +4,8 @@ The connection test sends `initialize` with Dexy’s client identity, reads the 
 
 Foundation supplies WebSocket framing and JSON encoding. The Codex connection handles its versionless envelopes directly. The evaluated [ChimeHQ JSONRPC parser](https://github.com/ChimeHQ/JSONRPC/blob/0.9.2/Sources/JSONRPC/Protocol.swift) requires the standard `jsonrpc` field on incoming frames.
 
+The transport creates its ephemeral system-proxy URL session on first use and shares it across independent sockets. Explicit proxies have their own URL sessions. Each connection closes its own socket.
+
 ## Shared sessions
 
 Home requests the five newest entries per target with `thread/list` and shows the five newest across all targets. Sessions uses each recorded `cwd` as the project directory and follows server cursors. Dexy leaves the source filter at the app-server default for interactive sessions. A local TUI can persist a thread with source `vscode` and originator `codex-tui` on CLI 0.172.0, so the client avoids classifying TUI sessions by the source field. The same history store supplies both Dexy and the TUI.
@@ -42,7 +44,7 @@ The plugin recognizes absolute server paths, local-form `file:` links, and paths
 
 The composer uses `turn/start` with text and image inputs. The native Photos picker accepts up to three images per draft. Dexy sends images as base64 data URLs and can render supported image items in the saved transcript. The mobile command list exposes `/compact`, which maps to `thread/compact/start`.
 
-The status sheet lists options from the thread provider’s paginated `model/list` catalog. `turn/start` sends the selected `model` and `effort` on the next message. The session then follows settings reported by Codex and reloads the catalog when the provider changes. The controls operate on the open thread. [Codex app-server protocol](https://github.com/openai/codex/blob/main/codex-rs/app-server/README.md)
+Opening the status sheet loads options from the thread provider’s paginated `model/list` catalog. `turn/start` sends the selected `model` and `effort` on the next message. The session then follows settings reported by Codex and reloads the catalog when the provider changes while the controls are open. [Codex app-server protocol](https://github.com/openai/codex/blob/main/codex-rs/app-server/README.md)
 
 The composer status starts with the working directory and reasoning effort from `thread/start` or `thread/resume`. It reads the current goal with `thread/goal/get`, the account with `account/read`, and the default Codex quota for a ChatGPT account with `account/rateLimits/read`. The plugin applies goal updates and clears, thread setting changes, token usage, rate limits, and `account/updated`. Weekly usage uses the seven-day Codex quota window and preserves it during sparse updates. Context usage divides the latest reported active token count by the model window. Live status takes precedence over a late initial reply. An account change clears the prior quota and requests the current account’s quota. [Codex rate-limit notification schema](https://github.com/openai/codex/blob/main/codex-rs/app-server-protocol/schema/typescript/v2/AccountRateLimitsUpdatedNotification.ts)
 
