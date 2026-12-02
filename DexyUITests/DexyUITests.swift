@@ -25,11 +25,45 @@ final class DexyUITests: XCTestCase {
     }
 
     @MainActor
+    func testSearchesForAProjectAndAMessage() {
+        continueAfterFailure = false
+        let app = makeApp()
+        app.launch()
+        XCTAssertTrue(app.staticTexts["/workspace/build"].waitForExistence(timeout: 5))
+        openSessionSearch(in: app, query: "workspace/build")
+        let example = app.buttons["recentSession-build-diagnostics"]
+        XCTAssertTrue(example.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["recentSession-website-cleanup"].exists)
+        example.tap()
+        app.buttons["searchMessages"].tap()
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 8))
+        search.tap()
+        search.typeText("summarize the results")
+        let match = app.buttons.containing(.staticText, identifier: "Check the release build and summarize the results.").firstMatch
+        XCTAssertTrue(match.waitForExistence(timeout: 8))
+        match.tap()
+        XCTAssertTrue(app.navigationBars["Build diagnostics"].exists)
+
+        app.buttons["searchMessages"].tap()
+        let reasoningSearch = app.searchFields.firstMatch
+        XCTAssertTrue(reasoningSearch.waitForExistence(timeout: 8))
+        reasoningSearch.tap()
+        reasoningSearch.typeText("confirm that the summary matches")
+        let reasoningMatch = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "confirm that the summary matches")).firstMatch
+        XCTAssertTrue(reasoningMatch.waitForExistence(timeout: 8))
+        reasoningMatch.tap()
+        XCTAssertTrue(app.staticTexts["Check the build output and confirm that the summary matches the test results."]
+            .waitForExistence(timeout: 8))
+    }
+
+    @MainActor
     func testLiveCodexWorkflow() throws {
         let environment = ProcessInfo.processInfo.environment
         guard let endpoint = environment["DEXY_LOCAL_CODEX_ENDPOINT"],
               let token = environment["DEXY_LOCAL_CODEX_TOKEN"],
-              let tuiThread = environment["DEXY_LOCAL_CODEX_TUI_ID"] else {
+              let tuiThread = environment["DEXY_LOCAL_CODEX_TUI_ID"],
+              let writerThread = environment["DEXY_LOCAL_CODEX_WRITER_ID"] else {
             throw XCTSkip("Run with ./scripts/check --local-codex.")
         }
         continueAfterFailure = false
@@ -73,12 +107,15 @@ final class DexyUITests: XCTestCase {
         app.terminate()
         app.launch()
         let recentList = app.collectionViews.firstMatch
-        let recent = recentList.buttons["recentSession-\(tuiThread)"]
         XCTAssertTrue(recentList.buttons["New Session"].waitForExistence(timeout: 15))
         let reachability = app.descendants(matching: .any)["serverReachability"].firstMatch
         let online = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Online"), object: reachability)
         XCTAssertEqual(XCTWaiter.wait(for: [online], timeout: 10), .completed)
-        for _ in 0..<10 where !recent.isHittable { recentList.swipeUp() }
+        let rows = recentList.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "recentSession-"))
+        XCTAssertLessThanOrEqual(rows.count, 5)
+        openSessionSearch(in: app, query: "Dexy shared TUI history fixture")
+        let recent = app.buttons["recentSession-\(tuiThread)"]
+        XCTAssertTrue(recent.waitForExistence(timeout: 12))
         XCTAssertTrue(recent.isHittable)
         recent.tap()
         let tuiPrompt = app.staticTexts["Dexy shared TUI history fixture"]
@@ -156,6 +193,27 @@ final class DexyUITests: XCTestCase {
         stop.tap()
         XCTAssertTrue(app.buttons["Send"].waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["Send"].isEnabled)
+
+        app.terminate()
+        app.launch()
+        openSessionSearch(in: app, query: "Dexy session with another writer")
+        let locked = app.buttons["recentSession-\(writerThread)"]
+        XCTAssertTrue(locked.waitForExistence(timeout: 12))
+        locked.tap()
+        XCTAssertTrue(app.staticTexts["Session in use"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Dexy session with another writer"].exists)
+        XCTAssertTrue(app.buttons["Retry Live Access"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["sessionComposer"].firstMatch.exists)
+    }
+
+    @MainActor
+    private func openSessionSearch(in app: XCUIApplication, query: String) {
+        XCTAssertTrue(app.buttons["searchSessions"].waitForExistence(timeout: 8))
+        app.buttons["searchSessions"].tap()
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 8))
+        search.tap()
+        search.typeText(query)
     }
 
     @MainActor

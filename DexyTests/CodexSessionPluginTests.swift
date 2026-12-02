@@ -4,6 +4,41 @@ import Testing
 @testable import Dexy
 
 struct CodexSessionPluginTests {
+    @Test func updatesStartupAndRecoveryNoticesInTheirOriginalRows() throws {
+        let frames = [
+            #"{"method":"mcpServer/startupStatus/updated","params":{"threadId":"session","environmentId":null,"name":"codex_apps","status":"starting"}}"#,
+            #"{"method":"mcpServer/startupStatus/updated","params":{"threadId":"session","environmentId":"other","name":"codex_apps","status":"starting"}}"#,
+            #"{"method":"modelProvider/authRecoveryStarted","params":{"threadId":"session","turnId":"turn","provider":"fixture"}}"#,
+            #"{"method":"externalAgentConfig/import/progress","params":{"importId":"import","itemTypeResults":[]}}"#,
+            #"{"method":"mcpServer/startupStatus/updated","params":{"threadId":"session","environmentId":null,"name":"codex_apps","status":"ready"}}"#,
+            #"{"method":"modelProvider/authRecoveryCompleted","params":{"threadId":"session","turnId":"turn","provider":"fixture"}}"#,
+            #"{"method":"externalAgentConfig/import/completed","params":{"importId":"import","itemTypeResults":[]}}"#
+        ]
+        var transcript = CodexTranscript()
+        for frame in frames.prefix(4) { transcript.receive(try decode(frame).backendMessage(), sessionID: "session") }
+        let ids = transcript.entries.map(\.id)
+        for frame in frames.dropFirst(4) { transcript.receive(try decode(frame).backendMessage(), sessionID: "session") }
+        #expect(transcript.entries.map(\.id) == ids)
+        #expect(transcript.entries.map(\.message) == [
+            .detail(.init(kind: .tool, title: "Codex Apps", summary: "Ready")),
+            .detail(.init(kind: .tool, title: "Codex Apps", summary: "Starting")),
+            .status("Model provider reconnection finished"),
+            .status("Configuration import finished")
+        ])
+    }
+
+    @Test func retainsEarlierMessagesBesideNewLiveMessagesWhenARefreshFails() throws {
+        let user = #"{"method":"item/completed","params":{"threadId":"session","turnId":"old","item":{"id":"question","type":"userMessage","content":[{"type":"text","text":"Earlier prompt"}]}}}"#
+        let reply = #"{"method":"item/agentMessage/delta","params":{"threadId":"session","turnId":"new","itemId":"answer","delta":"Current answer"}}"#
+        var previous = CodexTranscript()
+        previous.prepend([try decode(user).backendMessage()])
+        var reconnected = CodexTranscript()
+        reconnected.receive(try decode(reply).backendMessage(), sessionID: "session")
+        reconnected.retainHistory(from: previous)
+        #expect(reconnected.entries.map(\.id) == ["old/question", "new/answer"])
+        #expect(reconnected.entries.map(\.role) == [.user, .assistant])
+    }
+
     @Test func updatesRunInPlaceAndFoldsOnlyReasoningAndWaitsIntoTheReply() throws {
         let frames = [
             #"{"method":"turn/started","params":{"threadId":"session","turn":{"id":"turn"}}}"#,

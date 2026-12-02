@@ -6,6 +6,23 @@ import Testing
 
 @Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["DEXY_LOCAL_CODEX_ENDPOINT"] != nil))
 struct LocalCodexTests {
+    @Test func readsSavedHistoryWhenAnotherClientOwnsTheWriter() async throws {
+        let id = try #require(ProcessInfo.processInfo.environment["DEXY_LOCAL_CODEX_WRITER_ID"])
+        let backend = try await connect()
+        do {
+            _ = try await backend.resumeSession(id: id)
+            Issue.record("The active writer should own live access")
+        } catch let error as BackendConnectionError {
+            guard case .sessionInUse = error else { throw error }
+        }
+        let session = try await backend.readSession(id: id)
+        let page = try await backend.history(for: session, cursor: nil, limit: 20)
+        var transcript = CodexTranscript()
+        transcript.prepend(page.items)
+        #expect(transcript.entries.contains { $0.message == .text(author: "You", body: "Dexy session with another writer") })
+        await backend.close()
+    }
+
     @Test func steersOnlyTheExpectedActiveTurn() async throws {
         let backend = try await connect()
         let workspace = try #require(ProcessInfo.processInfo.environment["DEXY_LOCAL_CODEX_WORKSPACE"])

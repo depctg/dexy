@@ -6,9 +6,11 @@ Foundation supplies WebSocket framing and JSON encoding. The Codex connection ha
 
 ## Shared sessions
 
-Home calls `thread/list` in updated-time order and follows server cursors. Dexy leaves the source filter at the app-server default for interactive sessions. A local TUI can persist a thread with source `vscode` and originator `codex-tui` on CLI 0.172.0, so the client avoids classifying TUI sessions by the source field. The same history store supplies both Dexy and the TUI.
+Home requests the five newest entries per target with `thread/list` and shows the five newest across all targets. Sessions uses each recorded `cwd` as the project directory and follows server cursors. Dexy leaves the source filter at the app-server default for interactive sessions. A local TUI can persist a thread with source `vscode` and originator `codex-tui` on CLI 0.172.0, so the client avoids classifying TUI sessions by the source field. The same history store supplies both Dexy and the TUI.
 
 Dexy creates sessions with `thread/start` and opens existing sessions with `thread/resume` and `excludeTurns: true`. The transcript reads `thread/items/list` in descending pages for paginated history and `thread/turns/list` with full items for legacy history. Archived sessions use `thread/read` and are displayed read-only.
+
+On CLI 0.172.0, `thread/resume` can return JSON-RPC error `-32600` with “already has an active writer” when another Codex process owns the same thread in the shared store. `thread/read` and the history endpoints can still return saved messages. Dexy opens that history read-only and offers to retry live access. The adapter classifies the error before presentation and keeps raw rejection text out of diagnostics.
 
 History replies can exceed Foundation’s default 1 MiB WebSocket frame limit. Dexy accepts frames up to 16 MiB and bounds the unread event queue by count and bytes. History reads use a separate connection and retry oversized pages with a smaller limit.
 
@@ -33,6 +35,8 @@ History replies can exceed Foundation’s default 1 MiB WebSocket frame limit. D
 | Unknown method, unknown item type, or unsupported shape | An identifiable label and readable JSON |
 
 The plugin combines reasoning and waits from the same turn segment in the next final reply, including when a Run separates the reasoning. A user follow-up starts a new segment within the same turn. Older phase-less assistant messages can also take reasoning. When the session has no later reply, the reasoning stays in the transcript. A reply shows elapsed time to its first response when timestamps or live observations provide it. Historical timings come from the item-list envelope or timestamps stored on the item. Timings can be absent in older sessions.
+
+Tool startup, configuration import, and model-provider recovery update one notice per operation. Tool startup uses thread, environment, and server name to distinguish registrations. The latest notice displays readiness or the reported failure.
 
 The plugin recognizes absolute server paths, local-form `file:` links, and paths relative to the thread’s working directory. It strips line anchors and fetches the selected file through `fs/readFile` on a separate connection so an oversized preview cannot stop live turn notifications. Remote previews are limited to 8 MiB. The app renders text and images directly and uses Quick Look for supported documents. It writes downloaded documents to generated temporary paths. Only HTTPS links open externally.
 

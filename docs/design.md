@@ -286,7 +286,7 @@ Settings
 
 ## Home
 
-A simple recent-work view grouped by target server.
+A simple recent-work view grouped by target server. Show the five most recently updated sessions across all targets, with the project directory on each row. Use a native list with edge-to-edge row separators.
 
 Example:
 
@@ -311,9 +311,13 @@ Show only useful information:
 
 Avoid turning Home into an infrastructure dashboard.
 
+All Sessions groups open sessions by project directory and provides access to archives. Search from Recents or Sessions by title or project directory, including older pages.
+
 ### Shared local Codex history
 
 When Dexy connects to a local app-server that uses the same Codex history store as the TUI, users must be able to find, read, and resume TUI-created sessions. Sessions created in Dexy must also appear in the TUI. Use the server's persisted history and page through both the thread list and the items within a session so older threads and turns remain accessible.
+
+If another client owns the session writer, show the saved transcript with an explanation and a way to retry live access. Identify failures at the stage where they occur when the session or saved messages cannot be opened.
 
 ---
 
@@ -352,6 +356,8 @@ Use native typography, spacing, materials, symbols, and separators rather than c
 
 ## Transcript
 
+Give user and assistant messages distinct, full-width tinted surfaces. Search within the loaded transcript and let readers load earlier pages from the search interface.
+
 Give each command a Run row with a shortened command and its current status. Expanding the row shows the full command and output. Update the same row through completion.
 
 Combine adjacent reasoning and waits as events arrive. Fold the reasoning into a later final reply within the same turn segment. Mark the reply with its elapsed reasoning time when available and let readers expand the details. Leave reasoning visible on its own if the segment has no reply.
@@ -372,7 +378,7 @@ Typing `/` should show commands provided by the active backend/session plugin.
 
 Use a single composer surface with an attachment control on the left and a round submission control on the right. Show progress while submission is pending. During an active turn, offer a follow-up when the draft has content and the backend can accept it. With an empty draft, offer Stop.
 
-Show a compact session status row next to the composer. In constrained layouts, prioritize model, reasoning effort, context usage, and weekly usage. Open the full details in a native sheet, including model and reasoning pickers when the backend advertises choices, goal state, working directory, and account. Apply generation choices to the next submitted message and show usage as text percentages.
+Show a slim, content-width session status row next to the composer. Keep model, reasoning effort, context usage, and weekly usage on one line. Open the full details in a native sheet, including model and reasoning pickers when the backend advertises choices, goal state, working directory, and account. Apply generation choices to the next submitted message and show usage as text percentages.
 
 Do not blindly mirror every Codex TUI command. Only expose commands that make sense in the mobile client.
 

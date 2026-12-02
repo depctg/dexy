@@ -40,10 +40,15 @@ if $local_codex; then
     dexy_local_dir=$(mktemp -d "$PWD/.build/local-codex.XXXXXX")
     dexy_server_pid=
     dexy_model_pid=
+    dexy_writer_pid=
     cleanup() {
         if [[ -n "$dexy_server_pid" ]]; then
             kill "$dexy_server_pid" 2>/dev/null || true
             wait "$dexy_server_pid" 2>/dev/null || true
+        fi
+        if [[ -n "$dexy_writer_pid" ]]; then
+            kill "$dexy_writer_pid" 2>/dev/null || true
+            wait "$dexy_writer_pid" 2>/dev/null || true
         fi
         if [[ -n "$dexy_model_pid" ]]; then
             kill "$dexy_model_pid" 2>/dev/null || true
@@ -111,6 +116,21 @@ else:
     sys.exit("The fixture thread is missing from the shared Codex store.")
 PY
     }
+    env -u OPENAI_API_KEY -u CODEX_API_KEY CODEX_HOME="$dexy_local_dir/state" \
+        /usr/bin/python3 scripts/local-codex-writer.py "$dexy_local_dir/workspace" \
+        > "$dexy_local_dir/writer.ready" 2> "$dexy_local_dir/writer.log" &
+    dexy_writer_pid=$!
+    for ((attempt = 0; attempt < 75; attempt++)); do
+        if [[ -s "$dexy_local_dir/writer.ready" ]]; then break; fi
+        if ! kill -0 "$dexy_writer_pid" 2>/dev/null; then break; fi
+        sleep 0.2
+    done
+    if [[ ! -s "$dexy_local_dir/writer.ready" ]]; then
+        printf '%s\n' 'The active-writer fixture did not start.' >&2
+        tail -20 "$dexy_local_dir/writer.log" >&2
+        exit 1
+    fi
+    export TEST_RUNNER_DEXY_LOCAL_CODEX_WRITER_ID="$(cat "$dexy_local_dir/writer.ready")"
     dexy_tui_thread=$(fixture_thread 'Dexy shared TUI history fixture')
     export TEST_RUNNER_DEXY_LOCAL_CODEX_ENDPOINT="$dexy_endpoint"
     export TEST_RUNNER_DEXY_LOCAL_CODEX_TOKEN="$(cat "$dexy_local_dir/token")"
