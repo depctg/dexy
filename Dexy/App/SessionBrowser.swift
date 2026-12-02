@@ -13,6 +13,9 @@ struct SessionBrowser: View {
     @State private var reload = 0
     @State private var query = ""
     @State private var searching = false
+    @State private var deletion: SessionLink?
+    @State private var managing: Set<String> = []
+    @State private var actionError: String?
 
     private var targets: [TargetServer] { archivedTarget.map { [$0] } ?? store.targets }
     private var archived: Bool { archivedTarget != nil }
@@ -58,11 +61,27 @@ struct SessionBrowser: View {
             }
         }
         .listStyle(.plain)
+        .confirmationDialog("Delete Session?", isPresented: Binding(
+            get: { deletion != nil }, set: { if !$0 { deletion = nil } }
+        ), titleVisibility: .visible, presenting: deletion) { row in
+            Button("Delete Permanently", role: .destructive) { manage(.delete, row: row) }
+            Button("Cancel", role: .cancel) {}
+        } message: { row in
+            Text("Delete “\(row.title)” and its saved history from \(row.server)?")
+        }
+        .alert("Couldn’t Update Session", isPresented: Binding(
+            get: { actionError != nil }, set: { if !$0 { actionError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(actionError ?? "")
+        }
         .refreshable {
             pageTask?.cancel()
             await load(replacing: true)
         }
         .task(id: LoadKey(targets: targets, loaded: store.hasLoadedTargets, revision: store.revision,
+                          sessionRevision: store.sessionRevision,
                           reload: reload, allPages: searchesEarlierPages)) {
             pageTask?.cancel()
             await load(replacing: true)
@@ -81,7 +100,7 @@ struct SessionBrowser: View {
                     }
                     .fullWidthSessionSeparator()
                     ForEach(latest.filter { $0.target?.id == target.id }) { row in
-                        SessionRow(row: row, showDirectory: true, showServer: false)
+                        sessionRow(row, showDirectory: true, showServer: false)
                     }
                     feedStatus(target, emptyLabel: "No recent sessions")
                 } header: {
@@ -92,7 +111,7 @@ struct SessionBrowser: View {
                 ForEach(DemoServer.examples) { server in
                     Section(server.name) {
                         ForEach(latest.filter { $0.server == server.name }) { row in
-                            SessionRow(row: row, showDirectory: true, showServer: false)
+                            sessionRow(row, showDirectory: true, showServer: false)
                         }
                     }
                 }
@@ -107,7 +126,7 @@ struct SessionBrowser: View {
             ForEach(groups.keys.sorted(using: .localizedStandard), id: \.self) { directory in
                 Section(directory) {
                     ForEach(groups[directory, default: []]) { row in
-                        SessionRow(row: row, showDirectory: false, showServer: targets.count > 1)
+                        sessionRow(row, showDirectory: false, showServer: targets.count > 1)
                     }
                 }
             }
@@ -140,6 +159,36 @@ struct SessionBrowser: View {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    private func sessionRow(_ row: SessionLink, showDirectory: Bool, showServer: Bool) -> some View {
+        let capabilities = row.target.flatMap { feeds[$0.id]?.capabilities } ?? []
+        return SessionRow(row: row, showDirectory: showDirectory, showServer: showServer)
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                if !managing.contains(row.id) {
+                    if capabilities.contains(.deleteSessions) {
+                        Button { deletion = row } label: { Label("Delete", systemImage: "trash") }
+                            .tint(.red)
+                    }
+                    if !archived, capabilities.contains(.archivedSessions) {
+                        Button { manage(.archive, row: row) } label: { Label("Archive", systemImage: "archivebox") }
+                            .tint(.indigo)
+                    }
+                }
+            }
+    }
+
+    private func manage(_ action: BackendSessionAction, row: SessionLink) {
+        guard case let .remote(session, target, _) = row, managing.insert(row.id).inserted else { return }
+        Task {
+            defer { managing.remove(row.id) }
+            do {
+                try await store.manageSession(action, id: session.id, on: target)
+                feeds[target.id]?.items.removeAll { $0.id == session.id }
+            } catch {
+                actionError = error.localizedDescription
             }
         }
     }
@@ -258,6 +307,7 @@ struct SessionBrowser: View {
         let targets: [TargetServer]
         let loaded: Bool
         let revision: Int
+        let sessionRevision: Int
         let reload: Int
         let allPages: Bool
     }

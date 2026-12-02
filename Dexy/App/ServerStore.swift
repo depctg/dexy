@@ -15,6 +15,7 @@ final class ServerStore {
     private(set) var diagnostics: [UUID: ConnectionDiagnostic] = [:]
     private(set) var recentProtocolErrors: [UUID: String] = [:]
     private(set) var revision = 0
+    private(set) var sessionRevision = 0
 
     init(suiteName: String? = nil, keychain: TargetKeychain = TargetKeychain()) {
         self.suiteName = suiteName
@@ -106,6 +107,19 @@ final class ServerStore {
     func connect(to target: TargetServer, credentials: TargetCredentials) async throws -> any AgentBackend {
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.0"
         return try await BackendConnector.connect(to: target, credentials: credentials, clientVersion: version)
+    }
+
+    func manageSession(_ action: BackendSessionAction, id: String, on target: TargetServer) async throws {
+        let backend = try await connect(to: target)
+        do {
+            try await backend.manageSession(action, id: id)
+        } catch {
+            await backend.close()
+            if let problem = error as? BackendConnectionError { recordProtocolError(problem, for: target) }
+            throw error
+        }
+        sessionRevision += 1
+        await backend.close()
     }
 
     nonisolated private static func preferences(in suite: String?) -> UserDefaults {
