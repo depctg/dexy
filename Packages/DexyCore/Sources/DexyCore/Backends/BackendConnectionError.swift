@@ -6,6 +6,7 @@ public enum BackendConnectionError: LocalizedError {
     case invalidResponse
     case eventBufferFull
     case frameTooLarge
+    case sessionInUse
     case rejected(Int)
     case closed
 
@@ -27,6 +28,8 @@ public enum BackendConnectionError: LocalizedError {
             "The server sent events faster than Dexy could process them."
         case .frameTooLarge:
             "The server’s reply was too large to receive."
+        case .sessionInUse:
+            "Another Codex client has this session open for writing. Close it there to continue here."
         case let .rejected(code):
             "The server rejected the request (\(code))."
         case .closed:

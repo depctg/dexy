@@ -70,7 +70,7 @@ actor CodexConnection {
                         await self?.resolve(id, with: .failure(error))
                     }
                 }
-                pending[id] = PendingRequest(reply: reply, timer: timer)
+                pending[id] = PendingRequest(method: method, reply: reply, timer: timer)
                 Task { [weak self] in await self?.sendRequest(frame, id: id) }
             }
         } onCancel: {
@@ -114,9 +114,9 @@ actor CodexConnection {
     private func route(_ frame: Data) {
         guard failure == nil else { return }
         if let header = try? JSONDecoder().decode(Header.self, from: frame),
-           let id = header.id, header.method == nil, pending[id] != nil {
+           let id = header.id, header.method == nil, let request = pending[id] {
             if let error = header.error {
-                resolve(id, with: .failure(BackendConnectionError.rejected(error.code)))
+                resolve(id, with: .failure(error.failure(for: request.method)))
             } else {
                 resolve(id, with: .success(frame))
             }
@@ -168,6 +168,7 @@ actor CodexConnection {
     }
 
     private struct PendingRequest {
+        let method: String
         let reply: CheckedContinuation<Data, any Error>
         let timer: Task<Void, Never>
     }
@@ -179,7 +180,18 @@ actor CodexConnection {
     }
 
     private struct Header: Decodable {
-        struct RemoteError: Decodable { let code: Int }
+        struct RemoteError: Decodable {
+            let code: Int
+            let message: String?
+
+            func failure(for method: String) -> BackendConnectionError {
+                if method == "thread/resume", code == -32600,
+                   message?.hasSuffix(" already has an active writer") == true {
+                    return .sessionInUse
+                }
+                return .rejected(code)
+            }
+        }
 
         let id: BackendRequestID?
         let method: String?
