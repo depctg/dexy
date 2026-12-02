@@ -130,7 +130,8 @@ PY
         tail -20 "$dexy_local_dir/writer.log" >&2
         exit 1
     fi
-    export TEST_RUNNER_DEXY_LOCAL_CODEX_WRITER_ID="$(cat "$dexy_local_dir/writer.ready")"
+    read -r TEST_RUNNER_DEXY_LOCAL_CODEX_WRITER_ID TEST_RUNNER_DEXY_LOCAL_CODEX_WRITER_UPDATE < "$dexy_local_dir/writer.ready"
+    export TEST_RUNNER_DEXY_LOCAL_CODEX_WRITER_ID TEST_RUNNER_DEXY_LOCAL_CODEX_WRITER_UPDATE
     dexy_tui_thread=$(fixture_thread 'Dexy shared TUI history fixture')
     export TEST_RUNNER_DEXY_LOCAL_CODEX_ENDPOINT="$dexy_endpoint"
     export TEST_RUNNER_DEXY_LOCAL_CODEX_TOKEN="$(cat "$dexy_local_dir/token")"

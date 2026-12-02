@@ -321,7 +321,7 @@ Swipe left on a saved session to archive or delete it when supported by the targ
 
 When Dexy connects to a local app-server that uses the same Codex history store as the TUI, users must be able to find, read, and resume TUI-created sessions. Sessions created in Dexy must also appear in the TUI. Use the server's persisted history and page through both the thread list and the items within a session so older threads and turns remain accessible.
 
-If another client owns the session writer, show the saved transcript with an explanation and a way to retry live access. Identify failures at the stage where they occur when the session or saved messages cannot be opened.
+If another client owns the session writer, open the saved transcript read-only and refresh it while the session is visible. Keep the reason and a way to retry live access visible. Identify failures at the stage where they occur when the session or saved messages cannot be opened.
 
 ---
 
@@ -365,6 +365,8 @@ Use native typography, spacing, materials, symbols, and separators rather than c
 Highlight completed end-of-turn replies. Show their elapsed work and completion time, and show the sent time on user messages when timestamps are available. Search within the loaded transcript and let readers load earlier pages from the search interface.
 
 Give each command a Run row with a shortened command and its current status. Expanding the row shows the full command and output. Update the same row through completion.
+
+Combine adjacent file edits in a turn into one expandable row. Show a short list of file names with Editing, line counts, or a failure status. Expanding the row reveals full paths, diffs, and tool output.
 
 Combine adjacent reasoning and waits as events arrive. While that block is the latest visible message, show the elapsed time and the current summary when available. Attach it to the immediately following agent message in the same turn. Drop the standalone block when any other visible action follows.
 

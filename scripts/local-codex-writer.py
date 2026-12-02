@@ -2,6 +2,7 @@ import json
 import signal
 import subprocess
 import sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 workspace = sys.argv[1]
 
@@ -35,17 +36,30 @@ with subprocess.Popen(
         send(method, params, request_id)
         return wait_for(lambda message: message.get("id") == request_id)["result"]
 
+    def submit(request_id, session, prompt):
+        inputs = [{"type": "text", "text": prompt, "text_elements": []}]
+        turn = request(request_id, "turn/start", {"threadId": session, "input": inputs})["turn"]["id"]
+        wait_for(
+            lambda message: message.get("method") == "turn/completed" and message["params"]["turn"]["id"] == turn
+        )
+
     try:
         request(1, "initialize", {"clientInfo": {"name": "dexy_writer_fixture", "version": "1"}})
         send("initialized", {})
         session = request(2, "thread/start", {"cwd": workspace})["thread"]["id"]
-        prompt = "Dexy session with another writer"
-        inputs = [{"type": "text", "text": prompt, "text_elements": []}]
-        turn = request(3, "turn/start", {"threadId": session, "input": inputs})["turn"]["id"]
-        wait_for(
-            lambda message: message.get("method") == "turn/completed" and message["params"]["turn"]["id"] == turn
-        )
-        print(session, flush=True)
-        codex.wait()
+        submit(3, session, "Dexy session with another writer")
+
+        class WriterControl(BaseHTTPRequestHandler):
+            def do_POST(self):
+                if self.path != "/append":
+                    self.send_error(404)
+                    return
+                submit(4, session, "Dexy writer added a message while open.")
+                self.send_response(204)
+                self.end_headers()
+
+        with HTTPServer(("127.0.0.1", 0), WriterControl) as server:
+            print(session, f"http://127.0.0.1:{server.server_port}/append", flush=True)
+            server.serve_forever()
     finally:
         codex.terminate()

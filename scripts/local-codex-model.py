@@ -34,6 +34,8 @@ class FixtureModel(BaseHTTPRequestHandler):
             text = f"Selected {payload.get('model')} at {effort}."
         if "Dexy live reasoning fixture" in prompt:
             text = "The reasoning fixture is complete."
+        if "Dexy writer added a message while open." in prompt:
+            text = "The other Codex client finished the new turn."
         item = {
             "id": f"msg_{uuid.uuid4().hex}",
             "type": "message",

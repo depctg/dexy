@@ -1,3 +1,4 @@
+import Foundation
 import XCTest
 
 final class DexyUITests: XCTestCase {
@@ -63,7 +64,8 @@ final class DexyUITests: XCTestCase {
         guard let endpoint = environment["DEXY_LOCAL_CODEX_ENDPOINT"],
               let token = environment["DEXY_LOCAL_CODEX_TOKEN"],
               let tuiThread = environment["DEXY_LOCAL_CODEX_TUI_ID"],
-              let writerThread = environment["DEXY_LOCAL_CODEX_WRITER_ID"] else {
+              let writerThread = environment["DEXY_LOCAL_CODEX_WRITER_ID"],
+              let writerUpdateURL = environment["DEXY_LOCAL_CODEX_WRITER_UPDATE"].flatMap(URL.init(string:)) else {
             throw XCTSkip("Run with ./scripts/check --local-codex.")
         }
         continueAfterFailure = false
@@ -203,7 +205,24 @@ final class DexyUITests: XCTestCase {
         locked.tap()
         XCTAssertTrue(app.staticTexts["Session in use"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Dexy session with another writer"].exists)
+        XCTAssertTrue(app.staticTexts["Refreshing saved messages."].exists)
         XCTAssertTrue(app.buttons["Retry Live Access"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["sessionComposer"].firstMatch.exists)
+        let timingRows = app.descendants(matching: .any).matching(identifier: "turnTiming")
+        let previousTimingCount = timingRows.count
+        let update = expectation(description: "The other Codex client completes a new turn")
+        var request = URLRequest(url: writerUpdateURL)
+        request.httpMethod = "POST"
+        URLSession.shared.dataTask(with: request) { _, response, _ in
+            XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 204)
+            update.fulfill()
+        }.resume()
+        wait(for: [update], timeout: 12)
+        XCTAssertTrue(app.staticTexts["Dexy writer added a message while open."].waitForExistence(timeout: 12))
+        XCTAssertTrue(app.staticTexts["The other Codex client finished the new turn."].waitForExistence(timeout: 12))
+        let latestTiming = timingRows.element(boundBy: previousTimingCount)
+        XCTAssertTrue(latestTiming.waitForExistence(timeout: 8))
+        XCTAssertTrue(latestTiming.label.contains("Worked for"))
         XCTAssertFalse(app.descendants(matching: .any)["sessionComposer"].firstMatch.exists)
         archiveAndDeleteFixture(tuiThread, in: app)
     }
@@ -335,6 +354,19 @@ final class DexyUITests: XCTestCase {
         recentSession.tap()
         XCTAssertTrue(app.navigationBars["Build diagnostics"].exists)
 
+        let transcript = app.scrollViews["transcript"]
+        let edits = app.staticTexts["File Edits"]
+        for _ in 0..<4 where !edits.isHittable { transcript.swipeDown() }
+        XCTAssertTrue(edits.isHittable)
+        XCTAssertTrue(app.staticTexts["Config.swift"].exists)
+        XCTAssertTrue(app.staticTexts["README.md"].exists)
+        XCTAssertTrue(app.staticTexts["+2"].exists)
+        XCTAssertTrue(app.staticTexts["−1"].exists)
+        XCTAssertFalse(app.staticTexts["/workspace/build/Config.swift"].exists)
+        edits.tap()
+        XCTAssertTrue(app.staticTexts["/workspace/build/Config.swift"].waitForExistence(timeout: 5))
+        edits.tap()
+
         let run = app.staticTexts["Run"].firstMatch
         XCTAssertTrue(run.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Completed"].exists)
@@ -357,7 +389,6 @@ final class DexyUITests: XCTestCase {
         marker.tap()
 
         let previewButton = app.buttons["summary.txt"]
-        let transcript = app.scrollViews["transcript"]
         for _ in 0..<5 where !previewButton.isHittable {
             transcript.swipeUp()
         }

@@ -98,6 +98,88 @@ struct CodexSessionPluginTests {
         }
     }
 
+    @Test func mergesFileEditsThroughPatchUpdatesAndHistoryPaging() throws {
+        let earlier = #"{"method":"item/completed","params":{"threadId":"session","turnId":"turn","item":{"id":"earlier","type":"fileChange","status":"completed","changes":[{"path":"/old.txt","kind":{"type":"delete"},"diff":"First\nSecond\n"}]}}}"#
+        let start = #"{"method":"item/started","params":{"threadId":"session","turnId":"turn","item":{"id":"edit","type":"fileChange","status":"inProgress","changes":[{"path":"/file.swift","kind":{"type":"update"}}]}}}"#
+        let patch = #"{"method":"item/fileChange/patchUpdated","params":{"threadId":"session","turnId":"turn","itemId":"edit","changes":[{"path":"/file.swift","kind":{"type":"update","move_path":"/renamed.swift"},"diff":"--- a/file.swift\n+++ b/file.swift\n@@ -1 +1 @@\n--- old\n+++ new\n\nMoved to: /renamed.swift"}]}}"#
+        let output = #"{"method":"item/fileChange/outputDelta","params":{"threadId":"session","turnId":"turn","itemId":"edit","delta":"applied"}}"#
+        let complete = #"{"method":"item/completed","params":{"threadId":"session","turnId":"turn","item":{"id":"edit","type":"fileChange","status":"completed","changes":[]}}}"#
+        let turnDiff = #"{"method":"turn/diff/updated","params":{"threadId":"session","turnId":"turn","diff":"The aggregate diff"}}"#
+        let run = #"{"method":"item/completed","params":{"threadId":"session","turnId":"turn","item":{"id":"run","type":"commandExecution","command":"pwd","status":"completed"}}}"#
+        let later = #"{"method":"item/completed","params":{"threadId":"session","turnId":"turn","item":{"id":"later","type":"fileChange","status":"completed","changes":[{"path":"/readme","kind":{"type":"add"},"diff":"a\nb\n"}]}}}"#
+
+        var transcript = CodexTranscript()
+        transcript.receive(try decode(start).backendMessage(), sessionID: "session")
+        let rowID = try #require(transcript.entries.first?.id)
+        #expect(transcript.oldestUnfinishedActivityID == "turn/edit")
+        guard case let .fileEdits(initial) = transcript.entries.first?.message else {
+            Issue.record("Expected an active file edit")
+            return
+        }
+        #expect(initial.first?.status == .editing)
+        for frame in [patch, output, complete, patch, turnDiff, run, later] {
+            transcript.receive(try decode(frame).backendMessage(), sessionID: "session")
+        }
+        transcript.prepend([try decode(earlier).backendMessage()])
+        #expect(transcript.entries.map(\.id) == [rowID, "turn/run", "files/turn/later"])
+        #expect(transcript.oldestUnfinishedActivityID == nil)
+        guard case let .fileEdits(batches) = transcript.entries.first?.message else {
+            Issue.record("Expected edits from both pages in one row")
+            return
+        }
+        #expect(batches.map(\.id) == ["turn/earlier", "turn/edit"])
+        #expect(batches.map(\.status) == [.completed, .completed])
+        #expect(batches[0].changes.first?.lineCounts.removed == 2)
+        #expect(batches[1].changes.first?.lineCounts.added == 1)
+        #expect(batches[1].changes.first?.lineCounts.removed == 1)
+        #expect(batches[1].changes.first?.destination == "/renamed.swift")
+        #expect(batches[1].changes.first?.diff.hasSuffix("+++ new") == true)
+        #expect(batches[1].output == "applied")
+
+        let intervening = #"{"method":"item/completed","params":{"threadId":"session","turnId":"turn","item":{"id":"seam","type":"commandExecution","command":"ls","status":"completed"}}}"#
+        transcript.refreshSavedHistory(try [earlier, intervening, complete].map { try decode($0).backendMessage() })
+        #expect(transcript.entries.map(\.id) == ["files/turn/earlier", "turn/seam", rowID, "turn/run", "files/turn/later"])
+    }
+
+    @Test func refreshesSavedMessagesInChronologicalOrderWithoutDuplicates() throws {
+        let saved = try [
+            #"{"method":"item/completed","params":{"threadId":"session","turnId":"first","item":{"id":"user","type":"userMessage","content":[{"type":"text","text":"First"}]}}}"#,
+            #"{"method":"item/completed","params":{"threadId":"session","turnId":"second","item":{"id":"reply","type":"agentMessage","text":"Original","phase":"commentary"}}}"#,
+            #"{"method":"item/completed","params":{"threadId":"session","turnId":"second","item":{"id":"reply","type":"agentMessage","text":"Updated","phase":"final_answer"}}}"#,
+            #"{"method":"item/completed","params":{"threadId":"session","turnId":"third","item":{"id":"user","type":"userMessage","content":[{"type":"text","text":"Third"}]}}}"#
+        ].map { try decode($0).backendMessage() }
+        var transcript = CodexTranscript()
+        #expect(!transcript.hasSavedItems)
+        transcript.prepend(Array(saved.prefix(2)))
+        #expect(transcript.hasSavedItems)
+        #expect(transcript.overlapsSavedHistory([saved[2]]))
+        #expect(!transcript.overlapsSavedHistory([saved[3]]))
+        transcript.refreshSavedHistory([saved[3]])
+        transcript.refreshSavedHistory(Array(saved.suffix(2)))
+        #expect(transcript.entries.map(\.id) == ["first/user", "second/reply", "third/user"])
+        guard case let .markdown(_, body) = transcript.entries[1].message else {
+            Issue.record("Expected the latest saved reply")
+            return
+        }
+        #expect(String(body.characters) == "Updated")
+    }
+
+    @Test func refreshChecksAnUnfinishedItemBehindTheLatestSavedPage() throws {
+        let pending = #"{"method":"item/completed","params":{"threadId":"session","turnId":"turn","item":{"id":"run","type":"commandExecution","command":"pwd","status":"inProgress"}}}"#
+        let finished = #"{"method":"item/completed","params":{"threadId":"session","turnId":"turn","item":{"id":"run","type":"commandExecution","command":"pwd","status":"completed"}}}"#
+        let recent = #"{"method":"item/completed","params":{"threadId":"session","turnId":"turn","item":{"id":"reply","type":"agentMessage","text":"Current page","phase":"commentary"}}}"#
+        let latestPage = [try decode(recent).backendMessage()]
+        let olderPage = [try decode(finished).backendMessage()]
+        var transcript = CodexTranscript()
+        transcript.prepend([try decode(pending).backendMessage()] + latestPage)
+        let anchor = try #require(transcript.oldestUnfinishedActivityID)
+        #expect(transcript.overlapsSavedHistory(latestPage))
+        #expect(!transcript.overlapsSavedHistory(latestPage, at: anchor))
+        #expect(transcript.overlapsSavedHistory(olderPage, at: anchor))
+        transcript.refreshSavedHistory(olderPage + latestPage)
+        #expect(transcript.oldestUnfinishedActivityID == nil)
+    }
+
     @Test func reconcilesAnOverlappingHistorySnapshotWithALiveRun() throws {
         let started = #"{"method":"item/started","params":{"threadId":"session","turnId":"turn","item":{"id":"run","type":"commandExecution","command":"pwd","status":"inProgress"}}}"#
         let frames = [
@@ -269,17 +351,18 @@ struct CodexSessionPluginTests {
     @Test func loadsTheBundledExampleThroughTheParserAndPlugin() {
         let session = DemoServer.examples[0].sessions[0]
         let messages = session.messages()
-        #expect(messages.count == 4)
+        #expect(messages.count == 5)
         #expect(messages.first == .text(author: "You", body: "Check the release build and summarize the results."))
-        guard case let .run(run) = messages[1], case let .reply(reply) = messages[2] else {
+        guard case let .fileEdits(batches) = messages[1], case let .run(run) = messages[2], case let .reply(reply) = messages[3] else {
             Issue.record("Expected a standalone command and a reply with reasoning")
             return
         }
+        #expect(batches.flatMap(\.changes).map(\.path) == ["/workspace/build/Config.swift", "/workspace/build/README.md"])
         #expect(run.command == "swift test -c release")
         #expect(run.output == "18 tests passed")
         #expect(reply.reasoning.steps.count == 1)
         #expect(reply.reasoningDuration == .milliseconds(1500))
-        #expect(session.entries()[2].workDuration == .seconds(11))
+        #expect(session.entries()[3].workDuration == .seconds(11))
     }
 
     @Test func preservesMarkdownBlocksAndPreventsAutomaticImageRequests() throws {
