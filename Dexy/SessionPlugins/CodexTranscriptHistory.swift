@@ -113,6 +113,12 @@ struct CodexTranscriptHistory {
         }
     }
 
+    mutating func retain(_ previous: Self) {
+        itemTimings.merge(previous.itemTimings) { current, _ in current }
+        prepend(previous.entries)
+        reasoningRowIDs.merge(previous.reasoningRowIDs) { current, _ in current }
+    }
+
     mutating func finishRuns(in turn: String, status: CommandRun.Status) {
         for index in entries.indices where entries[index].id.hasPrefix("\(turn)/") {
             guard case var .run(run) = entries[index].message, run.status == .running else { continue }

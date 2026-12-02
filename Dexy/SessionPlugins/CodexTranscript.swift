@@ -55,6 +55,12 @@ struct CodexTranscript: SessionPlugin {
         history.prepend(earlier)
     }
 
+    mutating func retainHistory(from previous: any SessionPlugin) {
+        guard var previous = previous as? Self else { return }
+        for id in Array(previous.interactions.keys) { previous.resolve(id, status: "Closed") }
+        history.retain(previous.history)
+    }
+
     mutating func started(_ turn: BackendTurn) {
         if turn.status == .running, !completedTurns.contains(turn.id), activeTurnID == nil {
             activeTurnID = turn.id
@@ -136,7 +142,7 @@ struct CodexTranscript: SessionPlugin {
                 if item["type"] as? String == "agentMessage" {
                     if let text = item["text"] as? String, !text.isEmpty {
                         assistantText[id] = text
-                        upsert(TranscriptEntry(id: id, message: .text(author: "Codex", body: text)))
+                        upsert(TranscriptEntry(id: id, message: .text(author: "Codex", body: text), role: .assistant))
                     }
                 } else if item["type"] as? String == "reasoning" {
                     if let summaries = item["summary"] as? [String], !summaries.isEmpty {
@@ -152,7 +158,7 @@ struct CodexTranscript: SessionPlugin {
             if let id {
                 if let turn = received.turnID { history.recordTiming(id: id, turnID: turn, live: true) }
                 assistantText[id, default: ""] += delta
-                upsert(TranscriptEntry(id: id, message: .text(author: "Codex", body: assistantText[id, default: ""])))
+                upsert(TranscriptEntry(id: id, message: .text(author: "Codex", body: assistantText[id, default: ""]), role: .assistant))
                 return
             }
         case let .toolOutputDelta(delta):
@@ -235,6 +241,16 @@ struct CodexTranscript: SessionPlugin {
         case "item/autoApprovalReview/started", "item/autoApprovalReview/completed":
             guard let review = params.string("reviewId") else { return false }
             upsert(.init(id: "review/\(review)", message: rendered))
+        case "mcpServer/startupStatus/updated":
+            guard let name = params.string("name") else { return false }
+            let key = [frame.sessionID ?? "", params.string("environmentId") ?? "", name]
+            upsert(.init(id: lifecycleID("tool-startup", key), message: rendered))
+        case "modelProvider/authRecoveryStarted", "modelProvider/authRecoveryCompleted":
+            guard let turn = frame.turnID, let provider = params.string("provider") else { return false }
+            upsert(.init(id: lifecycleID("provider-auth", [turn, provider]), message: rendered))
+        case "externalAgentConfig/import/progress", "externalAgentConfig/import/completed":
+            guard let id = params.string("importId") else { return false }
+            upsert(.init(id: lifecycleID("config-import", [id]), message: rendered))
         case "item/mcpToolCall/progress":
             guard let itemID else { return false }
             if case var .detail(details) = history[itemID] {
@@ -340,7 +356,17 @@ struct CodexTranscript: SessionPlugin {
     }
 
     private func entry(for message: CodexMessage, received: BackendMessage) -> TranscriptEntry {
-        TranscriptEntry(id: itemID(received) ?? UUID().uuidString, message: plugin.interpret(message))
+        let item = message.params?["item"] as? [String: Any]
+        let role: TranscriptEntry.Role? = switch item?.string("type") {
+        case "userMessage": .user
+        case "agentMessage": .assistant
+        default: nil
+        }
+        return TranscriptEntry(id: itemID(received) ?? UUID().uuidString, message: plugin.interpret(message), role: role)
+    }
+
+    private func lifecycleID(_ category: String, _ scope: [String]) -> String {
+        category + "/" + scope.map { "\($0.utf8.count):\($0)" }.joined()
     }
 
     private func itemID(_ received: BackendMessage) -> String? {

@@ -10,6 +10,9 @@ struct SessionView<Footer: View>: View {
     @ViewBuilder let footer: () -> Footer
 
     @State private var preview: PreviewSelection?
+    @State private var showsSearch = false
+    @State private var searchResultID: String?
+    @State private var revealedResult: (row: String, request: UUID)?
     @State private var scrollPosition = ScrollPosition(idType: String.self)
     @State private var followingLatest = true
     @State private var inputDrafts: [String: InputPromptDraft] = [:]
@@ -21,8 +24,25 @@ struct SessionView<Footer: View>: View {
             }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        showsSearch = true
+                    } label: {
+                        Label("Search Messages", systemImage: "magnifyingglass")
+                    }
+                    .accessibilityIdentifier("searchMessages")
+                    .disabled(entries.isEmpty && loadEarlier == nil)
+                }
+            }
             .sheet(item: $preview) { selection in
                 FilePreviewSheet(preview: selection.preview, loadRemote: loadRemotePreview)
+            }
+            .sheet(isPresented: $showsSearch, onDismiss: revealSearchResult) {
+                TranscriptSearchSheet(entries: entries, loadEarlier: loadEarlier) { id in
+                    searchResultID = id
+                    showsSearch = false
+                }
             }
     }
 
@@ -44,11 +64,7 @@ struct SessionView<Footer: View>: View {
                 ForEach(entries) { entry in
                     VStack(alignment: .leading, spacing: 16) {
                         if entry.id != entries.first?.id { Divider() }
-                        MessageView(
-                            message: entry.message, interactions: interactions,
-                            inputDraft: inputDraft, openPreview: openPreview
-                        )
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        messageRow(entry)
                     }
                 }
             }
@@ -70,6 +86,30 @@ struct SessionView<Footer: View>: View {
         .scrollDismissesKeyboard(.interactively)
         .accessibilityIdentifier("transcript")
         .safeAreaInset(edge: .bottom, spacing: 0, content: footer)
+    }
+
+    @ViewBuilder private func messageRow(_ entry: TranscriptEntry) -> some View {
+        let message = MessageView(message: entry.message, interactions: interactions,
+                                  inputDraft: inputDraft, openPreview: openPreview,
+                                  searchReveal: revealedResult?.row == entry.id ? revealedResult?.request : nil)
+        if let role = entry.role {
+            let tint: Color = role == .user ? .blue : .indigo
+            message
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(14)
+                .background(tint.opacity(0.09), in: .rect(cornerRadius: 14))
+                .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(tint.opacity(0.24)).allowsHitTesting(false) }
+        } else {
+            message.frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func revealSearchResult() {
+        guard let id = searchResultID else { return }
+        searchResultID = nil
+        revealedResult = (id, UUID())
+        followingLatest = false
+        withAnimation { scrollPosition.scrollTo(id: id, anchor: .top) }
     }
 
     private var pendingInputIDs: Set<String> {

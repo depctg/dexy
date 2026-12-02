@@ -36,27 +36,17 @@ struct SessionStatusView<ModelControls: View>: View {
             Button {
                 showsDetails = true
             } label: {
-                HStack(spacing: 8) {
-                    VStack(alignment: .leading, spacing: 5) {
-                        summary
-                        if let goal = status.goal {
-                            HStack {
-                                Label(goal.objective, systemImage: "target")
-                                    .foregroundStyle(.primary)
-                                Text(goal.state)
-                                    .layoutPriority(1)
-                            }
-                            .lineLimit(1)
-                        }
-                    }
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.up")
-                        .imageScale(.small)
+                HStack(spacing: 6) {
+                    summary
+                    Image(systemName: "chevron.up").imageScale(.small)
                 }
-                .font(.caption)
+                .font(.caption2)
                 .foregroundStyle(.secondary)
-                .padding(.vertical, 6)
-                .frame(minHeight: 44)
+                .lineLimit(1)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 5)
+                .background(.fill.tertiary, in: .capsule)
+                .frame(minHeight: 36)
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
@@ -69,60 +59,28 @@ struct SessionStatusView<ModelControls: View>: View {
 
     @ViewBuilder private var summary: some View {
         if status.hasPriorityFields {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) {
-                    modelSummary
-                    usageSummary
-                    otherSummary
-                }.fixedSize(horizontal: true, vertical: false)
-                HStack(spacing: 10) {
-                    modelSummary
-                    usageSummary
-                }.fixedSize(horizontal: true, vertical: false)
-                VStack(alignment: .leading, spacing: 4) {
-                    modelSummary
-                    usageSummary
-                }
+            if let model = status.model {
+                Text(model).fontWeight(.semibold).foregroundStyle(.primary)
             }
-        } else {
-            otherSummary
-        }
-    }
-
-    @ViewBuilder private var modelSummary: some View {
-        if status.model != nil || status.reasoningLevel != nil {
-            HStack(spacing: 10) {
-                if let model = status.model { Text(model).fontWeight(.semibold).foregroundStyle(.primary) }
-                if let level = status.reasoningLevel { Label(level, systemImage: "brain").fixedSize() }
+            if let level = status.reasoningLevel {
+                Label(level, systemImage: "brain").fixedSize()
             }
-            .lineLimit(1)
-        }
-    }
-
-    @ViewBuilder private var usageSummary: some View {
-        if status.contextUsage != nil || status.weeklyUsage != nil {
-            HStack(spacing: 10) {
-                if let usage = status.contextUsage { Text("Context \(percentage(usage))") }
-                if let usage = status.weeklyUsage { Text("Weekly \(percentage(usage))") }
+            if let usage = status.contextUsage {
+                Label(percentage(usage), systemImage: "text.alignleft").fixedSize()
             }
-            .lineLimit(1)
-        }
-    }
-
-    private var otherSummary: some View {
-        HStack(spacing: 10) {
-            if let path = status.workingDirectory {
-                Label {
-                    Text(path.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? path)
-                        .frame(maxWidth: 100, alignment: .leading)
-                } icon: {
-                    Image(systemName: "folder")
-                }
+            if let usage = status.weeklyUsage {
+                Label(percentage(usage), systemImage: "calendar").fixedSize()
             }
-            if let account = status.account { Label(account, systemImage: "person.crop.circle") }
+            if status.goal != nil {
+                Image(systemName: "target").accessibilityHidden(true)
+            }
+        } else if let goal = status.goal {
+            Label(goal.state, systemImage: "target")
+        } else if let directory = status.workingDirectory {
+            Label(directory.split(separator: "/").last.map(String.init) ?? directory, systemImage: "folder")
+        } else if let account = status.account {
+            Label(account, systemImage: "person.crop.circle")
         }
-        .lineLimit(1)
-        .fixedSize(horizontal: true, vertical: false)
     }
 
     private var details: some View {

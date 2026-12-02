@@ -6,6 +6,8 @@ struct MessageView: View {
     var interactions: SessionInteractions?
     var inputDraft: (String) -> Binding<InputPromptDraft> = { _ in .constant(InputPromptDraft()) }
     let openPreview: (AppPreview) -> Void
+    var searchReveal: UUID?
+    @State private var expandedRun = false
 
     var body: some View {
         switch message {
@@ -20,10 +22,11 @@ struct MessageView: View {
         case let .run(run):
             commandRun(run)
         case let .reasoning(reasoning):
-            ReasoningBlockView(reasoning: reasoning)
+            ReasoningBlockView(reasoning: reasoning, searchReveal: searchReveal)
         case let .reply(reply):
             VStack(alignment: .leading, spacing: 12) {
-                ReasoningBlockView(reasoning: reply.reasoning, replyMarker: reasoningMarker(reply.reasoningDuration))
+                ReasoningBlockView(reasoning: reply.reasoning, replyMarker: reasoningMarker(reply.reasoningDuration),
+                                   searchReveal: searchReveal)
                 MessageView(message: reply.body, interactions: interactions, inputDraft: inputDraft, openPreview: openPreview)
             }
         case let .detail(detail):
@@ -152,7 +155,7 @@ struct MessageView: View {
     }
 
     private func commandRun(_ run: CommandRun) -> some View {
-        DisclosureGroup {
+        DisclosureGroup(isExpanded: $expandedRun) {
             VStack(alignment: .leading, spacing: 8) {
                 code(shellCommand(run.command), background: .blue.opacity(0.08))
                 if let output = run.output, !output.isEmpty {
@@ -184,6 +187,9 @@ struct MessageView: View {
         }
         .padding(12)
         .background(.fill.tertiary, in: .rect(cornerRadius: 12))
+        .onChange(of: searchReveal, initial: true) {
+            if searchReveal != nil { expandedRun = true }
+        }
     }
 
     private func reasoningMarker(_ duration: Duration?) -> String {
@@ -212,6 +218,7 @@ struct MessageView: View {
 private struct ReasoningBlockView: View {
     let reasoning: ReasoningBlock
     var replyMarker: String?
+    var searchReveal: UUID?
     @State private var expanded = false
 
     var body: some View {
@@ -234,6 +241,9 @@ private struct ReasoningBlockView: View {
                 .padding(.top, 8)
             } label: {
                 title
+            }
+            .onChange(of: searchReveal, initial: true) {
+                if searchReveal != nil { expanded = true }
             }
         } else {
             title

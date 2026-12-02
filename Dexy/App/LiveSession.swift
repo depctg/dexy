@@ -19,6 +19,10 @@ final class LiveSession {
     private(set) var startingCommand = false
     private var stoppingTurnID: String?
     private(set) var notice: String?
+    private var openingIssue: SessionOpenIssue?
+    private var activeTurnCheckError: String?
+    private var receivedTurnState = false
+    private var savedHistoryOnly = false
     private(set) var nextCursor: String?
     private(set) var sendingReplies: Set<String> = []
     private(set) var images: [DraftImage] = []
@@ -46,7 +50,12 @@ final class LiveSession {
     }
 
     var title: String { transcript.threadName ?? thread?.displayTitle ?? initialTitle }
-    var modelSelectionAvailable: Bool { !archived && capabilities.contains(.modelSelection) }
+    var readOnly: Bool { archived || savedHistoryOnly }
+    var openIssue: SessionOpenIssue? {
+        openingIssue ?? activeTurnCheckError.map { .init(title: "Couldn’t check the active turn", detail: $0) }
+    }
+    private var allowsWrites: Bool { !readOnly && activeTurnCheckError == nil }
+    var modelSelectionAvailable: Bool { allowsWrites && capabilities.contains(.modelSelection) }
     var canChangeModel: Bool { modelSelectionAvailable && isIdle }
     var modelCatalogKey: String? {
         guard connected, modelSelectionAvailable, let thread else { return nil }
@@ -66,7 +75,7 @@ final class LiveSession {
     var canSend: Bool { hasDraft && (isIdle || canAppend) }
     var stopping: Bool { stoppingTurnID != nil }
     var canStop: Bool {
-        connected && !archived && !sending && !stopping && capabilities.contains(.interrupt) && transcript.activeTurnID != nil
+        connected && allowsWrites && !sending && !stopping && capabilities.contains(.interrupt) && transcript.activeTurnID != nil
     }
     var finishingSubmission: Bool { connected && (sending || startingCommand || stopping || transcript.awaitingTurnStart != nil) }
     var remainingImageSlots: Int { 3 - images.count }
@@ -74,12 +83,12 @@ final class LiveSession {
     private var hasDraft: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !images.isEmpty }
 
     private var canAppend: Bool {
-        connected && !archived && !finishingSubmission && transcript.activeTurnID != nil && commandTurnID == nil &&
+        connected && allowsWrites && !finishingSubmission && transcript.activeTurnID != nil && commandTurnID == nil &&
         capabilities.contains(.turnSteering) && draftCommand == nil
     }
 
     private var isIdle: Bool {
-        connected && !archived && !finishingSubmission && transcript.activeTurnID == nil
+        connected && allowsWrites && !finishingSubmission && transcript.activeTurnID == nil
     }
 
     func loadModels() async {
@@ -179,6 +188,9 @@ final class LiveSession {
         sendingReplies.removeAll()
         loadingEarlier = false
         notice = nil
+        openingIssue = nil
+        activeTurnCheckError = nil
+        receivedTurnState = false
         stagedTranscript = nil
         if let previous = backend {
             backend = nil
@@ -189,7 +201,7 @@ final class LiveSession {
             if isCurrent(id) { await run(backend: backend, generation: id) }
             await backend.close()
         } catch {
-            if isCurrent(id) { report(error) }
+            if isCurrent(id) { reportOpenIssue("Couldn’t connect to the server", error: error) }
         }
         if generation == id {
             backend = nil
@@ -301,7 +313,7 @@ final class LiveSession {
     }
 
     func respond(to action: SessionReply) async {
-        guard connected, supports(action), let backend, let reply = transcript.reply(for: action),
+        guard connected, !readOnly, supports(action), let backend, let reply = transcript.reply(for: action),
               sendingReplies.insert(action.id).inserted else { return }
         let id = generation
         defer { if generation == id { sendingReplies.remove(action.id) } }
@@ -333,25 +345,65 @@ final class LiveSession {
         do {
             let previousID = thread?.id ?? initialThreadID
             let thread: BackendSession
+            var savedHistoryOnly = false
             if let previousID {
-                thread = try await archived ? backend.readSession(id: previousID) : backend.resumeSession(id: previousID)
+                if archived {
+                    thread = try await backend.readSession(id: previousID)
+                } else {
+                    do {
+                        thread = try await backend.resumeSession(id: previousID)
+                    } catch {
+                        guard isCurrent(id) else { return }
+                        let inUse: Bool
+                        if let failure = error as? BackendConnectionError, case .sessionInUse = failure {
+                            inUse = true
+                        } else {
+                            inUse = false
+                        }
+                        reportOpenIssue(inUse ? "Session in use" : "Couldn’t resume live access", error: error)
+                        thread = try await backend.readSession(id: previousID)
+                        savedHistoryOnly = true
+                    }
+                }
             } else {
                 thread = try await backend.createSession(workingDirectory: nil)
             }
             guard isCurrent(id) else { return }
+            self.savedHistoryOnly = savedHistoryOnly
             stagedTranscript = target.backend.makeSessionPlugin(session: thread, capabilities: backend.capabilities)
 
             async let observer: Void = receiveEvents(from: backend, threadID: thread.id, generation: id)
             var cursor: String?
             if previousID != nil {
-                let page = try await backend.history(for: thread, cursor: nil, limit: 30)
-                guard isCurrent(id) else { return }
-                stagedTranscript?.prepend(page.items)
-                cursor = page.nextCursor
-                if !archived, thread.status == .running,
-                   let turn = try await backend.latestTurn(sessionID: thread.id) {
+                do {
+                    let page = try await backend.history(for: thread, cursor: nil, limit: 30)
                     guard isCurrent(id) else { return }
-                    stagedTranscript?.started(turn)
+                    stagedTranscript?.prepend(page.items)
+                    cursor = page.nextCursor
+                } catch {
+                    guard isCurrent(id) else { return }
+                    reportOpenIssue("Couldn’t load saved messages", error: error)
+                    if self.thread?.id == thread.id {
+                        stagedTranscript?.retainHistory(from: transcript)
+                        cursor = nextCursor
+                    } else if readOnly {
+                        return
+                    }
+                }
+                if !readOnly, thread.status == .running {
+                    do {
+                        let turn = try await backend.latestTurn(sessionID: thread.id)
+                        guard isCurrent(id) else { return }
+                        if let turn, turn.status != .unknown {
+                            stagedTranscript?.started(turn)
+                        } else if !receivedTurnState {
+                            activeTurnCheckError = "Codex hasn’t reported its current turn. Retry before sending a message."
+                        }
+                    } catch {
+                        guard isCurrent(id) else { return }
+                        if !receivedTurnState { activeTurnCheckError = error.localizedDescription }
+                        recordProtocolError(error)
+                    }
                 }
             }
             guard isCurrent(id), let initial = stagedTranscript else { return }
@@ -368,8 +420,25 @@ final class LiveSession {
             if isCurrent(id) { transcript.loadInitialStatus(status) }
             await observer
         } catch {
-            if isCurrent(id) { report(error) }
+            if isCurrent(id) {
+                reportOpenIssue(previousFailureTitle, error: error)
+            }
         }
+    }
+
+    private var previousFailureTitle: String {
+        if openingIssue != nil { return "Couldn’t open saved history" }
+        return initialThreadID == nil && thread == nil ? "Couldn’t start the session" : "Couldn’t open the session"
+    }
+
+    private func reportOpenIssue(_ title: String, error: any Error) {
+        let detail = error.localizedDescription
+        if let previous = openingIssue {
+            openingIssue = SessionOpenIssue(title: previous.title, detail: "\(previous.detail) \(title). \(detail)")
+        } else {
+            openingIssue = SessionOpenIssue(title: title, detail: detail)
+        }
+        recordProtocolError(error)
     }
 
     private func receiveEvents(from backend: any AgentBackend, threadID: String, generation id: UUID) async {
@@ -382,6 +451,12 @@ final class LiveSession {
                     generationSettingsRevision += 1
                 }
                 if frame.sessionID == threadID {
+                    switch frame.event {
+                    case .turnStarted, .turnCompleted:
+                        receivedTurnState = true
+                        activeTurnCheckError = nil
+                    default: break
+                    }
                     if case let .turnCompleted(turn, _) = frame.event, stoppingTurnID == turn.id {
                         stoppingTurnID = nil
                     }
@@ -439,4 +514,9 @@ struct DraftImage: Identifiable {
 
     let id = UUID()
     let jpeg: Data
+}
+
+struct SessionOpenIssue {
+    let title: String
+    let detail: String
 }

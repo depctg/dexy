@@ -72,8 +72,11 @@ enum PreviewDocument: Sendable {
 }
 
 struct TranscriptEntry: Identifiable, Equatable {
+    enum Role: Equatable { case user, assistant }
+
     let id: String
     var message: AppMessage
+    var role: Role? = nil
 }
 
 struct CommandRun: Equatable {

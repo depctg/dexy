@@ -17,8 +17,8 @@ struct LiveSessionView: View {
             loadEarlier: earlierAction,
             atLatest: true,
             interactions: SessionInteractions(
-                approvalsEnabled: session.connected && session.capabilities.contains(.approvals),
-                inputEnabled: session.connected && session.capabilities.contains(.structuredInput),
+                approvalsEnabled: session.connected && !session.readOnly && session.capabilities.contains(.approvals),
+                inputEnabled: session.connected && !session.readOnly && session.capabilities.contains(.structuredInput),
                 busy: session.sendingReplies
             ) { reply in
                 Task { await session.respond(to: reply) }
@@ -28,8 +28,16 @@ struct LiveSessionView: View {
             footer
         }
         .overlay {
-            if session.thread == nil && session.connecting {
+            if session.connecting && session.thread == nil {
                 ProgressView("Connecting…")
+            } else if let issue = session.openIssue, session.transcript.entries.isEmpty, !session.connecting {
+                ContentUnavailableView {
+                    Label(issue.title, systemImage: "exclamationmark.circle")
+                } description: {
+                    Text(issue.detail)
+                } actions: {
+                    retryButton
+                }
             }
         }
         .task(id: retry) {
@@ -47,24 +55,48 @@ struct LiveSessionView: View {
 
     @ViewBuilder
     private var footer: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 4) {
+            if let issue = session.openIssue, !session.transcript.entries.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Label(issue.title, systemImage: "exclamationmark.circle")
+                        .font(.subheadline.weight(.semibold))
+                    Text(issue.detail)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    if session.readOnly {
+                        Text("Showing saved messages.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    retryButton
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("sessionOpenIssue")
+            }
             if let notice = session.notice {
                 Label(notice, systemImage: "exclamationmark.circle")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
-            if !session.connected && !session.connecting {
+            if session.openIssue == nil && !session.connected && !session.connecting {
                 Button("Reconnect") { retry += 1 }
             }
             SessionStatusView(status: session.displayStatus, hasModelControls: session.modelSelectionAvailable) {
                 SessionModelControls(session: session)
             }
-            if !session.archived {
+            if !session.readOnly && (session.thread != nil || session.openIssue == nil) {
                 SessionComposer(session: session)
             }
         }
-        .padding(12)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.bar)
+    }
+
+    private var retryButton: some View {
+        Button(session.readOnly && !session.archived ? "Retry Live Access" : "Retry") { retry += 1 }
+            .buttonStyle(.bordered)
+            .disabled(session.connecting)
     }
 }

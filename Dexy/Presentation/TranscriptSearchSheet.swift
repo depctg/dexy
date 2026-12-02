@@ -1,0 +1,109 @@
+import SwiftUI
+
+struct TranscriptSearchSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
+    @State private var searching = true
+
+    let entries: [TranscriptEntry]
+    let loadEarlier: (() -> Void)?
+    let select: (String) -> Void
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(matches) { match in
+                    Button {
+                        select(match.id)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            if let role = match.role {
+                                Text(role == .user ? "You" : "Assistant")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                            }
+                            Text(match.snippet).foregroundStyle(.primary).lineLimit(3)
+                        }
+                    }
+                }
+                if let loadEarlier {
+                    Button("Load Earlier Messages", action: loadEarlier)
+                }
+            }
+            .overlay {
+                if matches.isEmpty, loadEarlier == nil {
+                    if term.isEmpty {
+                        ContentUnavailableView("Find a Message", systemImage: "magnifyingglass")
+                    } else {
+                        ContentUnavailableView.search(text: term)
+                    }
+                }
+            }
+            .navigationTitle("Search Messages")
+            .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $query, isPresented: $searching, prompt: "Search messages")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done") { dismiss() }.accessibilityIdentifier("dismissMessageSearch")
+                }
+            }
+        }
+    }
+
+    private var term: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private var matches: [Match] {
+        guard !term.isEmpty else { return [] }
+        return entries.reversed().compactMap { entry in
+            let text = entry.message.searchableText
+            guard let range = text.range(of: term, options: [.caseInsensitive, .diacriticInsensitive], locale: .current) else {
+                return nil
+            }
+            let leading = text[..<range.lowerBound]
+            let trailing = text[range.upperBound...]
+            let snippet = (leading.count > 44 ? "…" : "") + leading.suffix(44) + text[range]
+                + trailing.prefix(110) + (trailing.count > 110 ? "…" : "")
+            return Match(id: entry.id, role: entry.role, snippet: snippet)
+        }
+    }
+
+    private struct Match: Identifiable {
+        let id: String
+        let role: TranscriptEntry.Role?
+        let snippet: String
+    }
+}
+
+private extension AppMessage {
+    var searchableText: String {
+        switch self {
+        case let .text(_, body), let .codeBlock(body, _), let .status(body), let .error(body):
+            body
+        case let .markdown(_, body):
+            String(body.characters)
+        case let .reply(reply):
+            [reply.body.searchableText, AppMessage.reasoning(reply.reasoning).searchableText].joined(separator: "\n")
+        case let .reasoning(block):
+            block.steps.compactMap { step in
+                if case let .summary(text) = step.content { return text }
+                return nil
+            }.joined(separator: "\n")
+        case let .run(run):
+            [run.command, run.output].compactMap { $0 }.joined(separator: "\n")
+        case let .detail(detail):
+            [detail.title, detail.summary, detail.output?.searchableText].compactMap { $0 }.joined(separator: "\n")
+        case let .plan(title, explanation, steps):
+            ([title, explanation].compactMap { $0 } + steps.map(\.title)).joined(separator: "\n")
+        case let .approval(command, reason, prompt):
+            [prompt?.title, command, reason].compactMap { $0 }.joined(separator: "\n")
+        case let .inputRequest(prompt):
+            prompt.questions.map(\.question).joined(separator: "\n")
+        case let .group(messages):
+            messages.map(\.searchableText).joined(separator: "\n")
+        case let .preview(preview):
+            preview.title
+        case let .unsupported(type, _):
+            type
+        }
+    }
+}

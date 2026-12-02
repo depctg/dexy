@@ -100,7 +100,9 @@ extension CodexSessionPlugin {
             let output = [params.string("stdout"), params.string("stderr")].compactMap { $0 }.joined(separator: "\n")
             return detail(.tool, "Process exited", summary: summary, output: textBlock(output))
         case "mcpServer/startupStatus/updated":
-            return detail(.tool, params.string("name") ?? "Tool server", summary: params.string("error") ?? labeled(params.string("status")))
+            let name = params.string("name")
+            return detail(.tool, name == "codex_apps" ? "Codex Apps" : name ?? "Tool server",
+                          summary: params.string("error") ?? labeled(params.string("status")))
         case "model/rerouted":
             return detail(.session, "Model changed", summary: params.string("toModel"))
         case "thread/realtime/transcript/delta":
