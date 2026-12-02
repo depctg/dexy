@@ -34,7 +34,7 @@ extension CodexSessionPlugin {
         case "item/commandExecution/requestApproval", "execCommandApproval":
             let command = params.string("kind") == "writeStdin" ? nil : (params.string("command") ?? (params["command"] as? [String])?.joined(separator: " "))
             return detail(.review, "Command approval requested", summary: params.string("reason"),
-                          output: command.map { .activity(command: $0, status: "approval requested", output: nil) })
+                          output: command.map { .codeBlock($0) })
         case "item/fileChange/requestApproval", "applyPatchApproval":
             return detail(.review, "File change approval requested", summary: params.string("reason"))
         case "item/tool/requestUserInput":

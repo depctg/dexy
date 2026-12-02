@@ -3,8 +3,9 @@ import Foundation
 indirect enum AppMessage: Equatable {
     case text(author: String, body: String)
     case markdown(author: String, body: AttributedString)
-    case activity(command: String, status: String, output: String?)
-    case reasoning(String)
+    case run(CommandRun)
+    case reasoning(ReasoningBlock)
+    case reply(AssistantReply)
     case detail(ActivityDetail)
     case plan(title: String, explanation: String?, steps: [PlanStep])
     case codeBlock(String, isDiff: Bool = false)
@@ -73,6 +74,50 @@ enum PreviewDocument: Sendable {
 struct TranscriptEntry: Identifiable, Equatable {
     let id: String
     var message: AppMessage
+}
+
+struct CommandRun: Equatable {
+    enum Status: Equatable {
+        case running, completed, failed, declined, interrupted
+    }
+
+    let command: String
+    let summary: String
+    var status: Status
+    var output: String?
+    var exitCode: Int?
+}
+
+struct ReasoningBlock: Equatable {
+    struct Step: Identifiable, Equatable {
+        enum Content: Equatable {
+            case summary(String)
+            case wait(String?)
+        }
+
+        var id: String
+        let content: Content
+    }
+
+    var steps: [Step]
+    var isRunning = false
+
+    init(_ content: Step.Content) {
+        steps = [.init(id: "", content: content)]
+    }
+
+    var summary: String? {
+        for step in steps.reversed() {
+            if case let .summary(text) = step.content, !text.isEmpty { return text }
+        }
+        return nil
+    }
+}
+
+struct AssistantReply: Equatable {
+    let body: AppMessage
+    let reasoning: ReasoningBlock
+    let reasoningDuration: Duration?
 }
 
 enum ApprovalChoice: String, Identifiable {

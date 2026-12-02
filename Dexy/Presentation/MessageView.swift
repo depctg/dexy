@@ -17,22 +17,14 @@ struct MessageView: View {
                     .textual.textSelection(.enabled)
                     .id(body)
             }
-        case let .activity(command, status, output):
-            entry("Command", icon: "terminal", tint: .blue) {
-                code(shellCommand(command), background: .blue.opacity(0.08))
-                Label(status == "inProgress" ? "Running" : status.capitalized, systemImage: commandStatusSymbol(status))
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(status == "failed" ? Color.red : .secondary)
-                if let output, !output.isEmpty { code(output) }
-            }
-        case let .reasoning(body):
-            entry("Reasoning summary", icon: "brain", tint: .purple) {
-                Text(body)
-                    .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(12)
-                    .background(.purple.opacity(0.07), in: .rect(cornerRadius: 10))
+        case let .run(run):
+            commandRun(run)
+        case let .reasoning(reasoning):
+            ReasoningBlockView(reasoning: reasoning)
+        case let .reply(reply):
+            VStack(alignment: .leading, spacing: 12) {
+                ReasoningBlockView(reasoning: reply.reasoning, replyMarker: reasoningMarker(reply.reasoningDuration))
+                MessageView(message: reply.body, interactions: interactions, inputDraft: inputDraft, openPreview: openPreview)
             }
         case let .detail(detail):
             entry(detail.title, icon: detail.kind.symbol, tint: detail.kind.tint) {
@@ -159,6 +151,48 @@ struct MessageView: View {
         return prompt + executable + AttributedString(command.dropFirst(prefix.count))
     }
 
+    private func commandRun(_ run: CommandRun) -> some View {
+        DisclosureGroup {
+            VStack(alignment: .leading, spacing: 8) {
+                code(shellCommand(run.command), background: .blue.opacity(0.08))
+                if let output = run.output, !output.isEmpty {
+                    code(output)
+                }
+                if let exitCode = run.exitCode {
+                    Text("Exit code \(exitCode)").font(.caption).foregroundStyle(.secondary)
+                } else if run.status == .completed, run.output?.isEmpty != false {
+                    Text("No output").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .padding(.top, 8)
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Label("Run", systemImage: "terminal")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.blue)
+                    Spacer(minLength: 8)
+                    Label(run.status.title, systemImage: run.status.symbol)
+                        .font(.caption)
+                        .foregroundStyle(run.status == .failed ? Color.red : .secondary)
+                }
+                Text(run.summary).font(.subheadline.monospaced())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+        }
+        .padding(12)
+        .background(.fill.tertiary, in: .rect(cornerRadius: 12))
+    }
+
+    private func reasoningMarker(_ duration: Duration?) -> String {
+        guard let duration else { return "Reasoning" }
+        guard duration >= .seconds(1) else { return "Reasoned for less than a second" }
+        let elapsed = duration.formatted(.units(allowed: [.minutes, .seconds], width: .abbreviated))
+        return "Reasoned for \(elapsed)"
+    }
+
     private func highlightedDiff(_ diff: String) -> AttributedString {
         guard diff.utf8.count <= 64 * 1024 else { return AttributedString(diff) }
         var result = AttributedString()
@@ -173,12 +207,82 @@ struct MessageView: View {
         return result
     }
 
-    private func commandStatusSymbol(_ status: String) -> String {
-        switch status {
-        case "completed": "checkmark.circle"
-        case "failed": "exclamationmark.circle"
-        case "declined": "xmark.circle"
-        default: "circle.dotted"
+}
+
+private struct ReasoningBlockView: View {
+    let reasoning: ReasoningBlock
+    var replyMarker: String?
+    @State private var expanded = false
+
+    var body: some View {
+        if reasoning.steps.contains(where: hasDetail) {
+            DisclosureGroup(isExpanded: $expanded) {
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(reasoning.steps) { step in
+                        switch step.content {
+                        case let .summary(text) where !text.isEmpty:
+                            Text(text).font(.subheadline).textSelection(.enabled)
+                        case let .wait(duration):
+                            Label(duration.map { "Waited \($0)" } ?? "Wait", systemImage: "clock")
+                                .font(.caption)
+                        default:
+                            EmptyView()
+                        }
+                    }
+                }
+                .foregroundStyle(.secondary)
+                .padding(.top, 8)
+            } label: {
+                title
+            }
+        } else {
+            title
+        }
+    }
+
+    private var title: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                if reasoning.isRunning {
+                    ProgressView().controlSize(.small).accessibilityHidden(true)
+                } else {
+                    Image(systemName: "brain").accessibilityHidden(true)
+                }
+                Text(replyMarker ?? (reasoning.isRunning ? "Thinking" : "Reasoning"))
+                    .font(.subheadline.weight(.semibold))
+            }
+            .foregroundStyle(.purple)
+            if replyMarker == nil, !expanded, let summary = reasoning.summary {
+                Text(summary).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+            }
+        }
+    }
+
+    private func hasDetail(_ step: ReasoningBlock.Step) -> Bool {
+        switch step.content {
+        case let .summary(text): !text.isEmpty
+        case .wait: true
+        }
+    }
+}
+
+private extension CommandRun.Status {
+    var title: String {
+        switch self {
+        case .running: "Running"
+        case .completed: "Completed"
+        case .failed: "Failed"
+        case .declined: "Declined"
+        case .interrupted: "Interrupted"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .running: "circle.dotted"
+        case .completed: "checkmark.circle"
+        case .failed: "exclamationmark.circle"
+        case .declined, .interrupted: "xmark.circle"
         }
     }
 }

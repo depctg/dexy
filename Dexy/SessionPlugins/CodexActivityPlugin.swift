@@ -53,7 +53,7 @@ extension CodexSessionPlugin {
                           output: preview.map(AppMessage.preview) ?? textBlock(item.string("revisedPrompt")))
         case "sleep":
             let duration = (item["durationMs"] as? Double).map { Duration.milliseconds($0).formatted(.units(allowed: [.seconds, .milliseconds], width: .abbreviated)) }
-            return detail(.session, "Wait", summary: duration)
+            return .reasoning(.init(.wait(duration)))
         case "enteredReviewMode", "exitedReviewMode":
             let title = item.string("type") == "enteredReviewMode" ? "Review started" : "Review completed"
             return detail(.review, title, output: item.string("review").map { interpretMarkdown($0, author: "Review") })

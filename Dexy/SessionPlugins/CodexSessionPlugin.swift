@@ -43,14 +43,30 @@ struct CodexSessionPlugin {
             guard let text = item["text"] as? String else { return nil }
             return interpretMarkdown(text)
         case "commandExecution":
-            guard let command = item["command"] as? String, let status = item["status"] as? String else { return nil }
-            return .activity(command: command, status: status, output: item["aggregatedOutput"] as? String)
+            return interpretCommand(item)
         case "reasoning":
             let summary = (item["summary"] as? [String] ?? []).filter { !$0.isEmpty }
-            return summary.isEmpty ? .status("Reasoning") : .reasoning(summary.joined(separator: "\n\n"))
+            return .reasoning(.init(.summary(summary.joined(separator: "\n\n"))))
         default:
             return interpretActivity(item)
         }
+    }
+
+    private func interpretCommand(_ item: [String: Any]) -> AppMessage? {
+        guard let command = item.string("command") else { return nil }
+        let status: CommandRun.Status
+        switch item.string("status") {
+        case "inProgress": status = .running
+        case "completed": status = .completed
+        case "failed": status = .failed
+        case "declined": status = .declined
+        default: return nil
+        }
+        let actions = item.objects("commandActions").compactMap { $0.string("command") }
+        let summary = (actions.isEmpty ? command : actions.joined(separator: " · "))
+            .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return .run(.init(command: command, summary: summary, status: status,
+                          output: item["aggregatedOutput"] as? String, exitCode: item["exitCode"] as? Int))
     }
 
     private func interpretInput(_ content: [[String: Any]]) -> AppMessage? {

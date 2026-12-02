@@ -7,17 +7,20 @@ struct CodexTranscript: SessionPlugin {
     private var assistantText: [String: String] = [:]
     private var planText: [String: String] = [:]
     private var reasoningParts: [String: [Int: String]] = [:]
+    private var pendingCommandOutput: [String: String] = [:]
     private var fileChanges: [String: String] = [:]
     private var interactions: [String: CodexInteraction] = [:]
     private var liveStatusFields: Set<StatusField> = []
-    private(set) var entries: [TranscriptEntry] = []
+    private var history = CodexTranscriptHistory()
+    var entries: [TranscriptEntry] { history.presentation(activeTurn: activeTurnID) }
     private(set) var activeTurnID: String?
     private(set) var awaitingTurnStart: String?
     private(set) var threadName: String?
     private(set) var status = SessionStatus()
 
-    init(session: BackendSession? = nil, capabilities: BackendCapabilities = []) {
+    init(session: BackendSession? = nil, capabilities: BackendCapabilities = [], previews: [URL: AppPreview] = [:]) {
         plugin = CodexSessionPlugin(
+            previews: previews,
             supportsRemotePreviews: capabilities.contains(.fileResources),
             workingDirectory: session?.workingDirectory
         )
@@ -41,15 +44,15 @@ struct CodexTranscript: SessionPlugin {
     }
 
     mutating func prepend(_ messages: [BackendMessage]) {
-        var known = Set(entries.map(\.id))
-        let earlier = messages.compactMap { received -> TranscriptEntry? in
+        let earlier = messages.map { received -> TranscriptEntry in
             guard let message = try? CodexMessage(frame: received.payload) else {
                 return TranscriptEntry(id: UUID().uuidString, message: .error("An earlier message couldn’t be read."))
             }
             let entry = entry(for: message, received: received)
-            return known.insert(entry.id).inserted ? entry : nil
+            recordItemTiming(message, received: received, live: false)
+            return entry
         }
-        entries.insert(contentsOf: earlier, at: 0)
+        history.prepend(earlier)
     }
 
     mutating func started(_ turn: BackendTurn) {
@@ -76,11 +79,17 @@ struct CodexTranscript: SessionPlugin {
         case let .turnCompleted(turn, error):
             completedTurns.insert(turn.id)
             if activeTurnID == turn.id { activeTurnID = nil }
+            switch turn.status {
+            case .completed: history.finishRuns(in: turn.id, status: .completed)
+            case .interrupted, .failed: history.finishRuns(in: turn.id, status: .interrupted)
+            default: break
+            }
             if awaitingTurnStart == turn.id { awaitingTurnStart = nil }
             clearInteractions(for: turn.id)
             assistantText = assistantText.filter { !$0.key.hasPrefix("\(turn.id)/") }
             planText = planText.filter { !$0.key.hasPrefix("\(turn.id)/") }
             reasoningParts = reasoningParts.filter { !$0.key.hasPrefix("\(turn.id)/") }
+            pendingCommandOutput = pendingCommandOutput.filter { !$0.key.hasPrefix("\(turn.id)/") }
             fileChanges = fileChanges.filter { !$0.key.hasPrefix("\(turn.id)/") }
             if turn.status == .failed {
                 append(.error(error ?? "Codex couldn’t finish the turn."))
@@ -120,6 +129,7 @@ struct CodexTranscript: SessionPlugin {
         case .itemStarted:
             if let message = try? CodexMessage(frame: received.payload),
                let item = message.params?["item"] as? [String: Any], let id {
+                recordItemTiming(message, received: received, live: true)
                 if received.sessionID == sessionID, item["type"] as? String == "fileChange" {
                     updateFileChange(id, changes: item.objects("changes"))
                 }
@@ -128,38 +138,56 @@ struct CodexTranscript: SessionPlugin {
                         assistantText[id] = text
                         upsert(TranscriptEntry(id: id, message: .text(author: "Codex", body: text)))
                     }
-                } else if item["type"] as? String != "reasoning" || (item["summary"] as? [String])?.isEmpty == false {
+                } else if item["type"] as? String == "reasoning" {
+                    if let summaries = item["summary"] as? [String], !summaries.isEmpty {
+                        reasoningParts[id] = Dictionary(uniqueKeysWithValues: summaries.enumerated().map { ($0.offset, $0.element) })
+                    }
                     upsert(entry(for: message, received: received))
+                } else {
+                    upsertItem(entry(for: message, received: received))
                 }
                 return
             }
         case let .assistantTextDelta(delta):
             if let id {
+                if let turn = received.turnID { history.recordTiming(id: id, turnID: turn, live: true) }
                 assistantText[id, default: ""] += delta
                 upsert(TranscriptEntry(id: id, message: .text(author: "Codex", body: assistantText[id, default: ""])))
                 return
             }
         case let .toolOutputDelta(delta):
-            if let id, let index = entries.firstIndex(where: { $0.id == id }),
-               case let .activity(command, status, output) = entries[index].message {
-                entries[index].message = .activity(command: command, status: status, output: (output ?? "") + delta)
+            if let id {
+                if case var .run(run) = history[id] {
+                    if run.status == .running {
+                        run.output = (run.output ?? "") + delta
+                        upsert(.init(id: id, message: .run(run)))
+                    }
+                } else if received.turnID.map({ !completedTurns.contains($0) }) == true {
+                    pendingCommandOutput[id, default: ""] += delta
+                }
                 return
             }
         case let .reasoningSummaryDelta(index, text):
             if let id {
+                if let turn = received.turnID { history.recordTiming(id: id, turnID: turn, role: .reasoning, live: true) }
                 reasoningParts[id, default: [:]][index, default: ""] += text
                 let summary = reasoningParts[id, default: [:]].sorted { $0.key < $1.key }.map(\.value).joined(separator: "\n\n")
-                upsert(TranscriptEntry(id: id, message: .reasoning(summary)))
+                upsert(.init(id: id, message: .reasoning(.init(.summary(summary)))))
                 return
             }
         case .itemCompleted:
             if let message = try? CodexMessage(frame: received.payload) {
-                let entry = entry(for: message, received: received)
+                recordItemTiming(message, received: received, live: true)
+                var entry = entry(for: message, received: received)
+                if case let .reasoning(final) = entry.message, final.steps.first?.content == .summary(""),
+                   case let .reasoning(streamed) = history[entry.id] {
+                    entry.message = .reasoning(streamed)
+                }
                 assistantText.removeValue(forKey: entry.id)
                 planText.removeValue(forKey: entry.id)
                 reasoningParts.removeValue(forKey: entry.id)
                 fileChanges.removeValue(forKey: entry.id)
-                upsert(entry)
+                upsertItem(entry)
                 return
             }
         case let .notice(text):
@@ -209,9 +237,9 @@ struct CodexTranscript: SessionPlugin {
             upsert(.init(id: "review/\(review)", message: rendered))
         case "item/mcpToolCall/progress":
             guard let itemID else { return false }
-            if let index = entries.firstIndex(where: { $0.id == itemID }), case var .detail(details) = entries[index].message {
+            if case var .detail(details) = history[itemID] {
                 details.summary = params.string("message") ?? details.summary
-                entries[index].message = .detail(details)
+                upsert(.init(id: itemID, message: .detail(details)))
             } else {
                 upsert(.init(id: itemID, message: rendered))
             }
@@ -219,14 +247,14 @@ struct CodexTranscript: SessionPlugin {
             guard let itemID else { return false }
             updateFileChange(itemID, changes: params.objects("changes"))
             upsert(.init(id: itemID, message: rendered))
-        case "item/fileChange/outputDelta", "item/commandExecution/outputDelta":
+        case "item/fileChange/outputDelta":
             guard let itemID, case let .detail(detail) = rendered,
                   case let .codeBlock(delta, _) = detail.output else { return false }
             let id = "\(itemID)/output"
-            if let index = entries.firstIndex(where: { $0.id == id }), case var .detail(output) = entries[index].message,
+            if case var .detail(output) = history[id],
                case let .codeBlock(previous, _) = output.output {
                 output.output = .codeBlock(previous + delta)
-                entries[index].message = .detail(output)
+                upsert(.init(id: id, message: .detail(output)))
             } else {
                 upsert(.init(id: id, message: rendered))
             }
@@ -296,16 +324,16 @@ struct CodexTranscript: SessionPlugin {
     }
 
     mutating func resolve(_ id: String, status: String) {
-        guard interactions.removeValue(forKey: id) != nil,
-              let index = entries.firstIndex(where: { $0.id == interactionEntryID(id) }) else { return }
-        switch entries[index].message {
+        let entryID = interactionEntryID(id)
+        guard interactions.removeValue(forKey: id) != nil, let message = history[entryID] else { return }
+        switch message {
         case let .approval(command, reason, prompt?):
             var prompt = prompt
             prompt.resolution = status
-            entries[index].message = .approval(command: command, reason: reason, prompt: prompt)
+            upsert(.init(id: entryID, message: .approval(command: command, reason: reason, prompt: prompt)))
         case var .inputRequest(prompt):
             prompt.resolution = status
-            entries[index].message = .inputRequest(prompt)
+            upsert(.init(id: entryID, message: .inputRequest(prompt)))
         default:
             break
         }
@@ -320,12 +348,44 @@ struct CodexTranscript: SessionPlugin {
         return "\(turn)/\(item)"
     }
 
-    private mutating func upsert(_ entry: TranscriptEntry) {
-        if let index = entries.firstIndex(where: { $0.id == entry.id }) {
-            entries[index] = entry
-        } else {
-            entries.append(entry)
+    private mutating func recordItemTiming(_ message: CodexMessage, received: BackendMessage, live: Bool) {
+        guard let id = itemID(received), let turn = received.turnID, let params = message.params,
+              let item = params["item"] as? [String: Any] else { return }
+        let role: CodexTranscriptHistory.ItemRole?
+        switch item.string("type") {
+        case "userMessage": role = .user
+        case "reasoning", "sleep": role = .reasoning
+        case "agentMessage":
+            switch item.string("phase") {
+            case "commentary", "partial_answer": role = .commentary
+            case "final_answer": role = .reply
+            default: role = message.method == "item/completed" ? .reply : nil
+            }
+        default: return
         }
+        history.recordTiming(id: id, turnID: turn, role: role,
+                             startedAtMs: params["startedAtMs"] as? Double ?? item["startedAtMs"] as? Double,
+                             completedAtMs: params["completedAtMs"] as? Double ?? item["completedAtMs"] as? Double,
+                             live: live)
+    }
+
+    private mutating func upsertItem(_ entry: TranscriptEntry) {
+        guard case var .run(run) = entry.message else {
+            upsert(entry)
+            return
+        }
+
+        let pending = pendingCommandOutput.removeValue(forKey: entry.id)
+        if case let .run(previous) = history[entry.id] {
+            if run.status == .running, previous.status != .running { return }
+            if run.output?.isEmpty != false { run.output = previous.output }
+        }
+        if run.output == nil { run.output = pending }
+        upsert(.init(id: entry.id, message: .run(run)))
+    }
+
+    private mutating func upsert(_ entry: TranscriptEntry) {
+        history.upsert(entry)
     }
 
     private func interactionEntryID(_ id: String) -> String { "request/\(id)" }
@@ -356,6 +416,6 @@ struct CodexTranscript: SessionPlugin {
     }
 
     private mutating func append(_ message: AppMessage) {
-        entries.append(TranscriptEntry(id: UUID().uuidString, message: message))
+        upsert(TranscriptEntry(id: UUID().uuidString, message: message))
     }
 }

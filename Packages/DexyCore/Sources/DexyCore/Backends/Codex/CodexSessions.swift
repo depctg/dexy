@@ -106,7 +106,7 @@ extension CodexBackend {
             guard let turnID = entry["turnId"] as? String, let item = entry["item"] as? [String: Any] else {
                 throw BackendConnectionError.invalidResponse
             }
-            return try Self.historyEvent(threadID: session.id, turnID: turnID, item: item)
+            return try Self.historyEvent(threadID: session.id, turnID: turnID, item: item, timing: entry)
         }
         return BackendPage(items: messages, nextCursor: nextCursor)
     }
@@ -246,10 +246,16 @@ extension CodexBackend {
         return (entries, result["nextCursor"] as? String)
     }
 
-    private static func historyEvent(threadID: String, turnID: String, item: [String: Any]) throws -> BackendMessage {
+    private static func historyEvent(
+        threadID: String, turnID: String, item: [String: Any], timing: [String: Any] = [:]
+    ) throws -> BackendMessage {
+        var params: [String: Any] = ["threadId": threadID, "turnId": turnID, "item": item]
+        for field in ["startedAtMs", "completedAtMs"] {
+            if let value = timing[field] as? Double { params[field] = value }
+        }
         let payload = try JSONSerialization.data(withJSONObject: [
             "method": "item/completed",
-            "params": ["threadId": threadID, "turnId": turnID, "item": item]
+            "params": params
         ])
         return try CodexMessage(frame: payload).backendMessage()
     }

@@ -18,20 +18,19 @@ struct DemoSession: Identifiable {
             return [.error("The example transcript couldn’t be loaded.")]
         }
 
-        var plugin = CodexSessionPlugin()
+        var previews: [URL: AppPreview] = [:]
         if let path = URL(string: "/workspace/build/summary.txt"),
            let resource = bundle.url(forResource: "build-summary", withExtension: "txt"),
            let text = try? String(contentsOf: resource, encoding: .utf8) {
-            plugin.previews[path] = AppPreview(title: "summary.txt", text: text)
+            previews[path] = AppPreview(title: "summary.txt", text: text)
         }
 
-        return contents.split(separator: 0x0A).enumerated().map { index, line in
-            do {
-                return plugin.interpret(try CodexMessage(frame: Data(line)))
-            } catch {
-                return .error("Example message \(index + 1) couldn’t be read.")
-            }
-        }
+        var history = CodexTranscript(previews: previews)
+        history.prepend(contents.split(separator: 0x0A).map { line in
+            let payload = Data(line)
+            return (try? CodexMessage(frame: payload).backendMessage()) ?? BackendMessage(backend: .codex, payload: payload)
+        })
+        return history.entries.map(\.message)
     }
 }
 
