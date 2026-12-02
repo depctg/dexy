@@ -31,10 +31,7 @@ struct FilePreviewPresenter: ViewModifier {
                 if let selection { await load(selection) }
             }
             .sheet(item: $sheet) { $0 }
-            .quickLookPreview(Binding(
-                get: { file?.url },
-                set: { if $0 == nil { file = nil } }
-            ))
+            .fullScreenCover(item: $file) { QuickLookPreview(file: $0) }
     }
 
     private func load(_ request: PreviewSelection) async {
@@ -106,7 +103,7 @@ private struct PreviewSheet: View, Identifiable {
     }
 }
 
-final class PreviewFile {
+final class PreviewFile: Identifiable {
     let url: URL
     private let directory: URL
 
@@ -134,5 +131,35 @@ final class PreviewFile {
 
     deinit {
         try? FileManager.default.removeItem(at: directory)
+    }
+}
+
+private struct QuickLookPreview: UIViewControllerRepresentable {
+    let file: PreviewFile
+    @Environment(\.dismiss) private var dismiss
+
+    func makeUIViewController(context: Context) -> UINavigationController {
+        let preview = QLPreviewController()
+        preview.dataSource = context.coordinator
+        let done = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { _ in dismiss() })
+        done.accessibilityIdentifier = "closeQuickLook"
+        preview.navigationItem.leftBarButtonItem = done
+        return UINavigationController(rootViewController: preview)
+    }
+
+    func updateUIViewController(_ controller: UINavigationController, context: Context) {}
+
+    func makeCoordinator() -> Coordinator { Coordinator(file: file) }
+
+    final class Coordinator: NSObject, QLPreviewControllerDataSource {
+        let file: PreviewFile
+
+        init(file: PreviewFile) { self.file = file }
+
+        func numberOfPreviewItems(in controller: QLPreviewController) -> Int { 1 }
+
+        func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> any QLPreviewItem {
+            file.url as NSURL
+        }
     }
 }

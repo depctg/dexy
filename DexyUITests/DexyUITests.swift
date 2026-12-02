@@ -216,7 +216,7 @@ final class DexyUITests: XCTestCase {
         for name in ["preview.png", "preview.pdf"] {
             openLivePreview(name, in: app, above: status)
             XCTAssertTrue(app.buttons["Share"].firstMatch.waitForExistence(timeout: 15), "Share in \(name)")
-            let close = app.buttons.matching(NSPredicate(format: "label IN %@", ["Close", "Done"])).firstMatch
+            let close = app.buttons["closeQuickLook"]
             XCTAssertTrue(close.waitForExistence(timeout: 5), "Dismiss \(name)")
             close.tap()
             XCTAssertTrue(app.buttons["searchMessages"].isHittable)
