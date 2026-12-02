@@ -366,7 +366,9 @@ Highlight completed end-of-turn replies. Show their elapsed work and completion 
 
 When Fold Completed Turn Activities is enabled, show one collapsed disclosure per ended turn with activity. Keep user messages and the final reply visible, and let search open matching activity. Leave ongoing turns expanded so readers can follow progress and act on requests.
 
-Render ordinary Codex Markdown while text streams in. Update styling at a bounded rate and fall back to live plain text for large replies. Apply the full renderer, including math and file previews, when the item completes.
+Show plain text as Codex streams. Apply the full Markdown renderer, including math and file previews, when the item completes.
+
+Show a compact end-of-turn marker when the server confirms an interruption. Keep the last partial reply visible and identify stops from the current client when they can be matched to a local Stop request.
 
 Give each command a Run row with a shortened command and its current status. Expanding the row shows the full command and output. Update the same row through completion.
 
@@ -392,7 +394,7 @@ Use a single composer surface with an attachment control on the left and a round
 
 Show a plain, content-width line of session information above the composer. Keep model, reasoning effort, context usage, and weekly usage on one line. Open the full details in a native sheet, including model and reasoning pickers when the backend advertises choices, goal state, working directory, and account. Apply generation choices to the next submitted message and show usage as text percentages.
 
-Use a subtle system background and a divider to separate the composer and status from the transcript. Show elapsed work beneath the status line while an active turn is known, including turns observed in read-only mode.
+Use a subtle system background and a divider to separate the composer and status from the transcript. Show elapsed work on a separate line above the session status while an active turn is known, including turns observed in read-only mode.
 
 Do not blindly mirror every Codex TUI command. Only expose commands that make sense in the mobile client.
 

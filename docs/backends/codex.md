@@ -24,6 +24,8 @@ When loading earlier history, explicit final replies and user messages are page 
 
 `turn/start` acknowledges submission before the turn is necessarily active. Dexy waits for `turn/started` before offering Stop, then uses `turn/interrupt` with the active turn ID. A completion event that arrives before the submission reply takes precedence. Sending a follow-up during an active turn uses `turn/steer` with the expected turn ID. Failed steering preserves the draft and attachments. [Codex app-server protocol](https://github.com/openai/codex/blob/main/codex-rs/app-server/README.md)
 
+`turn/interrupt` returns an empty acknowledgement. Dexy uses `turn/completed` with status `interrupted` to show the end-of-turn marker and attributes it to the current user when it matches a pending local Stop. Saved interruptions with completion evidence use a neutral marker because the saved turn carries no stopper identity.
+
 ## Transcript
 
 `DexyCore` opens configured targets through `BackendConnector` and exposes `AgentBackend`, shared session and event types, and Codex’s original frame bytes. The app consumes the shared contract. The Codex plugin interprets native items and known interaction details and displays a readable JSON fallback for unfamiliar events.
@@ -31,7 +33,7 @@ When loading earlier history, explicit final replies and user messages are page 
 | Backend message | App presentation |
 | --- | --- |
 | `item/completed` with `userMessage` | Full-width user text when all content parts are text |
-| `item/agentMessage/delta` and `agentMessage` | Throttled Markdown styling on streaming text up to 16 KiB, with full math, links, and previews applied on item completion |
+| `item/agentMessage/delta` and `agentMessage` | Plain text while streaming, with Markdown, math, links, and previews applied on item completion |
 | `item/reasoning/summaryTextDelta`, `reasoning`, and `sleep` | Timed block for the latest adjacent summaries and waits, attached to the immediate agent reply |
 | `item/started`, `item/commandExecution/outputDelta`, and completed command items | One Run row per command item, updated in place with status and output. The collapsed header shortens the command. The expanded row shows the full command, output, and exit code when available |
 | `fileChange` items, `item/fileChange/patchUpdated`, and `item/fileChange/outputDelta` | One expandable File Edits row for adjacent changes in a turn, with status and changed-line counts. The expanded row shows each patch and its output |
