@@ -16,7 +16,11 @@ Swipe actions call `thread/archive` or `thread/delete` for the selected thread I
 
 On CLI 0.172.0, `thread/resume` can return JSON-RPC error `-32600` with “already has an active writer” when another Codex process owns the same thread in the shared store. `thread/read` and the history endpoints can still return saved messages. Dexy follows the saved transcript on a read-only connection while this screen is open and offers to retry live access. Each refresh reconciles items by ID, paging back to the oldest unfinished activity if one is still visible in the transcript. Dexy reads turn timing as additional turns are saved. The adapter classifies the error before presentation and keeps raw rejection text out of diagnostics.
 
+A separate Codex process can reconstruct an in-progress turn as `interrupted` with no completion timestamp or duration. When the writer is another client, Dexy treats that saved status as provisional and polls turn summaries alongside history. It keeps the latest provisional turn expanded and shows the elapsed work until Codex reports a terminal result.
+
 History replies can exceed Foundation’s default 1 MiB WebSocket frame limit. Dexy accepts frames up to 16 MiB and bounds the unread event queue by count and bytes. History reads use a separate connection and retry oversized pages with a smaller limit.
+
+When loading earlier history, explicit final replies and user messages are page boundaries. Phase-less assistant text can be ambiguous in a partial page, so that history uses user messages as the boundary.
 
 `turn/start` acknowledges submission before the turn is necessarily active. Dexy waits for `turn/started` before offering Stop, then uses `turn/interrupt` with the active turn ID. A completion event that arrives before the submission reply takes precedence. Sending a follow-up during an active turn uses `turn/steer` with the expected turn ID. Failed steering preserves the draft and attachments. [Codex app-server protocol](https://github.com/openai/codex/blob/main/codex-rs/app-server/README.md)
 
@@ -27,7 +31,7 @@ History replies can exceed Foundation’s default 1 MiB WebSocket frame limit. D
 | Backend message | App presentation |
 | --- | --- |
 | `item/completed` with `userMessage` | Full-width user text when all content parts are text |
-| `item/agentMessage/delta` and `agentMessage` | Streaming text replaced by structured Markdown when the item completes |
+| `item/agentMessage/delta` and `agentMessage` | Throttled Markdown styling on streaming text up to 16 KiB, with full math, links, and previews applied on item completion |
 | `item/reasoning/summaryTextDelta`, `reasoning`, and `sleep` | Timed block for the latest adjacent summaries and waits, attached to the immediate agent reply |
 | `item/started`, `item/commandExecution/outputDelta`, and completed command items | One Run row per command item, updated in place with status and output. The collapsed header shortens the command. The expanded row shows the full command, output, and exit code when available |
 | `fileChange` items, `item/fileChange/patchUpdated`, and `item/fileChange/outputDelta` | One expandable File Edits row for adjacent changes in a turn, with status and changed-line counts. The expanded row shows each patch and its output |

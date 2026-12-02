@@ -366,7 +366,7 @@ Highlight completed end-of-turn replies. Show their elapsed work and completion 
 
 When Fold Completed Turn Activities is enabled, show one collapsed disclosure per ended turn with activity. Keep user messages and the final reply visible, and let search open matching activity. Leave ongoing turns expanded so readers can follow progress and act on requests.
 
-Render completed Codex Markdown with inline and block math, HTTPS links, and tables. Keep file links in the session preview flow.
+Render ordinary Codex Markdown while text streams in. Update styling at a bounded rate and fall back to live plain text for large replies. Apply the full renderer, including math and file previews, when the item completes.
 
 Give each command a Run row with a shortened command and its current status. Expanding the row shows the full command and output. Update the same row through completion.
 
@@ -374,7 +374,7 @@ Combine adjacent file edits in a turn into one expandable row. Show a short list
 
 Combine adjacent reasoning and waits as events arrive. While that block is the latest visible message, show the elapsed time and the current summary when available. Attach it to the immediately following agent message in the same turn. Drop the standalone block when any other visible action follows.
 
-Keep the transcript above the native composer and anchor the live transcript to its latest content while the reader is at the end. Preserve the reader’s position while reading or loading earlier messages.
+Keep the transcript above the native composer and anchor the live transcript to its latest content while the reader is at the end. Preserve the reader’s position while reading or loading earlier messages. Load Earlier Messages reaches the nearest preceding user message or final turn reply, and keeps any older items from the same page for the next load.
 
 ## Composer
 
@@ -391,6 +391,8 @@ Typing `/` should show commands provided by the active backend/session plugin.
 Use a single composer surface with an attachment control on the left and a round submission control on the right. Show progress while submission is pending. During an active turn, offer a follow-up when the draft has content and the backend can accept it. With an empty draft, offer Stop.
 
 Show a plain, content-width line of session information above the composer. Keep model, reasoning effort, context usage, and weekly usage on one line. Open the full details in a native sheet, including model and reasoning pickers when the backend advertises choices, goal state, working directory, and account. Apply generation choices to the next submitted message and show usage as text percentages.
+
+Use a subtle system background and a divider to separate the composer and status from the transcript. Show elapsed work beneath the status line while an active turn is known, including turns observed in read-only mode.
 
 Do not blindly mirror every Codex TUI command. Only expose commands that make sense in the mobile client.
 
