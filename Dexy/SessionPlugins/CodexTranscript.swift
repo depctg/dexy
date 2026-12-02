@@ -117,11 +117,11 @@ struct CodexTranscript: SessionPlugin {
     mutating func loadTurnTimings(_ turns: [BackendTurn]) {
         for turn in turns { recordSavedTurn(turn) }
         guard observesExternalWriter, let latest = turns.first else { return }
+        if latest.status == .running || isProvisionalInterruption(latest) {
+            trackActiveTurn(history.confirmedInterruption(in: latest.id) ? nil : latest.id)
+            return
+        }
         switch latest.status {
-        case .running:
-            trackActiveTurn(latest.id)
-        case .interrupted where isProvisionalInterruption(latest):
-            trackActiveTurn(latest.id)
         case .completed, .interrupted, .failed:
             trackActiveTurn(nil)
         default:
@@ -150,7 +150,7 @@ struct CodexTranscript: SessionPlugin {
 
     mutating func started(_ turn: BackendTurn) {
         history.recordTurn(turn)
-        if turn.status == .running, !completedTurns.contains(turn.id), activeTurnID == nil {
+        if turn.status == .running, !completedTurns.contains(turn.id), !history.confirmedInterruption(in: turn.id), activeTurnID == nil {
             trackActiveTurn(turn.id)
             if awaitingTurnStart == turn.id { awaitingTurnStart = nil }
         }
@@ -167,6 +167,25 @@ struct CodexTranscript: SessionPlugin {
         history.markInterruptedByUser(turnID)
     }
 
+    func interruptedReply(for turnID: String) -> InterruptedReply? { history.interruptedReply(for: turnID) }
+
+    mutating func restoreInterruptedReplies(_ replies: [InterruptedReply]) {
+        for reply in replies where history.interruptedReply(for: reply.turnID) == nil {
+            history.restoreInterruptedReply(reply, message: plugin.interpretMarkdown(reply.markdown))
+        }
+        if let activeTurnID, history.confirmedInterruption(in: activeTurnID) { trackActiveTurn(nil) }
+    }
+
+    private mutating func captureInterruptedReply(_ turn: BackendTurn) {
+        guard let id = history.lastAssistantItem(in: turn.id),
+              let text = assistantText[id], !text.isEmpty else { return }
+        let reply = InterruptedReply(turnID: turn.id, itemID: String(id.dropFirst(turn.id.count + 1)), markdown: text,
+                                     startedAt: turn.startedAt ?? history.startedAt(for: turn.id),
+                                     endedAt: turn.completedAt ?? .now, duration: turn.duration,
+                                     stoppedByUser: history.wasInterruptedByUser(turn.id))
+        history.restoreInterruptedReply(reply, message: plugin.interpretMarkdown(text))
+    }
+
     mutating func receive(_ received: BackendMessage, sessionID: String) {
         if let scope = received.sessionID, scope != sessionID { return }
         let id = itemID(received)
@@ -177,6 +196,7 @@ struct CodexTranscript: SessionPlugin {
             return
         case let .turnCompleted(turn, error):
             history.recordTurn(turn, live: true)
+            if turn.status == .interrupted { captureInterruptedReply(turn) }
             completedTurns.insert(turn.id)
             if activeTurnID == turn.id { trackActiveTurn(nil) }
             switch turn.status {
@@ -283,7 +303,12 @@ struct CodexTranscript: SessionPlugin {
                    case let .reasoning(streamed) = history[entry.id] {
                     entry.message = .reasoning(streamed)
                 }
-                assistantText.removeValue(forKey: entry.id)
+                if entry.role == .assistant, !entry.message.hasReplyText,
+                   let streamed = assistantText[entry.id], !streamed.isEmpty {
+                    entry.message = .streamingText(author: "Codex", body: streamed)
+                } else {
+                    assistantText.removeValue(forKey: entry.id)
+                }
                 planText.removeValue(forKey: entry.id)
                 reasoningParts.removeValue(forKey: entry.id)
                 fileChanges.removeValue(forKey: entry.id)

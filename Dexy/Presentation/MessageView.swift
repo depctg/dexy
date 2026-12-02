@@ -28,13 +28,7 @@ struct MessageView: View {
         case let .fileEdits(batches):
             fileEdits(batches)
         case let .turnInterrupted(interruption):
-            Label(interruption.title, systemImage: "stop.circle")
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(.fill.tertiary, in: .capsule)
-                .accessibilityIdentifier("turnInterruption")
+            TurnInterruptionLabel(interruption: interruption)
         case let .turnActivities(children):
             DisclosureGroup(isExpanded: $expandedActivities) {
                 LazyVStack(alignment: .leading, spacing: 16) {
@@ -358,6 +352,20 @@ struct MessageView: View {
         return result
     }
 
+}
+
+struct TurnInterruptionLabel: View {
+    let interruption: TurnInterruption
+
+    var body: some View {
+        Label(interruption.title, systemImage: "stop.circle")
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(.fill.tertiary, in: .capsule)
+            .accessibilityIdentifier("turnInterruption")
+    }
 }
 
 private extension FileEditBatch.Status {

@@ -32,6 +32,8 @@ class FixtureModel(BaseHTTPRequestHandler):
         if "Dexy selection fixture" in prompt:
             effort = (payload.get("reasoning") or {}).get("effort")
             text = f"Selected {payload.get('model')} at {effort}."
+        if "Dexy composer hold for stop" in prompt:
+            text = "**Interrupted reply** with details."
         live_reasoning = "Dexy live reasoning fixture" in prompt
         other_writer = "Dexy writer added a message while open." in prompt
         if live_reasoning:

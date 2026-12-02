@@ -395,6 +395,7 @@ final class LiveSession {
 
             async let observer: Void = receiveEvents(from: backend, threadID: thread.id, generation: id)
             async let externalTimings = observesExternalWriter ? try? backend.recentTurns(sessionID: thread.id, limit: 30) : nil
+            async let savedReplies = previousID == nil ? [] : loadInterruptedReplies(threadID: thread.id, generation: id)
             var cursor: String?
             var buffered: [BackendMessage] = []
             if previousID != nil {
@@ -436,10 +437,12 @@ final class LiveSession {
                 }
             }
             if let turns = await externalTimings, isCurrent(id) { stagedTranscript?.loadTurnTimings(turns) }
+            let restoredReplies = await savedReplies
             guard isCurrent(id), let initial = stagedTranscript else { return }
             if transcript.status.modelProvider != initial.status.modelProvider { pendingOptions = nil }
             self.thread = thread
             transcript = initial
+            transcript.restoreInterruptedReplies(restoredReplies)
             stagedTranscript = nil
             nextCursor = cursor
             earlierBuffer = buffered
@@ -538,6 +541,16 @@ final class LiveSession {
         recordProtocolError(error)
     }
 
+    private func loadInterruptedReplies(threadID: String, generation id: UUID) async -> [InterruptedReply] {
+        guard let store = diagnosticStore else { return [] }
+        do {
+            return try await store.interruptedReplies.replies(for: target, threadID: threadID)
+        } catch {
+            if isCurrent(id) { notice = "Couldn’t read interrupted replies saved on this device." }
+            return []
+        }
+    }
+
     private func receiveEvents(from backend: any AgentBackend, threadID: String, generation id: UUID) async {
         var quotaRefresh: Task<Void, Never>?
         defer { quotaRefresh?.cancel() }
@@ -576,6 +589,14 @@ final class LiveSession {
                     if previousProvider != transcript.status.modelProvider {
                         pendingOptions = nil
                         resetModelCatalog()
+                    }
+                }
+                if frame.sessionID == threadID, case let .turnCompleted(turn, _) = frame.event, turn.status == .interrupted,
+                   let reply = (stagedTranscript ?? transcript).interruptedReply(for: turn.id), let store = diagnosticStore {
+                    do {
+                        try await store.interruptedReplies.save(reply, for: target, threadID: threadID)
+                    } catch {
+                        if isCurrent(id) { notice = "Couldn’t save the interrupted reply on this device." }
                     }
                 }
                 guard frame.sessionID == nil else { continue }

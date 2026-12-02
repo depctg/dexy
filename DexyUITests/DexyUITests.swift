@@ -244,12 +244,17 @@ final class DexyUITests: XCTestCase {
         composer.typeText("Dexy composer hold for stop")
         app.buttons["Send"].tap()
         XCTAssertTrue(stop.waitForExistence(timeout: 8))
+        let streamingReply = app.staticTexts["**Interrupted reply** with details."]
+        XCTAssertTrue(streamingReply.waitForExistence(timeout: 5))
         stop.tap()
         XCTAssertTrue(app.buttons["Send"].waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["Send"].isEnabled)
         let interruption = app.descendants(matching: .any)["turnInterruption"].firstMatch
         XCTAssertTrue(interruption.waitForExistence(timeout: 8))
         XCTAssertEqual(interruption.label, "You stopped this turn")
+        let endedReply = app.staticTexts["Interrupted reply with details."]
+        XCTAssertTrue(endedReply.waitForExistence(timeout: 5))
+        XCTAssertFalse(streamingReply.exists)
         XCTAssertFalse(app.descendants(matching: .any)["composerWorking"].firstMatch.exists)
 
         app.terminate()
@@ -259,6 +264,15 @@ final class DexyUITests: XCTestCase {
         XCTAssertTrue(fold.waitForExistence(timeout: 5))
         fold.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
         XCTAssertEqual(fold.value as? String, "1")
+        app.terminate()
+        app.launch()
+        openSessionSearch(in: app, query: "Dexy shared TUI history fixture")
+        let stoppedSession = app.buttons["recentSession-\(tuiThread)"]
+        XCTAssertTrue(stoppedSession.waitForExistence(timeout: 12))
+        stoppedSession.tap()
+        XCTAssertTrue(endedReply.waitForExistence(timeout: 8))
+        XCTAssertTrue(interruption.exists)
+        XCTAssertEqual(interruption.label, "You stopped this turn")
         app.terminate()
         app.launch()
         openSessionSearch(in: app, query: "Dexy session with another writer")
@@ -317,6 +331,8 @@ final class DexyUITests: XCTestCase {
         add(screenshot)
         XCTAssertTrue(app.staticTexts["The reasoning fixture is complete."].waitForExistence(timeout: 10))
         XCTAssertFalse(thinking.exists)
+        let finished = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: working)
+        XCTAssertEqual(XCTWaiter.wait(for: [finished], timeout: 8), .completed)
     }
 
     @MainActor

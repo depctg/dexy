@@ -8,6 +8,7 @@ final class ServerStore {
     private static let storageKey = "targetServers"
     private let suiteName: String?
     private let keychain: TargetKeychain
+    let interruptedReplies: InterruptedReplyStore
     @ObservationIgnored private var targetLoad: Task<[TargetServer], Never>?
 
     private(set) var targets: [TargetServer] = []
@@ -18,9 +19,11 @@ final class ServerStore {
     private(set) var sessionRevision = 0
     var preferences: UserDefaults { Self.preferences(in: suiteName) }
 
-    init(suiteName: String? = nil, keychain: TargetKeychain = TargetKeychain()) {
+    init(suiteName: String? = nil, keychain: TargetKeychain = TargetKeychain(),
+         interruptedReplies: InterruptedReplyStore = InterruptedReplyStore()) {
         self.suiteName = suiteName
         self.keychain = keychain
+        self.interruptedReplies = interruptedReplies
     }
 
     func loadTargets() async {
@@ -82,6 +85,7 @@ final class ServerStore {
         diagnostics.removeValue(forKey: target.id)
         recentProtocolErrors.removeValue(forKey: target.id)
         revision += 1
+        try? await interruptedReplies.remove(for: target)
     }
 
     func recordProtocolError(_ error: BackendConnectionError, for target: TargetServer) {
@@ -119,6 +123,7 @@ final class ServerStore {
             if let problem = error as? BackendConnectionError { recordProtocolError(problem, for: target) }
             throw error
         }
+        if case .delete = action { try? await interruptedReplies.remove(for: target, threadID: id) }
         sessionRevision += 1
         await backend.close()
     }

@@ -158,7 +158,7 @@ struct LocalCodexTests {
         let thread = try await backend.createSession(workingDirectory: workspace)
         let turn = try await backend.send("Dexy integration wait", to: thread.id)
         #expect(turn.status == .queued)
-        #expect(try await completion(from: backend, turnID: turn.id, interruptThreadID: thread.id) == "interrupted")
+        #expect(try await completion(from: backend, turnID: turn.id, interruptThreadID: thread.id, interruptAfterReply: true) == "interrupted")
         let history = try await backend.history(for: thread, cursor: nil, limit: 30)
         var transcript = CodexTranscript()
         transcript.prepend(history.items)
@@ -373,15 +373,24 @@ struct LocalCodexTests {
         return observed
     }
 
-    private func completion(from backend: any AgentBackend, turnID: String?, interruptThreadID: String? = nil) async throws -> String {
+    private func completion(
+        from backend: any AgentBackend, turnID: String?, interruptThreadID: String? = nil, interruptAfterReply: Bool = false
+    ) async throws -> String {
         try await withThrowingTaskGroup(of: String.self) { group in
             group.addTask {
+                var requestedInterrupt = false
                 for try await frame in backend.events {
+                    if interruptAfterReply, !requestedInterrupt, let interruptThreadID, let turnID,
+                       frame.turnID == turnID, frame.sessionID == interruptThreadID, case .assistantTextDelta = frame.event {
+                        try await backend.interrupt(sessionID: interruptThreadID, turnID: turnID)
+                        requestedInterrupt = true
+                        continue
+                    }
                     let message = try CodexMessage(frame: frame.payload)
                     guard let turn = message.params?["turn"] as? [String: Any],
                           let notifiedID = turn["id"] as? String,
                           turnID == nil || notifiedID == turnID else { continue }
-                    if message.method == "turn/started", let interruptThreadID {
+                    if message.method == "turn/started", !interruptAfterReply, let interruptThreadID {
                         try await backend.interrupt(sessionID: interruptThreadID, turnID: notifiedID)
                     } else if message.method == "turn/completed", let status = turn["status"] as? String {
                         return status

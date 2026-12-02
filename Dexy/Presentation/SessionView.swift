@@ -112,6 +112,9 @@ struct SessionView<Footer: View>: View {
                         searchReveal: revealedResult?.row == entry.id ? revealedResult?.request : nil,
                         activitySearchTarget: revealedResult?.activity,
                         scrollToActivity: scrollToActivity)
+            if let interruption = entry.interruption {
+                TurnInterruptionLabel(interruption: interruption)
+            }
             if entry.workDuration != nil || entry.timestamp != nil {
                 HStack(spacing: 10) {
                     if let duration = entry.workDuration {

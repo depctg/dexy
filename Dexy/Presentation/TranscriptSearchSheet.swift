@@ -57,7 +57,7 @@ struct TranscriptSearchSheet: View {
     private var matches: [Match] {
         guard !term.isEmpty else { return [] }
         return entries.reversed().compactMap { entry in
-            let text = entry.message.searchableText
+            let text = [entry.message.searchableText, entry.interruption?.title].compactMap { $0 }.joined(separator: "\n")
             guard let range = text.range(of: term, options: [.caseInsensitive, .diacriticInsensitive], locale: .current) else {
                 return nil
             }

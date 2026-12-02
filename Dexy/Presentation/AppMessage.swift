@@ -25,6 +25,15 @@ indirect enum AppMessage: Equatable, Sendable {
         if case .turnInterrupted = self { return true }
         return false
     }
+
+    var hasReplyText: Bool {
+        switch self {
+        case let .text(_, body), let .streamingText(_, body): body.contains { !$0.isWhitespace }
+        case let .markdown(_, body): body.text.characters.contains { !$0.isWhitespace }
+        case let .group(messages): messages.contains(where: \.hasReplyText)
+        default: false
+        }
+    }
 }
 
 enum TurnInterruption: Equatable, Sendable {
@@ -103,7 +112,7 @@ struct TranscriptEntry: Identifiable, Equatable, Sendable {
     var message: AppMessage
     var role: Role? = nil
     var endsTurn = false
-    var preservesInterruptedReply = false
+    var interruption: TurnInterruption? = nil
     var completedTurnID: String? = nil
     var timestamp: Date? = nil
     var workDuration: Duration? = nil
@@ -117,7 +126,7 @@ extension TranscriptEntry {
 
         for entry in entries {
             guard let turn = entry.completedTurnID, entry.role != .user else { continue }
-            if entry.endsTurn || entry.preservesInterruptedReply {
+            if entry.endsTurn {
                 if closingRows[turn] == nil { closingRows[turn] = entry.id }
                 if case let .reply(reply) = entry.message {
                     var reasoning = reply.reasoning
@@ -139,7 +148,7 @@ extension TranscriptEntry {
             if entry.id == (closingRows[turn] ?? lastActivity[turn]) {
                 rows.append(.init(id: "activities/\(turn)", message: .turnActivities(children)))
             }
-            if entry.endsTurn || entry.preservesInterruptedReply {
+            if entry.endsTurn {
                 if case let .reply(reply) = entry.message { entry.message = reply.body }
                 rows.append(entry)
             }
