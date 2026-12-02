@@ -164,6 +164,7 @@ final class DexyUITests: XCTestCase {
         XCTAssertTrue(app.images["previewContent"].waitForExistence(timeout: 15))
         app.buttons["closePreview"].tap()
         XCTAssertTrue(app.navigationBars["Dexy shared TUI history fixture"].exists)
+        checkLiveReasoning(in: app, composer: composer)
 
         let addPhotos = app.buttons["composerAttachments"]
         XCTAssertTrue(addPhotos.isHittable)
@@ -204,6 +205,62 @@ final class DexyUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Dexy session with another writer"].exists)
         XCTAssertTrue(app.buttons["Retry Live Access"].exists)
         XCTAssertFalse(app.descendants(matching: .any)["sessionComposer"].firstMatch.exists)
+        archiveAndDeleteFixture(tuiThread, in: app)
+    }
+
+    @MainActor
+    private func checkLiveReasoning(in app: XCUIApplication, composer: XCUIElement) {
+        composer.tap()
+        composer.typeText("Dexy live reasoning fixture")
+        app.buttons["Send"].tap()
+        let thinking = app.staticTexts["Thinking"]
+        XCTAssertTrue(thinking.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Inspecting the fixture and checking the result."].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["The reasoning fixture is complete."].waitForExistence(timeout: 10))
+        XCTAssertFalse(thinking.exists)
+    }
+
+    @MainActor
+    private func archiveAndDeleteFixture(_ thread: String, in app: XCUIApplication) {
+        app.terminate()
+        app.launch()
+        openSessionSearch(in: app, query: "Dexy shared TUI history fixture")
+        let row = app.buttons["recentSession-\(thread)"]
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.swipeLeft()
+        let archive = app.buttons["Archive"]
+        XCTAssertTrue(archive.waitForExistence(timeout: 5))
+        archive.tap()
+        let disappears = NSPredicate(format: "exists == false")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: disappears, object: row)],
+                                       timeout: 10), .completed)
+
+        app.terminate()
+        app.launch()
+        let allSessions = app.buttons["All Sessions"]
+        XCTAssertTrue(allSessions.waitForExistence(timeout: 10))
+        for _ in 0..<5 where !allSessions.isHittable { app.collectionViews.firstMatch.swipeUp() }
+        allSessions.tap()
+        let archived = app.buttons["Archived Sessions"]
+        XCTAssertTrue(app.navigationBars["Sessions"].waitForExistence(timeout: 10))
+        for _ in 0..<12 where !archived.isHittable { app.collectionViews.firstMatch.swipeUp() }
+        XCTAssertTrue(archived.isHittable)
+        archived.tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.swipeLeft()
+        let delete = app.buttons["Delete"]
+        XCTAssertTrue(delete.waitForExistence(timeout: 5))
+        delete.tap()
+        let permanent = app.buttons["Delete Permanently"]
+        XCTAssertTrue(permanent.waitForExistence(timeout: 5))
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(row.exists)
+        row.swipeLeft()
+        delete.tap()
+        XCTAssertTrue(permanent.waitForExistence(timeout: 5))
+        permanent.tap()
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: disappears, object: row)],
+                                       timeout: 10), .completed)
     }
 
     @MainActor
@@ -287,6 +344,10 @@ final class DexyUITests: XCTestCase {
 
         let marker = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Reasoned for")).firstMatch
         XCTAssertTrue(marker.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["sentTime"].firstMatch.exists)
+        let turnTiming = app.descendants(matching: .any)["turnTiming"].firstMatch
+        XCTAssertTrue(turnTiming.exists)
+        XCTAssertTrue(turnTiming.label.contains("Worked for"))
         marker.tap()
         XCTAssertTrue(app.staticTexts["Check the build output and confirm that the summary matches the test results."]
             .waitForExistence(timeout: 5))

@@ -12,6 +12,8 @@ Home requests the five newest entries per target with `thread/list` and shows th
 
 Dexy creates sessions with `thread/start` and opens existing sessions with `thread/resume` and `excludeTurns: true`. The transcript reads `thread/items/list` in descending pages for paginated history and `thread/turns/list` with full items for legacy history. Archived sessions use `thread/read` and are displayed read-only.
 
+Swipe actions call `thread/archive` or `thread/delete` for the selected thread ID. Codex moves archived history into Archives and permanently deletes the selected thread when deletion succeeds. Dexy reloads the lists after the server acknowledges the action. [Codex app-server protocol](https://github.com/openai/codex/blob/main/codex-rs/app-server/README.md)
+
 On CLI 0.172.0, `thread/resume` can return JSON-RPC error `-32600` with “already has an active writer” when another Codex process owns the same thread in the shared store. `thread/read` and the history endpoints can still return saved messages. Dexy opens that history read-only and offers to retry live access. The adapter classifies the error before presentation and keeps raw rejection text out of diagnostics.
 
 History replies can exceed Foundation’s default 1 MiB WebSocket frame limit. Dexy accepts frames up to 16 MiB and bounds the unread event queue by count and bytes. History reads use a separate connection and retry oversized pages with a smaller limit.
@@ -26,7 +28,7 @@ History replies can exceed Foundation’s default 1 MiB WebSocket frame limit. D
 | --- | --- |
 | `item/completed` with `userMessage` | Full-width user text when all content parts are text |
 | `item/agentMessage/delta` and `agentMessage` | Streaming text replaced by structured Markdown when the item completes |
-| `item/reasoning/summaryTextDelta`, `reasoning`, and `sleep` | One expandable reasoning block for adjacent summaries and waits, folded into the final reply when it arrives |
+| `item/reasoning/summaryTextDelta`, `reasoning`, and `sleep` | Timed block for the latest adjacent summaries and waits, attached to the immediate agent reply |
 | `item/started`, `item/commandExecution/outputDelta`, and completed command items | One Run row per command item, updated in place with status and output. The collapsed header shortens the command. The expanded row shows the full command, output, and exit code when available |
 | Plans, file changes, tools, subagents, hooks, search, and review | Labeled activity, plan checklists, and inline results or highlighted diffs |
 | Image viewing and generation | Image activity with a preview when bytes or a server path are available |
@@ -36,7 +38,9 @@ History replies can exceed Foundation’s default 1 MiB WebSocket frame limit. D
 | Transport, catalog, and raw response notifications | Background handling for metadata and duplicate envelopes |
 | Unknown method, unknown item type, or unsupported shape | An identifiable label and readable JSON |
 
-The plugin combines reasoning and waits from the same turn segment in the next final reply, including when a Run separates the reasoning. A user follow-up starts a new segment within the same turn. Older phase-less assistant messages can also take reasoning. When the session has no later reply, the reasoning stays in the transcript. A reply shows elapsed time to its first response when timestamps or live observations provide it. Historical timings come from the item-list envelope or timestamps stored on the item. Timings can be absent in older sessions.
+The plugin attaches consecutive reasoning and waits to the next agent message in the same turn, including commentary. An intervening Run, tool, or user message clears the pending reasoning from presentation. A trailing reasoning block shows elapsed time and its latest available summary.
+
+Codex sends the `final_answer` phase and turn lifecycle timestamps. Dexy highlights the completed final reply and displays whole-turn timing when available. Opening an existing session loads recent turn timing on a separate connection using `thread/turns/list` without item bodies. Legacy phase-less history can identify a turn-ending reply from the last item in a completed turn. Historical item timestamps come from the item-list envelope or the stored item. When turn timing is absent, Dexy uses paired server timestamps or paired local observations to estimate elapsed work. Older history may lack timestamps.
 
 Tool startup, configuration import, and model-provider recovery update one notice per operation. Tool startup uses thread, environment, and server name to distinguish registrations. The latest notice displays readiness or the reported failure.
 

@@ -315,6 +315,8 @@ Avoid turning Home into an infrastructure dashboard.
 
 All Sessions groups open sessions by project directory and provides access to archives. Search from Recents or Sessions by title or project directory, including older pages.
 
+Swipe left on a saved session to archive or delete it when supported by the target. Deletion requires a confirmation. Archived sessions remain readable in Archives.
+
 ### Shared local Codex history
 
 When Dexy connects to a local app-server that uses the same Codex history store as the TUI, users must be able to find, read, and resume TUI-created sessions. Sessions created in Dexy must also appear in the TUI. Use the server's persisted history and page through both the thread list and the items within a session so older threads and turns remain accessible.
@@ -335,6 +337,7 @@ Example:
 You
 ────────────────────────────
 Please inspect scheduler.cc
+2:04 PM
 
 
 Run                  ✓ Completed
@@ -348,21 +351,22 @@ Run benchmark.py
 Reject                 Approve
 
 
-Reasoned for 11 sec             ›
+Reasoned for 2 sec              ›
 Codex
 ────────────────────────────
 There are two likely races...
+Worked for 14m 48s   2:19 PM
 ```
 
 Use native typography, spacing, materials, symbols, and separators rather than custom chrome.
 
 ## Transcript
 
-Give user and assistant messages distinct, full-width tinted surfaces. Search within the loaded transcript and let readers load earlier pages from the search interface.
+Highlight completed end-of-turn replies. Show their elapsed work and completion time, and show the sent time on user messages when timestamps are available. Search within the loaded transcript and let readers load earlier pages from the search interface.
 
 Give each command a Run row with a shortened command and its current status. Expanding the row shows the full command and output. Update the same row through completion.
 
-Combine adjacent reasoning and waits as events arrive. Fold the reasoning into a later final reply within the same turn segment. Mark the reply with its elapsed reasoning time when available and let readers expand the details. Leave reasoning visible on its own if the segment has no reply.
+Combine adjacent reasoning and waits as events arrive. While that block is the latest visible message, show the elapsed time and the current summary when available. Attach it to the immediately following agent message in the same turn. Drop the standalone block when any other visible action follows.
 
 Keep the transcript above the native composer and anchor the live transcript to its latest content while the reader is at the end. Preserve the reader’s position while reading or loading earlier messages.
 

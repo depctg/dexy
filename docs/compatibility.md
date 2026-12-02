@@ -4,10 +4,10 @@
 | --- | --- |
 | App target | iPhone, iOS 26.0 or later |
 | Development | Shared Xcode scheme, Xcode 27.1 or later |
-| Codex app-server | WebSocket handshake, paginated thread listing, create, resume, persisted history, text input, active-turn follow-ups, and interrupt. Verified with CLI 0.172.0 |
-| Home and Settings | Five recent sessions across saved targets, project directories, native full-width separators, and a searchable directory grouped by project. Includes archives, reachability, connection testing, and sanitized diagnostics |
+| Codex app-server | WebSocket handshake, paginated thread listing, create, resume, archive, delete, persisted history, text input, active-turn follow-ups, and interrupt. Verified with CLI 0.172.0 |
+| Home and Settings | Five recent sessions across saved targets, project directories, native full-width separators, and a searchable directory grouped by project. Includes swipe actions for archive and confirmed deletion, reachability, connection testing, and sanitized diagnostics |
 | Shared local history | Dexy lists, resumes, and pages through a real TUI-created session. The TUI opens a Dexy-created session. When another client owns live access, Dexy shows saved history and an explanation. Image-heavy history is paged down to fit the 16 MiB frame limit. A single native item or legacy turn must fit that limit |
-| Transcript | All 19 v2 transcript item types for Codex 0.172.0. Tinted user and assistant messages, search within loaded messages, expandable Run rows, combined reasoning and replies, and condensed lifecycle notices. Includes live plans, highlighted patches, and readable fallback |
+| Transcript | All 19 v2 transcript item types for Codex 0.172.0. Highlighted final replies with work and completion times, user timestamps when available, live reasoning with elapsed time, expandable Run rows, transcript search, and condensed lifecycle notices. Includes live plans, highlighted patches, and readable fallback |
 | Core package | UI-free `DexyCore` with one connector and one capability-based backend contract for the app and session plugins. Independent SwiftPM tests |
 | Networking | WSS or HTTPS endpoint, loopback WS for development, system proxy, HTTP CONNECT and SOCKS5 configuration, composable Access and Bearer credentials in Keychain |
 | Preview | Bundled and server-backed text, images, PDF, and supported Quick Look documents in a sheet on both displays |

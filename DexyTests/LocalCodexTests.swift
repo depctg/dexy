@@ -6,6 +6,30 @@ import Testing
 
 @Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["DEXY_LOCAL_CODEX_ENDPOINT"] != nil))
 struct LocalCodexTests {
+    @Test func archivesAndPermanentlyDeletesAPersistedSession() async throws {
+        let backend = try await connect()
+        let workspace = try #require(ProcessInfo.processInfo.environment["DEXY_LOCAL_CODEX_WORKSPACE"])
+        let session = try await backend.createSession(workingDirectory: workspace)
+        let turn = try await backend.send("Dexy archive and deletion fixture.", to: session.id)
+        let status = try await completion(from: backend, turnID: turn.id)
+        #expect(status == "completed")
+        let recent = try await backend.recentTurns(sessionID: session.id, limit: 1)
+        #expect(recent.first?.id == turn.id)
+        #expect(recent.first?.status == .completed)
+
+        try await backend.manageSession(.archive, id: session.id)
+        let archived = try await backend.listSessions(.init(archived: true, limit: 30))
+        #expect(archived.items.contains { $0.id == session.id })
+
+        try await backend.manageSession(.delete, id: session.id)
+        let remainingArchives = try await backend.listSessions(.init(archived: true, limit: 30))
+        #expect(!remainingArchives.items.contains { $0.id == session.id })
+        await #expect(throws: BackendConnectionError.self) {
+            try await backend.readSession(id: session.id)
+        }
+        await backend.close()
+    }
+
     @Test func readsSavedHistoryWhenAnotherClientOwnsTheWriter() async throws {
         let id = try #require(ProcessInfo.processInfo.environment["DEXY_LOCAL_CODEX_WRITER_ID"])
         let backend = try await connect()

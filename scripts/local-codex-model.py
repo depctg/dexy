@@ -32,6 +32,8 @@ class FixtureModel(BaseHTTPRequestHandler):
         if "Dexy selection fixture" in prompt:
             effort = (payload.get("reasoning") or {}).get("effort")
             text = f"Selected {payload.get('model')} at {effort}."
+        if "Dexy live reasoning fixture" in prompt:
+            text = "The reasoning fixture is complete."
         item = {
             "id": f"msg_{uuid.uuid4().hex}",
             "type": "message",
@@ -56,6 +58,8 @@ class FixtureModel(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
         try:
+            if "Dexy live reasoning fixture" in prompt:
+                self.stream_reasoning()
             self.event(type="response.output_item.added", item=item)
             if item["type"] == "message":
                 self.event(type="response.output_text.delta", delta=text)
@@ -73,6 +77,19 @@ class FixtureModel(BaseHTTPRequestHandler):
             })
         except (BrokenPipeError, ConnectionResetError):
             return
+
+    def stream_reasoning(self):
+        item = {"id": f"rs_{uuid.uuid4().hex}", "type": "reasoning", "summary": []}
+        self.event(type="response.output_item.added", item=item)
+        self.event(type="response.reasoning_summary_part.added", item_id=item["id"], summary_index=0,
+                   part={"type": "summary_text", "text": ""})
+        first, rest = "Inspecting the fixture", " and checking the result."
+        self.event(type="response.reasoning_summary_text.delta", item_id=item["id"], summary_index=0, delta=first)
+        time.sleep(2)
+        self.event(type="response.reasoning_summary_text.delta", item_id=item["id"], summary_index=0, delta=rest)
+        item["summary"] = [{"type": "summary_text", "text": first + rest}]
+        self.event(type="response.output_item.done", item=item)
+        time.sleep(4)
 
     @staticmethod
     def fixture_tool(prompt):
