@@ -34,7 +34,23 @@ struct CodexTranscriptHistory {
     private var entries: [TranscriptEntry] = []
     private var itemTimings: [String: ItemTiming] = [:]
     private var turnTimings: [String: TurnTiming] = [:]
-    private var reasoningRowIDs: [String: String] = [:]
+    private var groupRowIDs: [String: String] = [:]
+
+    var hasItems: Bool { entries.contains { itemTimings[$0.id] != nil } }
+
+    var oldestUnfinishedActivityID: String? {
+        entries.first { entry in
+            switch entry.message {
+            case let .run(run): run.status == .running
+            case let .fileEdits(batches): batches.first?.status == .editing
+            default: false
+            }
+        }?.id
+    }
+
+    func overlaps(_ ids: Set<String>) -> Bool {
+        entries.reversed().contains { ids.contains($0.id) }
+    }
 
     func presentation(activeTurn: String?) -> [TranscriptEntry] {
         let rows = groupedEntries(activeTurn: activeTurn)
@@ -151,14 +167,17 @@ struct CodexTranscriptHistory {
         }
     }
 
-    mutating func prepend(_ page: [TranscriptEntry]) {
+    mutating func prepend(_ page: [TranscriptEntry], newest: Bool = false) {
         var pageIDs: Set<String> = []
         let snapshot = page.filter { pageIDs.insert($0.id).inserted }
         guard !snapshot.isEmpty else { return }
+        if newest, !overlaps(pageIDs) {
+            entries.append(contentsOf: snapshot)
+            return
+        }
 
-        let previousIDs = Dictionary(uniqueKeysWithValues: groupedEntries().flatMap { row -> [(String, String)] in
-            guard case let .reasoning(reasoning) = row.message else { return [] }
-            return reasoning.steps.map { ($0.id, row.id) }
+        let previousIDs = Dictionary(uniqueKeysWithValues: groupedEntries().flatMap { row in
+            groupedItemIDs(row.message).map { ($0, row.id) }
         })
         let livePositions = Dictionary(uniqueKeysWithValues: entries.enumerated().map { ($0.element.id, $0.offset) })
         var merged: [TranscriptEntry] = []
@@ -171,7 +190,8 @@ struct CodexTranscriptHistory {
                     if !pageIDs.contains(live.id) { merged.append(live) }
                     liveIndex += 1
                 }
-                merged.append(reconcile(saved: saved, live: entries[position]))
+                let existing = entries[position]
+                merged.append(reconcile(saved: saved, live: existing, preferSaved: newest))
                 liveIndex = max(liveIndex, position + 1)
             } else {
                 merged.append(saved)
@@ -180,16 +200,16 @@ struct CodexTranscriptHistory {
         merged.append(contentsOf: entries.dropFirst(liveIndex).filter { !pageIDs.contains($0.id) })
         entries = merged
 
-        // Preserve a reasoning row's ID when an earlier page adds steps to its beginning.
-        reasoningRowIDs.removeAll()
-        var retained: Set<String> = []
-        for row in groupedEntries() {
-            guard case let .reasoning(reasoning) = row.message, let first = reasoning.steps.first else { continue }
-            if let previous = reasoning.steps.lazy.compactMap({ previousIDs[$0.id] }).first,
-               previous != row.id, retained.insert(previous).inserted {
-                reasoningRowIDs[first.id] = previous
-            } else {
-                retained.insert(row.id)
+        // Keep the displayed row ID when a page adds items to the beginning of a group.
+        groupRowIDs.removeAll()
+        let rows = groupedEntries()
+        var reserved = Set(rows.map(\.id))
+        for row in rows {
+            let items = groupedItemIDs(row.message)
+            guard let first = items.first else { continue }
+            if let previous = items.lazy.compactMap({ previousIDs[$0] }).first,
+               reserved.insert(previous).inserted {
+                groupRowIDs[first] = previous
             }
         }
     }
@@ -198,34 +218,65 @@ struct CodexTranscriptHistory {
         itemTimings.merge(previous.itemTimings) { current, _ in current }
         turnTimings.merge(previous.turnTimings) { current, _ in current }
         prepend(previous.entries)
-        reasoningRowIDs.merge(previous.reasoningRowIDs) { current, _ in current }
+        groupRowIDs.merge(previous.groupRowIDs) { current, _ in current }
     }
 
-    mutating func finishRuns(in turn: String, status: CommandRun.Status) {
+    mutating func finishActivities(in turn: String, completed: Bool) {
         for index in entries.indices where entries[index].id.hasPrefix("\(turn)/") {
-            guard case var .run(run) = entries[index].message, run.status == .running else { continue }
-            run.status = status
-            entries[index].message = .run(run)
+            switch entries[index].message {
+            case var .run(run) where run.status == .running:
+                run.status = completed ? .completed : .interrupted
+                entries[index].message = .run(run)
+            case var .fileEdits(batches) where batches.first?.status == .editing:
+                batches[0].status = completed ? .completed : .interrupted
+                entries[index].message = .fileEdits(batches)
+            default: break
+            }
         }
     }
 
-    private func reconcile(saved: TranscriptEntry, live: TranscriptEntry) -> TranscriptEntry {
+    private func reconcile(saved: TranscriptEntry, live: TranscriptEntry, preferSaved: Bool) -> TranscriptEntry {
         switch (saved.message, live.message) {
-        case (var .run(run), let .run(previous)) where run.status != .running:
+        case (var .run(run), let .run(previous)):
+            if run.status == .running, !preferSaved || previous.status != .running { return live }
             if run.output?.isEmpty != false { run.output = previous.output }
             return .init(id: saved.id, message: .run(run))
+        case let (.fileEdits(batches), .fileEdits(previous)):
+            guard let batch = batches.first, let earlier = previous.first else { return preferSaved ? saved : live }
+            let updates = preferSaved || batch.status != .editing ? batch.merging(earlier) : earlier.merging(batch)
+            return .init(id: saved.id, message: .fileEdits([updates]))
         case let (.reasoning(reasoning), .reasoning(previous)):
             return reasoning.summary == nil && previous.summary != nil ? live : saved
         case (.markdown, .text), (.group, .text):
             return saved
         default:
-            return live
+            return preferSaved ? saved : live
         }
     }
 
     private func groupedEntries(activeTurn: String? = nil) -> [TranscriptEntry] {
+        let turnDiffIDs = Set(entries.compactMap { entry -> String? in
+            guard case let .fileEdits(batches) = entry.message,
+                  batches.contains(where: { $0.changes.contains { !$0.diff.isEmpty || $0.destination != nil } }),
+                  let turn = itemTimings[entry.id]?.turnID else { return nil }
+            return "\(turn)/turn/diff/updated"
+        })
         var rows: [TranscriptEntry] = []
         for entry in entries {
+            if turnDiffIDs.contains(entry.id) { continue }
+            if case let .fileEdits(batches) = entry.message, var batch = batches.first {
+                batch.id = entry.id
+                if let last = rows.indices.last, case var .fileEdits(previous) = rows[last].message,
+                   let turn = itemTimings[entry.id]?.turnID, let earlier = previous.first,
+                   itemTimings[earlier.id]?.turnID == turn {
+                    previous.append(batch)
+                    rows[last].message = .fileEdits(previous)
+                } else {
+                    let id = groupRowIDs[entry.id] ?? "files/\(entry.id)"
+                    rows.append(.init(id: id, message: .fileEdits([batch])))
+                }
+                continue
+            }
             guard case var .reasoning(reasoning) = entry.message else {
                 rows.append(entry)
                 continue
@@ -237,7 +288,7 @@ struct CodexTranscriptHistory {
                 previous.steps.append(contentsOf: reasoning.steps)
                 rows[last].message = .reasoning(previous)
             } else {
-                let id = reasoningRowIDs[entry.id] ?? "reasoning/\(entry.id)"
+                let id = groupRowIDs[entry.id] ?? "reasoning/\(entry.id)"
                 rows.append(.init(id: id, message: .reasoning(reasoning)))
             }
         }
@@ -257,6 +308,14 @@ struct CodexTranscriptHistory {
             rows[index].message = .reasoning(reasoning)
         }
         return rows
+    }
+
+    private func groupedItemIDs(_ message: AppMessage) -> [String] {
+        switch message {
+        case let .reasoning(reasoning): reasoning.steps.map(\.id)
+        case let .fileEdits(batches): batches.map(\.id)
+        default: []
+        }
     }
 
     private func turnID(for reasoning: ReasoningBlock) -> String? {

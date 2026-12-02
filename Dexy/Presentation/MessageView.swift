@@ -8,6 +8,7 @@ struct MessageView: View {
     let openPreview: (AppPreview) -> Void
     var searchReveal: UUID?
     @State private var expandedRun = false
+    @State private var expandedFiles = false
 
     var body: some View {
         switch message {
@@ -21,6 +22,8 @@ struct MessageView: View {
             }
         case let .run(run):
             commandRun(run)
+        case let .fileEdits(batches):
+            fileEdits(batches)
         case let .reasoning(reasoning):
             ReasoningBlockView(reasoning: reasoning, searchReveal: searchReveal)
         case let .reply(reply):
@@ -199,20 +202,138 @@ struct MessageView: View {
         return "Reasoned for \(elapsed)"
     }
 
+    private func fileEdits(_ batches: [FileEditBatch]) -> some View {
+        let files = fileSummaries(batches)
+        return DisclosureGroup(isExpanded: $expandedFiles) {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(batches) { batch in
+                    ForEach(Array(batch.changes.enumerated()), id: \.offset) { _, change in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(change.path)
+                            if let destination = change.destination {
+                                Label(destination, systemImage: "arrow.turn.down.right")
+                            }
+                        }
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                        if !change.diff.isEmpty {
+                            code(change.kind == .update ? highlightedDiff(change.diff) : AttributedString(change.diff))
+                        }
+                    }
+                    if let output = batch.output, !output.isEmpty { code(output) }
+                }
+            }
+            .padding(.top, 8)
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                Label("File Edits", systemImage: "doc.badge.gearshape")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.blue)
+                ForEach(files.prefix(4)) { file in
+                    HStack {
+                        Text(file.path.split(separator: "/").last.map(String.init) ?? file.path).lineLimit(1)
+                            .truncationMode(.middle)
+                        Spacer(minLength: 8)
+                        fileStatus(file)
+                    }
+                    .font(.caption)
+                }
+                if files.count > 4 {
+                    Text("\(files.count - 4) more files")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else if files.isEmpty, let batch = batches.last {
+                    Text(batch.status.title).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .padding(12)
+        .background(.fill.tertiary, in: .rect(cornerRadius: 12))
+        .onChange(of: searchReveal, initial: true) {
+            if searchReveal != nil { expandedFiles = true }
+        }
+    }
+
+    private func fileStatus(_ file: FileSummary) -> some View {
+        HStack(spacing: 4) {
+            if file.status != .completed {
+                Text(file.status.title).foregroundStyle(file.status == .failed ? Color.red : .secondary)
+            } else {
+                if file.added > 0 { Text("+\(file.added)").foregroundStyle(.green) }
+                if file.removed > 0 { Text("−\(file.removed)").foregroundStyle(.red) }
+                if file.added == 0, file.removed == 0 {
+                    Text(file.moved ? "Moved" : "0 lines").foregroundStyle(.secondary)
+                }
+            }
+        }
+        .monospacedDigit()
+        .fixedSize()
+    }
+
+    private struct FileSummary: Identifiable {
+        let path: String
+        var status: FileEditBatch.Status
+        var moved = false
+        var added = 0
+        var removed = 0
+        var id: String { path }
+    }
+
+    private func fileSummaries(_ batches: [FileEditBatch]) -> [FileSummary] {
+        var paths: [String] = []
+        var summaries: [String: FileSummary] = [:]
+        for batch in batches {
+            for change in batch.changes {
+                let path = change.destination ?? change.path
+                if summaries[path] == nil { paths.append(path) }
+                var summary = summaries[path] ?? FileSummary(path: path, status: batch.status)
+                summary.status = batch.status
+                if change.destination != nil { summary.moved = true }
+                if batch.status == .completed {
+                    let counts = change.lineCounts
+                    summary.added += counts.added
+                    summary.removed += counts.removed
+                }
+                summaries[path] = summary
+            }
+        }
+        return paths.compactMap { summaries[$0] }
+    }
+
     private func highlightedDiff(_ diff: String) -> AttributedString {
         guard diff.utf8.count <= 64 * 1024 else { return AttributedString(diff) }
         var result = AttributedString()
+        var inHunk = false
         for (index, line) in diff.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
             if index > 0 { result.append(AttributedString("\n")) }
             var span = AttributedString(line)
-            if line.hasPrefix("+") && !line.hasPrefix("+++") { span.foregroundColor = .green }
-            if line.hasPrefix("-") && !line.hasPrefix("---") { span.foregroundColor = .red }
-            if line.hasPrefix("@@") { span.foregroundColor = .blue }
+            if line.hasPrefix("diff --git ") { inHunk = false }
+            if line.hasPrefix("@@") {
+                inHunk = true
+                span.foregroundColor = .blue
+            } else if inHunk, line.hasPrefix("+") {
+                span.foregroundColor = .green
+            } else if inHunk, line.hasPrefix("-") {
+                span.foregroundColor = .red
+            }
             result.append(span)
         }
         return result
     }
 
+}
+
+private extension FileEditBatch.Status {
+    var title: String {
+        switch self {
+        case .editing: "Editing"
+        case .completed: "Completed"
+        case .failed: "Failed"
+        case .declined: "Declined"
+        case .interrupted: "Interrupted"
+        }
+    }
 }
 
 private struct ReasoningBlockView: View {

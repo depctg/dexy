@@ -34,7 +34,10 @@ struct LiveSessionView: View {
                 ContentUnavailableView {
                     Label(issue.title, systemImage: "exclamationmark.circle")
                 } description: {
-                    Text(issue.detail)
+                    VStack(spacing: 4) {
+                        Text(issue.detail)
+                        savedHistoryStatus
+                    }
                 } actions: {
                     retryButton
                 }
@@ -62,11 +65,7 @@ struct LiveSessionView: View {
                     Text(issue.detail)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                    if session.readOnly {
-                        Text("Showing saved messages.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
+                    savedHistoryStatus
                     retryButton
                 }
                 .accessibilityElement(children: .contain)
@@ -91,6 +90,19 @@ struct LiveSessionView: View {
         .padding(.vertical, 7)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(uiColor: .systemBackground))
+    }
+
+    @ViewBuilder
+    private var savedHistoryStatus: some View {
+        if session.followsSavedHistory {
+            Text(session.savedRefreshFailed ? "Saved messages couldn’t refresh. Retrying…" : "Refreshing saved messages.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        } else if session.readOnly, !session.transcript.entries.isEmpty {
+            Text("Showing saved messages.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
     }
 
     private var retryButton: some View {

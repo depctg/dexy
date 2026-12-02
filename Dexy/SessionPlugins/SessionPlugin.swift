@@ -6,8 +6,12 @@ protocol SessionPlugin {
     var awaitingTurnStart: String? { get }
     var threadName: String? { get }
     var status: SessionStatus { get }
+    var hasSavedItems: Bool { get }
+    var oldestUnfinishedActivityID: String? { get }
 
     mutating func prepend(_ messages: [BackendMessage])
+    func overlapsSavedHistory(_ messages: [BackendMessage], at item: String?) -> Bool
+    mutating func refreshSavedHistory(_ messages: [BackendMessage])
     mutating func retainHistory(from previous: any SessionPlugin)
     mutating func loadTurnTimings(_ turns: [BackendTurn])
     mutating func loadInitialStatus(_ updates: [BackendStatusUpdate])

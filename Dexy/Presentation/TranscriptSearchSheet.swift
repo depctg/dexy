@@ -90,6 +90,11 @@ private extension AppMessage {
             }.joined(separator: "\n")
         case let .run(run):
             [run.command, run.output].compactMap { $0 }.joined(separator: "\n")
+        case let .fileEdits(batches):
+            batches.flatMap { batch in
+                batch.changes.flatMap { [$0.path, $0.destination ?? "", $0.diff] } + [batch.output ?? ""]
+            }
+                .joined(separator: "\n")
         case let .detail(detail):
             [detail.title, detail.summary, detail.output?.searchableText].compactMap { $0 }.joined(separator: "\n")
         case let .plan(title, explanation, steps):

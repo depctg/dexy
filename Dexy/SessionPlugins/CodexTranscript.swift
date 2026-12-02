@@ -13,6 +13,8 @@ struct CodexTranscript: SessionPlugin {
     private var liveStatusFields: Set<StatusField> = []
     private var history = CodexTranscriptHistory()
     var entries: [TranscriptEntry] { history.presentation(activeTurn: activeTurnID) }
+    var hasSavedItems: Bool { history.hasItems }
+    var oldestUnfinishedActivityID: String? { history.oldestUnfinishedActivityID }
     private(set) var activeTurnID: String?
     private(set) var awaitingTurnStart: String?
     private(set) var threadName: String?
@@ -44,7 +46,23 @@ struct CodexTranscript: SessionPlugin {
     }
 
     mutating func prepend(_ messages: [BackendMessage]) {
-        let earlier = messages.map { received -> TranscriptEntry in
+        let earlier = savedEntries(from: messages)
+        history.prepend(earlier)
+    }
+
+    func overlapsSavedHistory(_ messages: [BackendMessage], at item: String? = nil) -> Bool {
+        let ids = Set(messages.compactMap(itemID))
+        if let item { return ids.contains(item) }
+        return history.overlaps(ids)
+    }
+
+    mutating func refreshSavedHistory(_ messages: [BackendMessage]) {
+        let latest = savedEntries(from: messages)
+        history.prepend(latest, newest: true)
+    }
+
+    private mutating func savedEntries(from messages: [BackendMessage]) -> [TranscriptEntry] {
+        messages.map { received -> TranscriptEntry in
             guard let message = try? CodexMessage(frame: received.payload) else {
                 return TranscriptEntry(id: UUID().uuidString, message: .error("An earlier message couldn’t be read."))
             }
@@ -53,7 +71,6 @@ struct CodexTranscript: SessionPlugin {
             recordItemTiming(message, received: received, live: false)
             return entry
         }
-        history.prepend(earlier)
     }
 
     mutating func retainHistory(from previous: any SessionPlugin) {
@@ -94,8 +111,8 @@ struct CodexTranscript: SessionPlugin {
             completedTurns.insert(turn.id)
             if activeTurnID == turn.id { activeTurnID = nil }
             switch turn.status {
-            case .completed: history.finishRuns(in: turn.id, status: .completed)
-            case .interrupted, .failed: history.finishRuns(in: turn.id, status: .interrupted)
+            case .completed: history.finishActivities(in: turn.id, completed: true)
+            case .interrupted, .failed: history.finishActivities(in: turn.id, completed: false)
             default: break
             }
             if awaitingTurnStart == turn.id { awaitingTurnStart = nil }
@@ -268,20 +285,17 @@ struct CodexTranscript: SessionPlugin {
                 upsert(.init(id: itemID, message: rendered))
             }
         case "item/fileChange/patchUpdated":
-            guard let itemID else { return false }
+            guard let itemID, let turn = frame.turnID else { return false }
             updateFileChange(itemID, changes: params.objects("changes"))
-            upsert(.init(id: itemID, message: rendered))
+            history.recordTiming(id: itemID, turnID: turn, live: true)
+            upsertItem(.init(id: itemID, message: rendered))
         case "item/fileChange/outputDelta":
-            guard let itemID, case let .detail(detail) = rendered,
+            guard let itemID, let turn = frame.turnID, case let .detail(detail) = rendered,
                   case let .codeBlock(delta, _) = detail.output else { return false }
-            let id = "\(itemID)/output"
-            if case var .detail(output) = history[id],
-               case let .codeBlock(previous, _) = output.output {
-                output.output = .codeBlock(previous + delta)
-                upsert(.init(id: id, message: .detail(output)))
-            } else {
-                upsert(.init(id: id, message: rendered))
-            }
+            history.recordTiming(id: itemID, turnID: turn, live: true)
+            let previous: String? = if case let .fileEdits(batches) = history[itemID] { batches.first?.output } else { nil }
+            let batch = FileEditBatch(status: .editing, changes: [], output: (previous ?? "") + delta)
+            upsertItem(.init(id: itemID, message: .fileEdits([batch])))
         default:
             return false
         }
@@ -405,6 +419,11 @@ struct CodexTranscript: SessionPlugin {
     }
 
     private mutating func upsertItem(_ entry: TranscriptEntry) {
+        if case let .fileEdits(batches) = entry.message, let batch = batches.first,
+           case let .fileEdits(previous) = history[entry.id], let previous = previous.first {
+            upsert(.init(id: entry.id, message: .fileEdits([batch.merging(previous)])))
+            return
+        }
         guard case var .run(run) = entry.message else {
             upsert(entry)
             return

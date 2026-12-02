@@ -4,6 +4,7 @@ indirect enum AppMessage: Equatable, Sendable {
     case text(author: String, body: String)
     case markdown(author: String, body: AttributedString)
     case run(CommandRun)
+    case fileEdits([FileEditBatch])
     case reasoning(ReasoningBlock)
     case reply(AssistantReply)
     case detail(ActivityDetail)
@@ -92,6 +93,50 @@ struct CommandRun: Equatable, Sendable {
     var status: Status
     var output: String?
     var exitCode: Int?
+}
+
+struct FileEditBatch: Equatable, Sendable, Identifiable {
+    enum Status: Equatable, Sendable { case editing, completed, failed, declined, interrupted }
+
+    var id = ""
+    var status: Status
+    var changes: [FileEdit]
+    var output: String? = nil
+
+    func merging(_ previous: Self) -> Self {
+        var batch = self
+        if batch.status == .editing { batch.status = previous.status }
+        if batch.changes.isEmpty { batch.changes = previous.changes }
+        if batch.output == nil { batch.output = previous.output }
+        return batch
+    }
+}
+
+struct FileEdit: Equatable, Sendable {
+    enum Kind: Equatable, Sendable { case add, delete, update }
+
+    let path: String
+    let destination: String?
+    let diff: String
+    let kind: Kind
+
+    var lineCounts: (added: Int, removed: Int) {
+        guard !diff.isEmpty else { return (0, 0) }
+        if kind != .update {
+            let count = diff.components(separatedBy: "\n").count - (diff.hasSuffix("\n") ? 1 : 0)
+            return kind == .add ? (count, 0) : (0, count)
+        }
+        var inHunk = false
+        var added = 0
+        var removed = 0
+        for line in diff.split(separator: "\n") {
+            if line.hasPrefix("@@") { inHunk = true }
+            guard inHunk else { continue }
+            if line.hasPrefix("+") { added += 1 }
+            if line.hasPrefix("-") { removed += 1 }
+        }
+        return (added, removed)
+    }
 }
 
 struct ReasoningBlock: Equatable, Sendable {

@@ -65,12 +65,29 @@ extension CodexSessionPlugin {
     }
 
     func patches(_ changes: [[String: Any]], status: String?) -> AppMessage {
-        let paths = changes.compactMap { $0.string("path") }
-        let diffs = changes.compactMap { change -> AppMessage? in
-            guard let path = change.string("path"), let diff = change.string("diff") else { return nil }
-            return .detail(.init(kind: .file, title: path, output: .codeBlock(diff, isDiff: true)))
+        let edits = changes.compactMap { change -> FileEdit? in
+            guard let path = change.string("path") else { return nil }
+            let fileKind = change["kind"] as? [String: Any]
+            let kind: FileEdit.Kind = switch fileKind?.string("type") {
+            case "add": .add
+            case "delete": .delete
+            default: .update
+            }
+            let destination = fileKind?.string("move_path")
+            var diff = change["diff"] as? String ?? ""
+            if let destination {
+                let moveNote = "\n\nMoved to: \(destination)"
+                if diff.hasSuffix(moveNote) { diff.removeLast(moveNote.count) }
+            }
+            return FileEdit(path: path, destination: destination, diff: diff, kind: kind)
         }
-        return detail(.file, "File changes", summary: labeled(status) ?? paths.joined(separator: ", "), output: group(diffs))
+        let state: FileEditBatch.Status = switch status {
+        case "completed": .completed
+        case "failed": .failed
+        case "declined": .declined
+        default: .editing
+        }
+        return .fileEdits([.init(status: state, changes: edits)])
     }
 
     func hook(_ params: [String: Any]) -> AppMessage? {

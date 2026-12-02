@@ -23,6 +23,7 @@ final class LiveSession {
     private var activeTurnCheckError: String?
     private var receivedTurnState = false
     private var savedHistoryOnly = false
+    private(set) var savedRefreshFailed = false
     private(set) var nextCursor: String?
     private(set) var sendingReplies: Set<String> = []
     private(set) var images: [DraftImage] = []
@@ -40,6 +41,7 @@ final class LiveSession {
     @ObservationIgnored private var generationSettingsRevision = 0
     @ObservationIgnored private var modelLoadID = UUID()
     @ObservationIgnored private var stagedTranscript: (any SessionPlugin)?
+    @ObservationIgnored private var savedFinishedTurns: Set<String> = []
 
     init(target: TargetServer, threadID: String?, title: String, archived: Bool) {
         self.target = target
@@ -51,6 +53,7 @@ final class LiveSession {
 
     var title: String { transcript.threadName ?? thread?.displayTitle ?? initialTitle }
     var readOnly: Bool { archived || savedHistoryOnly }
+    var followsSavedHistory: Bool { connected && savedHistoryOnly }
     var openIssue: SessionOpenIssue? {
         openingIssue ?? activeTurnCheckError.map { .init(title: "Couldn’t check the active turn", detail: $0) }
     }
@@ -188,6 +191,8 @@ final class LiveSession {
         sendingReplies.removeAll()
         loadingEarlier = false
         notice = nil
+        savedRefreshFailed = false
+        savedFinishedTurns.removeAll()
         openingIssue = nil
         activeTurnCheckError = nil
         receivedTurnState = false
@@ -382,11 +387,16 @@ final class LiveSession {
                     cursor = page.nextCursor
                 } catch {
                     guard isCurrent(id) else { return }
-                    reportOpenIssue("Couldn’t load saved messages", error: error)
+                    if savedHistoryOnly {
+                        savedRefreshFailed = true
+                        recordProtocolError(error)
+                    } else {
+                        reportOpenIssue("Couldn’t load saved messages", error: error)
+                    }
                     if self.thread?.id == thread.id {
                         stagedTranscript?.retainHistory(from: transcript)
                         cursor = nextCursor
-                    } else if readOnly {
+                    } else if !savedHistoryOnly && readOnly {
                         return
                     }
                 }
@@ -416,14 +426,70 @@ final class LiveSession {
             capabilities = backend.capabilities
             connected = true
             connecting = false
+            async let savedUpdates: Void = savedHistoryOnly ? followSavedHistory(backend, session: thread, generation: id) : ()
             async let timings = previousID == nil ? nil : try? backend.recentTurns(sessionID: thread.id, limit: 30)
             let status = await backend.initialStatus(sessionID: thread.id)
             if isCurrent(id) { transcript.loadInitialStatus(status) }
-            if let turns = await timings, isCurrent(id) { transcript.loadTurnTimings(turns) }
+            if let turns = await timings, isCurrent(id) { loadSavedTurnTimings(turns) }
             await observer
+            await savedUpdates
         } catch {
             if isCurrent(id) {
                 reportOpenIssue(previousFailureTitle, error: error)
+            }
+        }
+    }
+
+    private func followSavedHistory(_ backend: any AgentBackend, session: BackendSession, generation id: UUID) async {
+        while isCurrent(id) {
+            do {
+                try await Task.sleep(for: .seconds(3))
+                guard isCurrent(id) else { return }
+                try await refreshSavedHistory(backend, session: session, generation: id)
+                if isCurrent(id) { savedRefreshFailed = false }
+            } catch {
+                guard isCurrent(id) else { return }
+                savedRefreshFailed = true
+            }
+        }
+    }
+
+    private func refreshSavedHistory(_ backend: any AgentBackend, session: BackendSession, generation id: UUID) async throws {
+        var pages: [[BackendMessage]] = []
+        var visited: Set<String> = []
+        var cursor: String?
+        let unfinished = transcript.oldestUnfinishedActivityID
+        repeat {
+            let page = try await backend.history(for: session, cursor: cursor, limit: 30)
+            guard isCurrent(id) else { return }
+            pages.append(page.items)
+            if !transcript.hasSavedItems {
+                nextCursor = page.nextCursor
+                break
+            }
+            if transcript.overlapsSavedHistory(page.items, at: unfinished) { break }
+            cursor = page.nextCursor.flatMap { visited.insert($0).inserted ? $0 : nil }
+        } while cursor != nil
+
+        transcript.refreshSavedHistory(pages.reversed().flatMap { $0 })
+        let recentItems = pages.first ?? []
+        addSavedFinishedTurns(recentItems.compactMap(\.historyTurn))
+        if recentItems.compactMap(\.turnID).contains(where: { !savedFinishedTurns.contains($0) }),
+           let turns = try? await backend.recentTurns(sessionID: session.id, limit: 30), isCurrent(id) {
+            loadSavedTurnTimings(turns)
+        }
+    }
+
+    private func loadSavedTurnTimings(_ turns: [BackendTurn]) {
+        transcript.loadTurnTimings(turns)
+        if savedHistoryOnly { addSavedFinishedTurns(turns) }
+    }
+
+    private func addSavedFinishedTurns(_ turns: [BackendTurn]) {
+        for turn in turns {
+            switch turn.status {
+            case .completed, .failed, .interrupted: savedFinishedTurns.insert(turn.id)
+            default: break
             }
         }
     }
