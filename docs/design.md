@@ -364,6 +364,10 @@ Use native typography, spacing, materials, symbols, and separators rather than c
 
 Highlight completed end-of-turn replies. Show their elapsed work and completion time, and show the sent time on user messages when timestamps are available. Search within the loaded transcript and let readers load earlier pages from the search interface.
 
+When Fold Completed Turn Activities is enabled, show one collapsed disclosure per ended turn with activity. Keep user messages and the final reply visible, and let search open matching activity. Leave ongoing turns expanded so readers can follow progress and act on requests.
+
+Render completed Codex Markdown with inline and block math, HTTPS links, and tables. Keep file links in the session preview flow.
+
 Give each command a Run row with a shortened command and its current status. Expanding the row shows the full command and output. Update the same row through completion.
 
 Combine adjacent file edits in a turn into one expandable row. Show a short list of file names with Editing, line counts, or a failure status. Expanding the row reveals full paths, diffs, and tool output.
@@ -483,6 +487,10 @@ authentication
 proxy
 connection test
 ```
+
+### Sessions
+
+Fold Completed Turn Activities is off by default and applies to every session.
 
 ### Diagnostics
 
