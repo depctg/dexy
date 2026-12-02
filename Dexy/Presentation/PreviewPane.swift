@@ -16,6 +16,7 @@ struct FilePreviewPresenter: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .disabled(selection != nil)
             .overlay {
                 if selection != nil {
                     VStack(spacing: 12) {

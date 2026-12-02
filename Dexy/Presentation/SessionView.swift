@@ -35,7 +35,7 @@ struct SessionView<Footer: View>: View {
                         Label("Search Messages", systemImage: "magnifyingglass")
                     }
                     .accessibilityIdentifier("searchMessages")
-                    .disabled(entries.isEmpty && loadEarlier == nil)
+                    .disabled(preview != nil || (entries.isEmpty && loadEarlier == nil))
                 }
             }
             .modifier(FilePreviewPresenter(selection: $preview, loadRemote: loadRemotePreview))
