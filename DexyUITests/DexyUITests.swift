@@ -499,7 +499,11 @@ final class DexyUITests: XCTestCase {
     private func returnToStatus(in app: XCUIApplication) {
         let status = app.navigationBars["Session Status"]
         if status.waitForExistence(timeout: 2) { return }
-        app.buttons["BackButton"].firstMatch.tap()
+        guard let back = app.buttons.matching(identifier: "BackButton").allElementsBoundByIndex.first(where: \.isHittable) else {
+            XCTFail("The visible status page has no Back button.")
+            return
+        }
+        back.tap()
         XCTAssertTrue(status.waitForExistence(timeout: 5))
     }
 
