@@ -156,6 +156,8 @@ interrupt
 receive messages
 reply to session interactions
 retrieve session resources
+read and update session settings
+list session commands
 run an advertised session command
 close the connection
 ```
@@ -378,6 +380,10 @@ Combine adjacent reasoning and waits as events arrive. While that block is the l
 
 Keep the transcript above the native composer and anchor the live transcript to its latest content while the reader is at the end. Preserve the reader’s position while reading or loading earlier messages. Load Earlier Messages reaches the nearest preceding user message or final turn reply, and keeps any older items from the same page for the next load.
 
+Measure loaded transcript rows so the native scroll indicator follows the actual content height during scrolling. Format code and diffs when their disclosure is open. Retain loaded pages when reconnecting after the app returns to the foreground and fetch through the last known messages.
+
+Offer a per-session turn alert in the toolbar, off by default. When the open session is working as the app enters the background, request limited iOS background execution and deliver a local alert if Dexy sees that turn finish. Foreground reconnection recovers the transcript after suspension. Delivery during suspension would require server-side push support.
+
 ## Composer
 
 Support:
@@ -392,11 +398,11 @@ Typing `/` should show commands provided by the active backend/session plugin.
 
 Use a single composer surface with an attachment control on the left and a round submission control on the right. Show progress while submission is pending. During an active turn, offer a follow-up when the draft has content and the backend can accept it. With an empty draft, offer Stop.
 
-Show a plain, content-width line of session information above the composer. Keep model, reasoning effort, context usage, and weekly usage on one line. Open the full details in a native sheet, including model and reasoning pickers when the backend advertises choices, goal state, working directory, and account. Apply generation choices to the next submitted message and show usage as text percentages.
+Show a plain, content-width line of session information above the composer. Keep model, reasoning effort, context usage, and weekly usage on one line. Open the full details in a native sheet, including goal state, working directory, permission profile, approval policy, and account. Offer model, reasoning, and workspace controls when the backend supports them. Apply generation choices to the next submitted message and show usage as text percentages.
 
 Use a subtle system background and a divider to separate the composer and status from the transcript. Show elapsed work on a separate line above the session status while an active turn is known, including turns observed in read-only mode.
 
-Do not blindly mirror every Codex TUI command. Only expose commands that make sense in the mobile client.
+Each backend supplies a command catalog with argument requirements and dispatches the commands it can execute. The app renders the catalog and routes commands for opening its own session controls.
 
 ## Interactive messages
 
