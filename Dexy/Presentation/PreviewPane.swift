@@ -31,7 +31,11 @@ struct FilePreviewPresenter: ViewModifier {
                 if let selection { await load(selection) }
             }
             .sheet(item: $sheet) { $0 }
-            .fullScreenCover(item: $file) { QuickLookPreview(file: $0) }
+            .fullScreenCover(item: $file) {
+                QuickLookPreview(file: $0)
+                    // Let UIKit manage the safe area so the preview toolbar can reach the Duo's vertical bar.
+                    .ignoresSafeArea(.container)
+            }
     }
 
     private func load(_ request: PreviewSelection) async {

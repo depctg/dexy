@@ -16,6 +16,6 @@
 
 Verified with Xcode 27.2 and Codex CLI 0.172.0 on iOS 27.1 at the standard text size. The iPhone Duo outer-display checks cover project and transcript search, read-only history with a second Codex writer, Run and reasoning disclosures, follow-up and interrupt, model and effort settings, shared TUI history, and server-backed text and PNG previews. Earlier checks also covered multi-photo selection and previews on the Duo inner display. A dark-appearance smoke test opened a Quick Look image on the Duo outer display, kept it open while unfolding and refolding the simulator, and dismissed it back to the conversation. A mixed Run and File Edits transcript was scrolled across both Duo displays, with both disclosures preserved through unfolding and refolding.
 
-A focused PNG preview test checked that Done stays on the right when unfolding and refolding the Duo simulator, and that tapping it returns to the conversation.
+A focused PNG preview test checked that Done aligns with the conversation’s Search button in the folded Duo’s vertical toolbar, remains available when unfolded, and returns to the conversation after refolding.
 
 For layout changes, check the conversation with and without an open preview in compact and expanded size classes, including the Duo fold transition. Check light and dark appearance at the standard iOS text size.
