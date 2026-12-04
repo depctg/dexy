@@ -31,18 +31,20 @@ struct MessageView: View {
             TurnInterruptionLabel(interruption: interruption)
         case let .turnActivities(children):
             DisclosureGroup(isExpanded: $expandedActivities) {
-                LazyVStack(alignment: .leading, spacing: 16) {
-                    ForEach(children) { child in
-                        MessageView(message: child.message, interactions: interactions, inputDraft: inputDraft, openPreview: openPreview,
-                                    searchReveal: activitySearchTarget == child.id ? searchReveal : nil)
-                            .id(child.id)
+                if expandedActivities {
+                    VStack(alignment: .leading, spacing: 16) {
+                        ForEach(children) { child in
+                            MessageView(message: child.message, interactions: interactions, inputDraft: inputDraft, openPreview: openPreview,
+                                        searchReveal: activitySearchTarget == child.id ? searchReveal : nil)
+                                .id(child.id)
+                        }
                     }
-                }
-                .padding(.top, 12)
-                .task(id: expandedActivities ? searchReveal : nil) {
-                    guard expandedActivities, searchReveal != nil, let target = activitySearchTarget else { return }
-                    await Task.yield()
-                    if !Task.isCancelled { scrollToActivity?(target) }
+                    .padding(.top, 12)
+                    .task(id: expandedActivities ? searchReveal : nil) {
+                        guard expandedActivities, searchReveal != nil, let target = activitySearchTarget else { return }
+                        await Task.yield()
+                        if !Task.isCancelled { scrollToActivity?(target) }
+                    }
                 }
             } label: {
                 Label("Turn Activity", systemImage: "list.bullet")
@@ -79,7 +81,7 @@ struct MessageView: View {
                 }
             }
         case let .codeBlock(text, isDiff):
-            if isDiff { code(highlightedDiff(text)) } else { code(text) }
+            code(text, style: isDiff ? .diff : .plain)
         case let .approval(command, reason, prompt):
             entry(prompt?.title ?? "Approval request") {
                 if let reason { Text(reason) }
@@ -164,43 +166,26 @@ struct MessageView: View {
         }
     }
 
-    private func code(_ text: String) -> some View {
-        code(AttributedString(text))
-    }
-
-    private func code(_ text: AttributedString, background: Color = Color(uiColor: .tertiarySystemFill)) -> some View {
-        Text(text)
-            .font(.callout.monospaced())
-            .textSelection(.enabled)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(12)
-            .background(background, in: .rect(cornerRadius: 10))
-    }
-
-    private func shellCommand(_ command: String) -> AttributedString {
-        var prompt = AttributedString("$ ")
-        prompt.foregroundColor = .blue
-        let prefix = command.prefix(while: { !$0.isWhitespace })
-        var executable = AttributedString(prefix)
-        executable.foregroundColor = .blue
-        executable.inlinePresentationIntent = .stronglyEmphasized
-        return prompt + executable + AttributedString(command.dropFirst(prefix.count))
+    private func code(_ text: String, style: TranscriptCode.Style = .plain) -> some View {
+        TranscriptCode(text: text, style: style).equatable()
     }
 
     private func commandRun(_ run: CommandRun) -> some View {
         DisclosureGroup(isExpanded: $expandedRun) {
-            VStack(alignment: .leading, spacing: 8) {
-                code(shellCommand(run.command), background: .blue.opacity(0.08))
-                if let output = run.output, !output.isEmpty {
-                    code(output)
+            if expandedRun {
+                VStack(alignment: .leading, spacing: 8) {
+                    code(run.command, style: .command)
+                    if let output = run.output, !output.isEmpty {
+                        code(output)
+                    }
+                    if let exitCode = run.exitCode {
+                        Text("Exit code \(exitCode)").font(.caption).foregroundStyle(.secondary)
+                    } else if run.status == .completed, run.output?.isEmpty != false {
+                        Text("No output").font(.caption).foregroundStyle(.secondary)
+                    }
                 }
-                if let exitCode = run.exitCode {
-                    Text("Exit code \(exitCode)").font(.caption).foregroundStyle(.secondary)
-                } else if run.status == .completed, run.output?.isEmpty != false {
-                    Text("No output").font(.caption).foregroundStyle(.secondary)
-                }
+                .padding(.top, 8)
             }
-            .padding(.top, 8)
         } label: {
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
@@ -235,26 +220,28 @@ struct MessageView: View {
     private func fileEdits(_ batches: [FileEditBatch]) -> some View {
         let files = fileSummaries(batches)
         return DisclosureGroup(isExpanded: $expandedFiles) {
-            VStack(alignment: .leading, spacing: 8) {
-                ForEach(batches) { batch in
-                    ForEach(Array(batch.changes.enumerated()), id: \.offset) { _, change in
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(change.path)
-                            if let destination = change.destination {
-                                Label(destination, systemImage: "arrow.turn.down.right")
+            if expandedFiles {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(batches) { batch in
+                        ForEach(Array(batch.changes.enumerated()), id: \.offset) { _, change in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(change.path)
+                                if let destination = change.destination {
+                                    Label(destination, systemImage: "arrow.turn.down.right")
+                                }
+                            }
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                            if !change.diff.isEmpty {
+                                code(change.diff, style: change.kind == .update ? .diff : .plain)
                             }
                         }
-                        .font(.caption.monospaced())
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                        if !change.diff.isEmpty {
-                            code(change.kind == .update ? highlightedDiff(change.diff) : AttributedString(change.diff))
-                        }
+                        if let output = batch.output, !output.isEmpty { code(output) }
                     }
-                    if let output = batch.output, !output.isEmpty { code(output) }
                 }
+                .padding(.top, 8)
             }
-            .padding(.top, 8)
         } label: {
             VStack(alignment: .leading, spacing: 4) {
                 Label("File Edits", systemImage: "doc.badge.gearshape")
@@ -330,6 +317,43 @@ struct MessageView: View {
         }
         return paths.compactMap { summaries[$0] }
     }
+}
+
+private struct TranscriptCode: View, Equatable {
+    enum Style: Equatable { case plain, command, diff }
+
+    let text: String
+    let style: Style
+
+    var body: some View {
+        content
+            .font(.callout.monospaced())
+            .textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+            .background(
+                style == .command ? .blue.opacity(0.08) : Color(uiColor: .tertiarySystemFill),
+                in: .rect(cornerRadius: 10)
+            )
+    }
+
+    private var content: Text {
+        switch style {
+        case .plain: Text(verbatim: text)
+        case .command: Text(shellCommand(text))
+        case .diff: Text(highlightedDiff(text))
+        }
+    }
+
+    private func shellCommand(_ command: String) -> AttributedString {
+        var prompt = AttributedString("$ ")
+        prompt.foregroundColor = .blue
+        let prefix = command.prefix(while: { !$0.isWhitespace })
+        var executable = AttributedString(prefix)
+        executable.foregroundColor = .blue
+        executable.inlinePresentationIntent = .stronglyEmphasized
+        return prompt + executable + AttributedString(command.dropFirst(prefix.count))
+    }
 
     private func highlightedDiff(_ diff: String) -> AttributedString {
         guard diff.utf8.count <= 64 * 1024 else { return AttributedString(diff) }
@@ -351,7 +375,6 @@ struct MessageView: View {
         }
         return result
     }
-
 }
 
 struct TurnInterruptionLabel: View {
@@ -448,7 +471,6 @@ private struct ReasoningBlockView: View {
             .font(.caption.monospacedDigit())
             .foregroundStyle(.secondary)
     }
-
 }
 
 private extension CommandRun.Status {
@@ -494,5 +516,4 @@ private extension ActivityDetail.Kind {
         case .review: .orange
         case .session: .secondary
         }
-    }
-}
+    }}

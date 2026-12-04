@@ -193,22 +193,36 @@ struct FileEdit: Equatable, Sendable {
     let diff: String
     let kind: Kind
 
-    var lineCounts: (added: Int, removed: Int) {
-        guard !diff.isEmpty else { return (0, 0) }
-        if kind != .update {
-            let count = diff.components(separatedBy: "\n").count - (diff.hasSuffix("\n") ? 1 : 0)
-            return kind == .add ? (count, 0) : (0, count)
-        }
-        var inHunk = false
+    struct LineCounts: Equatable, Sendable {
         var added = 0
         var removed = 0
-        for line in diff.split(separator: "\n") {
-            if line.hasPrefix("@@") { inHunk = true }
-            guard inHunk else { continue }
-            if line.hasPrefix("+") { added += 1 }
-            if line.hasPrefix("-") { removed += 1 }
+    }
+
+    let lineCounts: LineCounts
+
+    init(path: String, destination: String?, diff: String, kind: Kind) {
+        self.path = path
+        self.destination = destination
+        self.diff = diff
+        self.kind = kind
+        lineCounts = Self.countLines(in: diff, kind: kind)
+    }
+
+    private static func countLines(in diff: String, kind: Kind) -> LineCounts {
+        guard !diff.isEmpty else { return LineCounts() }
+        if kind != .update {
+            let count = diff.utf8.reduce(diff.utf8.last == 10 ? 0 : 1) { $0 + ($1 == 10 ? 1 : 0) }
+            return kind == .add ? .init(added: count) : .init(removed: count)
         }
-        return (added, removed)
+        var counts = LineCounts()
+        var inHunk = false
+        for line in diff.utf8.split(separator: 10) {
+            if line.starts(with: [64, 64]) { inHunk = true }
+            guard inHunk else { continue }
+            if line.first == 43 { counts.added += 1 }
+            if line.first == 45 { counts.removed += 1 }
+        }
+        return counts
     }
 }
 
