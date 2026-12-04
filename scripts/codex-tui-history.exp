@@ -9,7 +9,7 @@ if {[llength $argv] == 3} {
     spawn -noecho codex -c $fixture_config resume $thread --no-alt-screen --remote $endpoint --remote-auth-token-env DEXY_FIXTURE_BEARER -C $workspace
     set expected "Dexy created this thread from the simulator."
 } else {
-    spawn -noecho codex -c $fixture_config --no-alt-screen --remote $endpoint --remote-auth-token-env DEXY_FIXTURE_BEARER -C $workspace "Dexy shared TUI history fixture"
+    spawn -noecho codex -c $fixture_config --no-alt-screen --remote $endpoint --remote-auth-token-env DEXY_FIXTURE_BEARER -C $workspace $env(DEXY_TUI_FIXTURE_PROMPT)
     set expected "Dexy fixture response from local Codex."
 }
 expect {

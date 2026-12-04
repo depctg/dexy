@@ -92,14 +92,19 @@ if $local_codex; then
         tail -20 "$dexy_local_dir/server.log" >&2
         exit 1
     fi
-    if ! env -u OPENAI_API_KEY -u CODEX_API_KEY -u CODEX_INTERNAL_ORIGINATOR_OVERRIDE \
-        CODEX_HOME="$dexy_local_dir/state" DEXY_FIXTURE_BEARER="$(cat "$dexy_local_dir/token")" \
-        /usr/bin/expect scripts/codex-tui-history.exp "$dexy_endpoint" "$dexy_local_dir/workspace" \
-        > "$dexy_local_dir/tui.log" 2>&1; then
-        printf '%s\n' 'The Codex TUI could not seed a shared session.' >&2
-        tail -12 "$dexy_local_dir/tui.log" >&2
-        exit 1
-    fi
+    seed_tui_fixture() {
+        if ! env -u OPENAI_API_KEY -u CODEX_API_KEY -u CODEX_INTERNAL_ORIGINATOR_OVERRIDE \
+            CODEX_HOME="$dexy_local_dir/state" DEXY_FIXTURE_BEARER="$(cat "$dexy_local_dir/token")" \
+            DEXY_TUI_FIXTURE_PROMPT="$1" \
+            /usr/bin/expect scripts/codex-tui-history.exp "$dexy_endpoint" "$dexy_local_dir/workspace" \
+            > "$dexy_local_dir/tui.log" 2>&1; then
+            printf '%s\n' 'The Codex TUI could not seed a shared session.' >&2
+            tail -12 "$dexy_local_dir/tui.log" >&2
+            exit 1
+        fi
+    }
+    seed_tui_fixture 'Dexy shared TUI history fixture'
+    seed_tui_fixture 'Dexy foreground reconnect fixture'
     fixture_thread() {
         /usr/bin/python3 - "$dexy_local_dir/state" "$1" <<'PY'
 import json
@@ -133,10 +138,12 @@ PY
     read -r TEST_RUNNER_DEXY_LOCAL_CODEX_WRITER_ID TEST_RUNNER_DEXY_LOCAL_CODEX_WRITER_UPDATE < "$dexy_local_dir/writer.ready"
     export TEST_RUNNER_DEXY_LOCAL_CODEX_WRITER_ID TEST_RUNNER_DEXY_LOCAL_CODEX_WRITER_UPDATE
     dexy_tui_thread=$(fixture_thread 'Dexy shared TUI history fixture')
+    dexy_reconnect_thread=$(fixture_thread 'Dexy foreground reconnect fixture')
     export TEST_RUNNER_DEXY_LOCAL_CODEX_ENDPOINT="$dexy_endpoint"
     export TEST_RUNNER_DEXY_LOCAL_CODEX_TOKEN="$(cat "$dexy_local_dir/token")"
     export TEST_RUNNER_DEXY_LOCAL_CODEX_WORKSPACE="$dexy_local_dir/workspace"
     export TEST_RUNNER_DEXY_LOCAL_CODEX_TUI_ID="$dexy_tui_thread"
+    export TEST_RUNNER_DEXY_LOCAL_CODEX_RECONNECT_ID="$dexy_reconnect_thread"
 fi
 
 DEXY_LOCAL_CODEX_ENDPOINT="${TEST_RUNNER_DEXY_LOCAL_CODEX_ENDPOINT:-}" \

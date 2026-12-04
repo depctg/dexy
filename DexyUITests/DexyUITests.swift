@@ -383,7 +383,7 @@ final class DexyUITests: XCTestCase {
         guard let endpoint = environment["DEXY_LOCAL_CODEX_ENDPOINT"],
               let token = environment["DEXY_LOCAL_CODEX_TOKEN"],
               let workspace = environment["DEXY_LOCAL_CODEX_WORKSPACE"],
-              let tuiThread = environment["DEXY_LOCAL_CODEX_TUI_ID"] else {
+              let reconnectThread = environment["DEXY_LOCAL_CODEX_RECONNECT_ID"] else {
             throw XCTSkip("Run with ./scripts/check --local-codex.")
         }
         continueAfterFailure = false
@@ -392,8 +392,8 @@ final class DexyUITests: XCTestCase {
         configureLocalServer(in: app, endpoint: endpoint, token: token)
         app.terminate()
         app.launch()
-        openSessionSearch(in: app, query: "Dexy shared TUI history fixture")
-        let row = app.buttons["recentSession-\(tuiThread)"]
+        openSessionSearch(in: app, query: "Dexy foreground reconnect fixture")
+        let row = app.buttons["recentSession-\(reconnectThread)"]
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.tap()
         let composer = app.descendants(matching: .any)["sessionComposer"].firstMatch

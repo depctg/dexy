@@ -653,7 +653,9 @@ final class LiveSession {
         while isCurrent(id), connected {
             do { try await Task.sleep(for: .seconds(activeTurnID != nil || savedRefreshFailed ? 3 : 10)) } catch { return }
             guard isCurrent(id), connected else { return }
-            async let externalTurns = observesExternalWriter ? try? backend.recentTurns(sessionID: session.id, limit: 30) : nil
+            let previousTurns = turns
+            async let externalTurns = observesExternalWriter
+                ? refreshExternalTurns(backend, session: session, generation: id, previous: previousTurns) : nil
             do {
                 snapshot = try await refreshSavedHistory(backend, session: session, generation: id, previous: snapshot)
                 if isCurrent(id) { savedRefreshFailed = false }
@@ -661,11 +663,16 @@ final class LiveSession {
                 guard isCurrent(id) else { return }
                 savedRefreshFailed = true
             }
-            if let latest = await externalTurns, isCurrent(id), latest != turns {
-                turns = latest
-                loadSavedTurnTimings(latest)
-            }
+            if let latest = await externalTurns { turns = latest }
         }
+    }
+
+    private func refreshExternalTurns(
+        _ backend: any AgentBackend, session: BackendSession, generation id: UUID, previous: [BackendTurn]?
+    ) async -> [BackendTurn]? {
+        guard let latest = try? await backend.recentTurns(sessionID: session.id, limit: 30), isCurrent(id) else { return nil }
+        if latest != previous { loadSavedTurnTimings(latest) }
+        return latest
     }
 
     private func refreshSavedHistory(
@@ -675,16 +682,16 @@ final class LiveSession {
         let page = try await latestHistory(backend, session: session, continuing: continuing, generation: id)
         guard isCurrent(id) else { throw CancellationError() }
         if !continuing { nextCursor = page.nextCursor }
-        if previous?.matches(page.items) == true { return previous }
-        transcript.refreshSavedHistory(page.items)
+        let unchanged = previous?.matches(page.items) == true
+        if !unchanged { transcript.refreshSavedHistory(page.items) }
         if !observesExternalWriter {
-            addSavedFinishedTurns(page.items.compactMap(\.historyTurn))
+            if !unchanged { addSavedFinishedTurns(page.items.compactMap(\.historyTurn)) }
             if page.items.contains(where: { $0.turnID.map { !savedFinishedTurns.contains($0) } == true }),
                let turns = try? await backend.recentTurns(sessionID: session.id, limit: 30), isCurrent(id) {
                 loadSavedTurnTimings(turns)
             }
         }
-        return SavedHistorySnapshot(page.items)
+        return unchanged ? previous : SavedHistorySnapshot(page.items)
     }
 
     private func latestHistory(_ backend: any AgentBackend, session: BackendSession, continuing: Bool,
