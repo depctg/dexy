@@ -108,7 +108,7 @@ struct SessionComposer: View {
             }
         } else if session.canStop {
             action("Stop", symbol: "stop.fill") { Task { await session.interrupt() } }
-        } else if session.connected, session.transcript.activeTurnID != nil {
+        } else if session.connected, session.activeTurnID != nil {
             ProgressView()
                 .frame(width: 44, height: 44)
                 .accessibilityLabel("Turn in progress")

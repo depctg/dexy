@@ -91,7 +91,8 @@ final class ServerStore {
 
     func recordProtocolError(_ error: BackendConnectionError, for target: TargetServer) {
         guard targets.contains(target) else { return }
-        recentProtocolErrors[target.id] = error.localizedDescription
+        let description = error.localizedDescription
+        if recentProtocolErrors[target.id] != description { recentProtocolErrors[target.id] = description }
     }
 
     func connect(to target: TargetServer) async throws -> any AgentBackend {
@@ -99,12 +100,14 @@ final class ServerStore {
         do {
             let backend = try await connect(to: target, credentials: credentials(for: target))
             if !Task.isCancelled, revision == connectionRevision, targets.contains(target) {
-                diagnostics[target.id] = .connected(version: backend.serverVersion)
+                let status = ConnectionDiagnostic.connected(version: backend.serverVersion)
+                if diagnostics[target.id] != status { diagnostics[target.id] = status }
             }
             return backend
         } catch {
             if !Task.isCancelled, revision == connectionRevision, targets.contains(target) {
-                diagnostics[target.id] = .failed(error.localizedDescription)
+                let status = ConnectionDiagnostic.failed(error.localizedDescription)
+                if diagnostics[target.id] != status { diagnostics[target.id] = status }
             }
             throw error
         }
@@ -124,12 +127,12 @@ final class ServerStore {
             if let problem = error as? BackendConnectionError { recordProtocolError(problem, for: target) }
             throw error
         }
+        await backend.close()
         if case .delete = action {
             setTurnNotifications(false, threadID: id, target: target)
             try? await interruptedReplies.remove(for: target, threadID: id)
         }
         sessionRevision += 1
-        await backend.close()
     }
 
     func turnNotifications(threadID: String, target: TargetServer) -> Bool {

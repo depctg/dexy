@@ -11,7 +11,13 @@ final class LiveSession {
     private let initialThreadID: String?
     private let initialTitle: String
     private(set) var thread: BackendSession?
-    private(set) var transcript: any SessionPlugin
+    private(set) var entries: [TranscriptEntry] = []
+    private(set) var hasEntries = false
+    private(set) var activeTurnID: String?
+    private var activeTurnStartedAt: Date?
+    private var awaitingTurnStart: String?
+    private var threadName: String?
+    private var status = SessionStatus()
     private(set) var capabilities: BackendCapabilities = []
     private(set) var connected = false
     private(set) var connecting = true
@@ -40,6 +46,12 @@ final class LiveSession {
     private var commandTurnID: String?
     var draft = ""
 
+    @ObservationIgnored private var transcript: any SessionPlugin {
+        didSet { publishTranscriptState() }
+    }
+    @ObservationIgnored private var entriesUpdate: Task<Void, Never>?
+    @ObservationIgnored private var presentedRevision = 0
+    @ObservationIgnored private var presentedActiveTurn: String?
     @ObservationIgnored private var backend: (any AgentBackend)?
     @ObservationIgnored private weak var diagnosticStore: ServerStore?
     @ObservationIgnored private var generation = UUID()
@@ -47,6 +59,8 @@ final class LiveSession {
     @ObservationIgnored private var modelLoadID = UUID()
     @ObservationIgnored private var stagedTranscript: (any SessionPlugin)?
     @ObservationIgnored private var savedFinishedTurns: Set<String> = []
+    @ObservationIgnored private var savedUpdates: Task<Void, Never>?
+    @ObservationIgnored private var eventStreamEnded = false
     @ObservationIgnored private let turnAlert = SessionTurnAlert()
     @ObservationIgnored private var submittingTurn = false
 
@@ -58,12 +72,38 @@ final class LiveSession {
         transcript = target.backend.makeSessionPlugin()
     }
 
-    var title: String { transcript.threadName ?? thread?.displayTitle ?? initialTitle }
+    private func publishTranscriptState() {
+        if status != transcript.status { status = transcript.status }
+        if threadName != transcript.threadName { threadName = transcript.threadName }
+        if activeTurnID != transcript.activeTurnID { activeTurnID = transcript.activeTurnID }
+        if activeTurnStartedAt != transcript.activeTurnStartedAt { activeTurnStartedAt = transcript.activeTurnStartedAt }
+        if awaitingTurnStart != transcript.awaitingTurnStart { awaitingTurnStart = transcript.awaitingTurnStart }
+
+        guard entriesUpdate == nil,
+              presentedRevision != transcript.entriesRevision || presentedActiveTurn != activeTurnID else { return }
+        // Keep reducing every event, but present streaming changes at most once per interval.
+        entriesUpdate = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(33)) } catch { return }
+            self?.publishEntries()
+        }
+    }
+
+    private func publishEntries() {
+        entriesUpdate?.cancel()
+        entriesUpdate = nil
+        presentedRevision = transcript.entriesRevision
+        presentedActiveTurn = activeTurnID
+        let updated = transcript.entries
+        if entries != updated { entries = updated }
+        if hasEntries != !updated.isEmpty { hasEntries = !updated.isEmpty }
+    }
+
+    var title: String { threadName ?? thread?.displayTitle ?? initialTitle }
     var sessionID: String? { thread?.id ?? initialThreadID }
     var readOnly: Bool { archived || savedHistoryOnly }
     var followsSavedHistory: Bool { connected && savedHistoryOnly }
     var hasEarlierHistory: Bool { nextCursor != nil || !earlierBuffer.isEmpty }
-    var workingSince: Date? { connected && !archived ? transcript.activeTurnStartedAt : nil }
+    var workingSince: Date? { connected && !archived ? activeTurnStartedAt : nil }
     var openIssue: SessionOpenIssue? {
         openingIssue ?? activeTurnCheckError.map { .init(title: "Couldn’t check the active turn", detail: $0) }
     }
@@ -72,14 +112,14 @@ final class LiveSession {
     var canChangeModel: Bool { modelSelectionAvailable && isIdle }
     var modelCatalogKey: String? {
         guard connected, modelSelectionAvailable, let thread else { return nil }
-        return "\(thread.id)/\(transcript.status.modelProvider ?? "")"
+        return "\(thread.id)/\(status.modelProvider ?? "")"
     }
-    var selectedModel: String? { pendingOptions?.model ?? transcript.status.model }
-    var selectedEffort: String? { pendingOptions == nil ? transcript.status.reasoningEffort : pendingOptions?.reasoningEffort }
+    var selectedModel: String? { pendingOptions?.model ?? status.model }
+    var selectedEffort: String? { pendingOptions == nil ? status.reasoningEffort : pendingOptions?.reasoningEffort }
     var selectedModelInfo: BackendModel? { models.first { $0.id == selectedModel } }
 
     var displayStatus: SessionStatus {
-        var status = transcript.status
+        var status = self.status
         status.model = selectedModelInfo?.displayName ?? selectedModel
         status.reasoningEffort = selectedEffort
         return status
@@ -93,20 +133,20 @@ final class LiveSession {
     }
     var stopping: Bool { stoppingTurnID != nil }
     var canStop: Bool {
-        connected && allowsWrites && !sending && !stopping && capabilities.contains(.interrupt) && transcript.activeTurnID != nil
+        connected && allowsWrites && !sending && !stopping && capabilities.contains(.interrupt) && activeTurnID != nil
     }
-    var finishingSubmission: Bool { connected && (sending || startingCommand || stopping || transcript.awaitingTurnStart != nil) }
+    var finishingSubmission: Bool { connected && (sending || startingCommand || stopping || awaitingTurnStart != nil) }
     var remainingImageSlots: Int { 3 - images.count }
 
     private var hasDraft: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !images.isEmpty }
 
     private var canAppend: Bool {
-        connected && allowsWrites && !finishingSubmission && transcript.activeTurnID != nil && commandTurnID == nil &&
+        connected && allowsWrites && !finishingSubmission && activeTurnID != nil && commandTurnID == nil &&
         capabilities.contains(.turnSteering) && draftCommand == nil
     }
 
     private var isIdle: Bool {
-        connected && allowsWrites && !finishingSubmission && !updatingWorkspace && transcript.activeTurnID == nil
+        connected && allowsWrites && !finishingSubmission && !updatingWorkspace && activeTurnID == nil
     }
 
     func loadModels() async {
@@ -179,7 +219,7 @@ final class LiveSession {
         case .model: isIdle && modelSelectionAvailable
         case .permissions: isIdle && capabilities.contains(.permissionProfiles)
         case .changeDirectory: isIdle && capabilities.contains(.workingDirectory)
-        case .plan: isIdle && transcript.status.model != nil
+        case .plan: isIdle && status.model != nil
         default: isIdle
         }
     }
@@ -203,10 +243,10 @@ final class LiveSession {
         guard isCurrent(id) else { throw CancellationError() }
     }
 
-    func enteredBackground(notificationsEnabled: Bool) {
+    func enteredBackground(notificationsEnabled: Bool, onEnd: @escaping () -> Void) -> Bool {
         let turnID = transcript.activeTurnID ?? transcript.awaitingTurnStart
-        guard notificationsEnabled, !archived, connected, turnID != nil || submittingTurn || startingCommand else { return }
-        turnAlert.begin(turnID: turnID)
+        guard notificationsEnabled, !archived, connected, turnID != nil || submittingTurn || startingCommand else { return false }
+        return turnAlert.begin(turnID: turnID, onEnd: onEnd)
     }
 
     func endBackgroundObservation() { turnAlert.end() }
@@ -272,6 +312,8 @@ final class LiveSession {
         openingIssue = nil
         activeTurnCheckError = nil
         receivedTurnState = false
+        eventStreamEnded = false
+        stopSavedUpdates()
         stagedTranscript = nil
         if let previous = backend {
             backend = nil
@@ -279,12 +321,18 @@ final class LiveSession {
         }
         do {
             let backend = try await store.connect(to: target)
-            if isCurrent(id) { await run(backend: backend, generation: id) }
+            await withTaskCancellationHandler {
+                if isCurrent(id) { await run(backend: backend, generation: id) }
+            } onCancel: {
+                Task { await backend.close() }
+            }
             await backend.close()
         } catch {
             if isCurrent(id) { reportOpenIssue("Couldn’t connect to the server", error: error) }
         }
         if generation == id {
+            stopSavedUpdates()
+            if entriesUpdate != nil { publishEntries() }
             backend = nil
             stagedTranscript = nil
             connecting = false
@@ -307,6 +355,7 @@ final class LiveSession {
             }
             guard isCurrent(id) else { return }
             transcript.prepend(batch.messages)
+            publishEntries()
             earlierBuffer = batch.buffer
             nextCursor = batch.cursor
         } catch {
@@ -511,11 +560,13 @@ final class LiveSession {
             async let savedReplies = previousID == nil ? [] : loadInterruptedReplies(threadID: thread.id, generation: id)
             var cursor = reconnecting ? nextCursor : nil
             let buffered = reconnecting ? earlierBuffer : []
+            var initialSnapshot: SavedHistorySnapshot?
             if previousID != nil {
                 do {
                     let continuing = reconnecting && transcript.hasSavedItems
                     let page = try await latestHistory(backend, session: thread, continuing: continuing, generation: id)
                     guard isCurrent(id) else { return }
+                    if savedHistoryOnly { initialSnapshot = SavedHistorySnapshot(page.items) }
                     if continuing {
                         stagedTranscript?.refreshSavedHistory(page.items)
                     } else {
@@ -550,13 +601,15 @@ final class LiveSession {
                     }
                 }
             }
-            if let turns = await externalTimings, isCurrent(id) { stagedTranscript?.loadTurnTimings(turns) }
+            let initialTurns = await externalTimings
+            if let initialTurns, isCurrent(id) { stagedTranscript?.loadTurnTimings(initialTurns) }
             let restoredReplies = await savedReplies
-            guard isCurrent(id), let initial = stagedTranscript else { return }
+            guard isCurrent(id), !eventStreamEnded, let initial = stagedTranscript else { return }
             if transcript.status.modelProvider != initial.status.modelProvider { pendingOptions = nil }
             self.thread = thread
             transcript = initial
             transcript.restoreInterruptedReplies(restoredReplies)
+            publishEntries()
             stagedTranscript = nil
             nextCursor = cursor
             earlierBuffer = buffered
@@ -565,8 +618,12 @@ final class LiveSession {
             slashCommands = backend.slashCommands
             connected = true
             connecting = false
-            let savedUpdates = savedHistoryOnly ? Task { await followSavedHistory(backend, session: thread, generation: id) } : nil
-            defer { savedUpdates?.cancel() }
+            if savedHistoryOnly {
+                savedUpdates = Task {
+                    await followSavedHistory(backend, session: thread, generation: id,
+                                             previousSnapshot: initialSnapshot, previousTurns: initialTurns)
+                }
+            }
             async let timings = previousID == nil || observesExternalWriter ? nil : try? backend.recentTurns(sessionID: thread.id, limit: 30)
             let status = await backend.initialStatus(sessionID: thread.id)
             if isCurrent(id) { transcript.loadInitialStatus(status) }
@@ -582,39 +639,52 @@ final class LiveSession {
         }
     }
 
-    private func followSavedHistory(_ backend: any AgentBackend, session: BackendSession, generation id: UUID) async {
-        while isCurrent(id) {
-            do { try await Task.sleep(for: .seconds(3)) } catch { return }
-            guard isCurrent(id) else { return }
-            async let turnUpdate: Void = observesExternalWriter ? refreshExternalTurn(backend, session: session, generation: id) : ()
+    private func stopSavedUpdates() {
+        savedUpdates?.cancel()
+        savedUpdates = nil
+    }
+
+    private func followSavedHistory(
+        _ backend: any AgentBackend, session: BackendSession, generation id: UUID,
+        previousSnapshot: SavedHistorySnapshot?, previousTurns: [BackendTurn]?
+    ) async {
+        var snapshot = previousSnapshot
+        var turns = previousTurns
+        while isCurrent(id), connected {
+            do { try await Task.sleep(for: .seconds(activeTurnID != nil || savedRefreshFailed ? 3 : 10)) } catch { return }
+            guard isCurrent(id), connected else { return }
+            async let externalTurns = observesExternalWriter ? try? backend.recentTurns(sessionID: session.id, limit: 30) : nil
             do {
-                try await refreshSavedHistory(backend, session: session, generation: id)
+                snapshot = try await refreshSavedHistory(backend, session: session, generation: id, previous: snapshot)
                 if isCurrent(id) { savedRefreshFailed = false }
             } catch {
                 guard isCurrent(id) else { return }
                 savedRefreshFailed = true
             }
-            await turnUpdate
+            if let latest = await externalTurns, isCurrent(id), latest != turns {
+                turns = latest
+                loadSavedTurnTimings(latest)
+            }
         }
     }
 
-    private func refreshExternalTurn(_ backend: any AgentBackend, session: BackendSession, generation id: UUID) async {
-        guard let turns = try? await backend.recentTurns(sessionID: session.id, limit: 30), isCurrent(id) else { return }
-        loadSavedTurnTimings(turns)
-    }
-
-    private func refreshSavedHistory(_ backend: any AgentBackend, session: BackendSession, generation id: UUID) async throws {
+    private func refreshSavedHistory(
+        _ backend: any AgentBackend, session: BackendSession, generation id: UUID, previous: SavedHistorySnapshot?
+    ) async throws -> SavedHistorySnapshot? {
         let continuing = transcript.hasSavedItems
         let page = try await latestHistory(backend, session: session, continuing: continuing, generation: id)
-        guard isCurrent(id) else { return }
+        guard isCurrent(id) else { throw CancellationError() }
         if !continuing { nextCursor = page.nextCursor }
+        if previous?.matches(page.items) == true { return previous }
         transcript.refreshSavedHistory(page.items)
-        guard !observesExternalWriter else { return }
-        addSavedFinishedTurns(page.items.compactMap(\.historyTurn))
-        if page.items.compactMap(\.turnID).contains(where: { !savedFinishedTurns.contains($0) }),
-           let turns = try? await backend.recentTurns(sessionID: session.id, limit: 30), isCurrent(id) {
-            loadSavedTurnTimings(turns)
+        if !observesExternalWriter {
+            addSavedFinishedTurns(page.items.compactMap(\.historyTurn))
+            if page.items.contains(where: { $0.turnID.map { !savedFinishedTurns.contains($0) } == true }),
+               let turns = try? await backend.recentTurns(sessionID: session.id, limit: 30), isCurrent(id) {
+                loadSavedTurnTimings(turns)
+            }
         }
+        return SavedHistorySnapshot(page.items)
     }
 
     private func latestHistory(_ backend: any AgentBackend, session: BackendSession, continuing: Bool,
@@ -691,10 +761,20 @@ final class LiveSession {
 
     private func receiveEvents(from backend: any AgentBackend, threadID: String, generation id: UUID) async {
         var quotaRefresh: Task<Void, Never>?
-        defer { quotaRefresh?.cancel() }
+        defer {
+            quotaRefresh?.cancel()
+            if generation == id {
+                eventStreamEnded = true
+                stopSavedUpdates()
+                connected = false
+                turnAlert.connectionClosed()
+            }
+        }
         do {
             for try await frame in backend.events {
                 guard isCurrent(id) else { return }
+                guard frame.sessionID == nil || frame.sessionID == threadID else { continue }
+                if case .metadata = frame.event { continue }
                 if frame.sessionID == threadID, case .statusChanged(.settings) = frame.event {
                     generationSettingsRevision += 1
                 }
@@ -765,6 +845,22 @@ final class LiveSession {
         generation == id && !Task.isCancelled
     }
 
+}
+
+private struct SavedHistorySnapshot {
+    private let messages: [BackendMessage]
+
+    init?(_ messages: [BackendMessage]) {
+        let byteLimit = 1024 * 1024
+        guard messages.reduce(0, { $0 + $1.payload.count }) <= byteLimit else { return nil }
+        self.messages = messages
+    }
+
+    func matches(_ other: [BackendMessage]) -> Bool {
+        messages.count == other.count && zip(messages, other).allSatisfy { saved, fresh in
+            saved.payload == fresh.payload && saved.historyTurn == fresh.historyTurn
+        }
+    }
 }
 
 struct EarlierHistoryBatch {

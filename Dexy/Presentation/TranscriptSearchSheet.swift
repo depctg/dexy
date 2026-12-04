@@ -11,6 +11,7 @@ struct TranscriptSearchSheet: View {
     let select: (String) -> Void
 
     var body: some View {
+        let matches = matches
         NavigationStack {
             List {
                 ForEach(matches) { match in
@@ -55,14 +56,15 @@ struct TranscriptSearchSheet: View {
     private var term: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     private var matches: [Match] {
+        let term = term
         guard !term.isEmpty else { return [] }
         return entries.reversed().compactMap { entry in
             let text = [entry.message.searchableText, entry.interruption?.title].compactMap { $0 }.joined(separator: "\n")
             guard let range = text.range(of: term, options: [.caseInsensitive, .diacriticInsensitive], locale: .current) else {
                 return nil
             }
-            let leading = text[..<range.lowerBound]
-            let trailing = text[range.upperBound...]
+            let leading = text[..<range.lowerBound].suffix(45)
+            let trailing = text[range.upperBound...].prefix(111)
             let snippet = (leading.count > 44 ? "…" : "") + leading.suffix(44) + text[range]
                 + trailing.prefix(110) + (trailing.count > 110 ? "…" : "")
             return Match(id: entry.id, role: entry.role, snippet: snippet)

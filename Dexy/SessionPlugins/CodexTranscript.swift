@@ -15,6 +15,7 @@ struct CodexTranscript: SessionPlugin {
     private var liveStatusFields: Set<StatusField> = []
     private var history = CodexTranscriptHistory()
     var entries: [TranscriptEntry] { history.presentation(activeTurn: activeTurnID) }
+    var entriesRevision: Int { history.revision }
     var hasSavedItems: Bool { history.hasItems }
     var oldestUnfinishedActivityID: String? { history.oldestUnfinishedActivityID }
     private(set) var activeTurnID: String?
@@ -79,9 +80,8 @@ struct CodexTranscript: SessionPlugin {
     }
 
     func overlapsSavedHistory(_ messages: [BackendMessage], at item: String? = nil) -> Bool {
-        let ids = Set(messages.compactMap(itemID))
-        if let item { return ids.contains(item) }
-        return history.overlaps(ids)
+        if let item { return messages.contains { itemID($0) == item } }
+        return history.overlaps(Set(messages.compactMap(itemID)))
     }
 
     mutating func refreshSavedHistory(_ messages: [BackendMessage]) {
@@ -163,7 +163,11 @@ struct CodexTranscript: SessionPlugin {
     }
 
     mutating func started(_ turn: BackendTurn) {
-        history.recordTurn(turn)
+        startTracking(turn, live: false)
+    }
+
+    private mutating func startTracking(_ turn: BackendTurn, live: Bool) {
+        history.recordTurn(turn, live: live)
         if turn.status == .running, !completedTurns.contains(turn.id), !history.confirmedInterruption(in: turn.id), activeTurnID == nil {
             trackActiveTurn(turn.id)
             if awaitingTurnStart == turn.id { awaitingTurnStart = nil }
@@ -205,8 +209,7 @@ struct CodexTranscript: SessionPlugin {
         let id = itemID(received)
         switch received.event {
         case let .turnStarted(turn):
-            history.recordTurn(turn, live: true)
-            started(turn)
+            startTracking(turn, live: true)
             return
         case let .turnCompleted(turn, error):
             history.recordTurn(turn, live: true)

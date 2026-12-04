@@ -4,7 +4,7 @@ The connection test sends `initialize` with Dexy’s client identity, reads the 
 
 Foundation supplies WebSocket framing and JSON encoding. The Codex connection handles its versionless envelopes directly. The evaluated [ChimeHQ JSONRPC parser](https://github.com/ChimeHQ/JSONRPC/blob/0.9.2/Sources/JSONRPC/Protocol.swift) requires the standard `jsonrpc` field on incoming frames.
 
-The transport creates its ephemeral system-proxy URL session on first use and shares it across independent sockets. Explicit proxies have their own URL sessions. Each connection closes its own socket.
+The transport creates its ephemeral system-proxy URL session on first use and shares it across independent sockets. Explicit proxies have their own URL sessions. A session closes its socket and any active history or file readers when it ends. These short-lived readers discard unsolicited events.
 
 ## Shared sessions
 
@@ -16,9 +16,9 @@ Swipe actions call `thread/archive` or `thread/delete` for the selected thread I
 
 On CLI 0.172.0, `thread/resume` can return JSON-RPC error `-32600` with “already has an active writer” when another Codex process owns the same thread in the shared store. `thread/read` and the history endpoints can still return saved messages. Dexy follows the saved transcript on a read-only connection while this screen is open and offers to retry live access. Each refresh reconciles items by ID, paging back to the oldest unfinished activity if one is still visible in the transcript. Dexy reads turn timing as additional turns are saved. The adapter classifies the error before presentation and keeps raw rejection text out of diagnostics.
 
-A separate Codex process can reconstruct an in-progress turn as `interrupted` with no completion timestamp or duration. When the writer is another client, Dexy treats that saved status as provisional and polls turn summaries alongside history. It keeps the latest provisional turn expanded and shows the elapsed work until Codex reports a terminal result.
+A separate Codex process can reconstruct an in-progress turn as `interrupted` with no completion timestamp or duration. When the writer is another client, Dexy treats that saved status as provisional and polls turn summaries alongside history. It keeps the latest provisional turn expanded and shows the elapsed work until Codex reports a terminal result. Read-only refresh runs every three seconds while a turn is active or a refresh is failing, and every ten seconds while idle. Polling stops when the session socket closes. Dexy skips rebuilding the transcript when the server returns an unchanged snapshot that fits in the history cache.
 
-Returning to Dexy from the background reopens the session connection and loads through the previous transcript boundary. A per-session opt-in uses iOS’s limited background execution window for the active turn on the open session. Local alerts require Dexy to receive a live completion or observe a terminal saved turn before suspension. [Apple background execution](https://developer.apple.com/documentation/uikit/extending-your-app-s-background-execution-time)
+Dexy closes the session socket in the background unless the open session is watching an opted-in turn. The background socket closes when the alert is delivered or iOS ends the execution window. On return, Dexy reconnects a closed session and loads through the previous transcript boundary. Local alerts require Dexy to receive a live completion or observe a terminal saved turn before suspension. [Apple background execution](https://developer.apple.com/documentation/uikit/extending-your-app-s-background-execution-time)
 
 History replies can exceed Foundation’s default 1 MiB WebSocket frame limit. Dexy accepts frames up to 16 MiB and bounds the unread event queue by count and bytes. History reads use a separate connection and retry oversized pages with a smaller limit.
 
@@ -53,7 +53,7 @@ The plugin attaches consecutive reasoning and waits to the next agent message in
 
 The plugin reconciles file patch and output notifications by item ID. Added and deleted files carry their contents, while updates carry a unified diff and an optional move destination. The plugin shows `turn/diff/updated` as a fallback for turns without detailed file items. [Codex 0.172.0 item builders](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/app-server-protocol/src/protocol/item_builders.rs#L329-L368)
 
-Codex sends the `final_answer` phase and turn lifecycle timestamps. Dexy highlights the completed final reply and displays whole-turn timing when available. Opening an existing session loads recent turn timing on a separate connection using `thread/turns/list` without item bodies. Legacy phase-less history can identify a turn-ending reply from the last item in a completed turn. Historical item timestamps come from the item-list envelope or the stored item. When turn timing is absent, Dexy uses paired server timestamps or paired local observations to estimate elapsed work. Older history may lack timestamps.
+Codex sends the `final_answer` phase and turn lifecycle timestamps. Dexy highlights the completed final reply and displays whole-turn timing when available. Opening an existing session loads recent turn timing on the session connection using `thread/turns/list` without item bodies. Legacy phase-less history can identify a turn-ending reply from the last item in a completed turn. Historical item timestamps come from the item-list envelope or the stored item. When turn timing is absent, Dexy uses paired server timestamps or paired local observations to estimate elapsed work. Older history may lack timestamps.
 
 The plugin associates activity with its turn for the optional completed-turn disclosure. Live turns remain unfolded through their terminal lifecycle event, including the interval after the final assistant item arrives.
 

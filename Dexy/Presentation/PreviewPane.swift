@@ -54,7 +54,9 @@ struct FilePreviewPresenter: ViewModifier {
             case let .text(text):
                 sheet = PreviewSheet(id: request.id, title: preview.title, bodyContent: .text(text))
             case let .file(data, fileExtension):
-                file = try PreviewFile(data: data, fileExtension: fileExtension, title: preview.title)
+                let prepared = try await PreviewFile.prepare(data: data, fileExtension: fileExtension, title: preview.title)
+                guard !Task.isCancelled, selection?.id == request.id else { return }
+                file = prepared
             }
         } catch {
             guard !Task.isCancelled, selection?.id == request.id else { return }
@@ -107,12 +109,34 @@ private struct PreviewSheet: View, Identifiable {
     }
 }
 
-final class PreviewFile: Identifiable {
+final class PreviewFile: Identifiable, Sendable {
+    private static let rootDirectory: URL = {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("DexyQuickLook", isDirectory: true)
+        // Clean up files left by a previous process before this process creates any previews.
+        try? FileManager.default.removeItem(at: directory)
+        return directory
+    }()
+
     let url: URL
     private let directory: URL
 
     @MainActor
-    init(data: Data, fileExtension: String, title: String) throws {
+    static func prepare(data: Data, fileExtension: String, title: String) async throws -> PreviewFile {
+        let write = Task.detached(priority: .userInitiated) {
+            try Task.checkCancellation()
+            return try PreviewFile(data: data, fileExtension: fileExtension, title: title)
+        }
+        let file = try await withTaskCancellationHandler {
+            try await write.value
+        } onCancel: {
+            write.cancel()
+        }
+        try Task.checkCancellation()
+        guard QLPreviewController.canPreview(file.url as NSURL) else { throw BackendContentError.invalidResource }
+        return file
+    }
+
+    private init(data: Data, fileExtension: String, title: String) throws {
         guard !fileExtension.isEmpty, fileExtension.utf8.count <= 12,
               fileExtension.utf8.allSatisfy({ (48...57).contains($0) || (97...122).contains($0) }) else {
             throw BackendContentError.invalidResource
@@ -120,13 +144,12 @@ final class PreviewFile: Identifiable {
 
         let invalidName = title.isEmpty || title == "." || title == ".." || title.contains("/") || title.contains("\\")
             || title.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
-        directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        directory = Self.rootDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let file = directory.appendingPathComponent(invalidName ? "Preview" : title, isDirectory: false)
         url = file.pathExtension.lowercased() == fileExtension ? file : file.appendingPathExtension(fileExtension)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         do {
             try data.write(to: url, options: [.atomic, .completeFileProtection])
-            guard QLPreviewController.canPreview(url as NSURL) else { throw BackendContentError.invalidResource }
         } catch {
             try? FileManager.default.removeItem(at: directory)
             throw error

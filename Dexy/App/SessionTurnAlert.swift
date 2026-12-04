@@ -10,6 +10,7 @@ final class SessionTurnAlert {
     private var backgroundTask = UIBackgroundTaskIdentifier.invalid
     private var turnID: String?
     private var delivery: Task<Void, Never>?
+    private var observationEnded: (() -> Void)?
 
     init(beginTask: ((@escaping () -> Void) -> UIBackgroundTaskIdentifier)? = nil,
          endTask: ((UIBackgroundTaskIdentifier) -> Void)? = nil,
@@ -23,12 +24,16 @@ final class SessionTurnAlert {
         try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
     }
 
-    func begin(turnID: String?) {
+    @discardableResult
+    func begin(turnID: String?, onEnd: (() -> Void)? = nil) -> Bool {
         end()
         self.turnID = turnID
+        observationEnded = onEnd
         backgroundTask = beginTask { [weak self] in
-            self?.end()
+            self?.finishObservation()
         }
+        if backgroundTask == .invalid { end(); return false }
+        return true
     }
 
     func started(_ turn: BackendTurn) {
@@ -52,14 +57,25 @@ final class SessionTurnAlert {
         delivery = Task { @MainActor [weak self, schedule] in
             guard !Task.isCancelled else { return }
             try? await schedule(request)
-            if !Task.isCancelled { self?.end() }
+            if !Task.isCancelled { self?.finishObservation() }
         }
+    }
+
+    func connectionClosed() {
+        if delivery == nil { finishObservation() }
+    }
+
+    private func finishObservation() {
+        let callback = observationEnded
+        end()
+        callback?()
     }
 
     func end() {
         delivery?.cancel()
         delivery = nil
         turnID = nil
+        observationEnded = nil
         guard backgroundTask != .invalid else { return }
         endTask(backgroundTask)
         backgroundTask = .invalid

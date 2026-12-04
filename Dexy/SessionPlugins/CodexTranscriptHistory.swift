@@ -4,12 +4,12 @@ import Foundation
 struct CodexTranscriptHistory {
     enum ItemRole { case user, reasoning, finalReply, intermediateReply, unspecifiedReply }
 
-    private struct Receipt {
+    private struct Receipt: Equatable {
         let date = Date.now
         let instant = ContinuousClock.now
     }
 
-    private struct ItemTiming {
+    private struct ItemTiming: Equatable {
         var role: ItemRole?
         var turnID: String?
         var startedAt: Date?
@@ -22,7 +22,7 @@ struct CodexTranscriptHistory {
         var end: Date? { completedAt ?? observedCompletion?.date }
     }
 
-    private struct TurnTiming {
+    private struct TurnTiming: Equatable {
         var startedAt: Date?
         var completedAt: Date?
         var duration: Duration?
@@ -36,12 +36,13 @@ struct CodexTranscriptHistory {
         }
     }
 
-    private var entries: [TranscriptEntry] = []
-    private var itemTimings: [String: ItemTiming] = [:]
-    private var turnTimings: [String: TurnTiming] = [:]
-    private var activityTurns: [String: String] = [:]
-    private var groupRowIDs: [String: String] = [:]
-    private var interruptedReplies: [String: (reply: InterruptedReply, row: TranscriptEntry)] = [:]
+    private(set) var revision = 0
+    private var entries: [TranscriptEntry] = [] { didSet { revision &+= 1 } }
+    private var itemTimings: [String: ItemTiming] = [:] { didSet { revision &+= 1 } }
+    private var turnTimings: [String: TurnTiming] = [:] { didSet { revision &+= 1 } }
+    private var activityTurns: [String: String] = [:] { didSet { revision &+= 1 } }
+    private var groupRowIDs: [String: String] = [:] { didSet { revision &+= 1 } }
+    private var interruptedReplies: [String: (reply: InterruptedReply, row: TranscriptEntry)] = [:] { didSet { revision &+= 1 } }
 
     var hasItems: Bool { entries.contains { itemTimings[$0.id] != nil } }
 
@@ -250,7 +251,7 @@ struct CodexTranscriptHistory {
             if !finished, timing.observedStart == nil { timing.observedStart = Receipt() }
             if finished, timing.observedCompletion == nil { timing.observedCompletion = Receipt() }
         }
-        itemTimings[id] = timing
+        if itemTimings[id] != timing { itemTimings[id] = timing }
     }
 
     mutating func recordTurn(_ turn: BackendTurn, live: Bool = false) {
@@ -267,7 +268,7 @@ struct CodexTranscriptHistory {
         timing.startedAt = turn.startedAt ?? timing.startedAt
         timing.completedAt = turn.completedAt ?? timing.completedAt
         timing.duration = turn.duration ?? timing.duration
-        turnTimings[turn.id] = timing
+        if turnTimings[turn.id] != timing { turnTimings[turn.id] = timing }
         if live, turn.status == .interrupted {
             // Keep a chronological anchor even if the turn ended before emitting any items.
             upsert(.init(id: interruptionID(for: turn.id), message: .turnInterrupted(.unspecified)), turnID: turn.id)
@@ -277,9 +278,9 @@ struct CodexTranscriptHistory {
     subscript(id: String) -> AppMessage? { entries.last { $0.id == id }?.message }
 
     mutating func upsert(_ entry: TranscriptEntry, turnID: String? = nil) {
-        if let turnID { activityTurns[entry.id] = turnID }
+        if let turnID, activityTurns[entry.id] != turnID { activityTurns[entry.id] = turnID }
         if let index = entries.lastIndex(where: { $0.id == entry.id }) {
-            entries[index] = entry
+            if entries[index] != entry { entries[index] = entry }
         } else {
             entries.append(entry)
         }

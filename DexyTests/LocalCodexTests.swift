@@ -231,7 +231,7 @@ struct LocalCodexTests {
             case let ("preview.txt", .text(text)):
                 #expect(text == "Dexy fetched this text from the server.\n")
             case let (name, .file(data, fileExtension)) where name == "preview.png" || name == "preview.pdf":
-                let file = try PreviewFile(data: data, fileExtension: fileExtension, title: name)
+                let file = try await PreviewFile.prepare(data: data, fileExtension: fileExtension, title: name)
                 #expect(file.url.lastPathComponent == name)
                 #expect(file.url.path != workspace + "/" + name)
                 if name == "preview.png" {

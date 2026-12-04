@@ -3,6 +3,7 @@ import Foundation
 
 protocol SessionPlugin {
     var entries: [TranscriptEntry] { get }
+    var entriesRevision: Int { get }
     var activeTurnID: String? { get }
     var activeTurnStartedAt: Date? { get }
     var awaitingTurnStart: String? { get }

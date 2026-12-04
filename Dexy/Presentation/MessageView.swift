@@ -19,8 +19,8 @@ struct MessageView: View {
             entry(author) { Text(body).textSelection(.enabled) }
         case let .markdown(author, body):
             entry(author) {
-                StructuredText(String(body.text.characters), parser: PreparedMarkdown(content: body))
-                    .textual.textSelection(.enabled)
+                TranscriptMarkdown(content: body)
+                    .equatable()
                     .id(body)
             }
         case let .run(run):
@@ -316,6 +316,15 @@ struct MessageView: View {
             }
         }
         return paths.compactMap { summaries[$0] }
+    }
+}
+
+private struct TranscriptMarkdown: View, Equatable {
+    let content: MarkdownBody
+
+    var body: some View {
+        StructuredText(String(content.text.characters), parser: PreparedMarkdown(content: content))
+            .textual.textSelection(.enabled)
     }
 }
 

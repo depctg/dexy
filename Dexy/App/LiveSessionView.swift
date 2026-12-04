@@ -7,6 +7,7 @@ struct LiveSessionView: View {
     @State private var session: LiveSession
     @State private var retry = 0
     @State private var wasBackgrounded = false
+    @State private var connectionEnabled = true
     @State private var turnNotifications = false
     @State private var requestingNotifications = false
     @State private var notificationProblem: String?
@@ -18,7 +19,7 @@ struct LiveSessionView: View {
     var body: some View {
         SessionView(
             title: session.title,
-            entries: session.transcript.entries,
+            entries: session.entries,
             loadEarlier: earlierAction,
             loadingEarlier: session.loadingEarlier,
             canLoadEarlier: session.connected,
@@ -33,26 +34,26 @@ struct LiveSessionView: View {
             loadRemotePreview: { try await session.loadPreview($0) },
             notificationControl: notificationControl
         ) {
-            footer
+            SessionFooter(session: session) { retry += 1 }
         }
         .overlay {
             if session.connecting && session.thread == nil {
                 ProgressView("Connecting…")
-            } else if let issue = session.openIssue, session.transcript.entries.isEmpty, !session.connecting {
+            } else if let issue = session.openIssue, !session.hasEntries, !session.connecting {
                 ContentUnavailableView {
                     Label(issue.title, systemImage: "exclamationmark.circle")
                 } description: {
                     VStack(spacing: 4) {
                         Text(issue.detail)
-                        savedHistoryStatus
+                        SavedHistoryStatus(session: session)
                     }
                 } actions: {
-                    retryButton
+                    SessionRetryButton(session: session) { retry += 1 }
                 }
             }
         }
-        .task(id: retry) {
-            await session.run(using: store)
+        .task(id: connectionEnabled ? retry : nil) {
+            if connectionEnabled { await session.run(using: store) }
         }
         .onChange(of: session.sessionID, initial: true) { _, id in
             turnNotifications = id.map { store.turnNotifications(threadID: $0, target: session.target) } ?? false
@@ -61,11 +62,14 @@ struct LiveSessionView: View {
             switch phase {
             case .background:
                 wasBackgrounded = true
-                session.enteredBackground(notificationsEnabled: turnNotifications)
+                connectionEnabled = session.enteredBackground(notificationsEnabled: turnNotifications) {
+                    if wasBackgrounded { connectionEnabled = false }
+                }
             case .active where wasBackgrounded:
                 wasBackgrounded = false
                 session.endBackgroundObservation()
-                if !session.connecting || session.sessionID != nil { retry += 1 }
+                if connectionEnabled, !session.connected, !session.connecting { retry += 1 }
+                connectionEnabled = true
             default: break
             }
         }
@@ -113,19 +117,23 @@ struct LiveSessionView: View {
             _ = Task<Void, Never> { await session.loadEarlier() }
         }
     }
+}
 
-    @ViewBuilder
-    private var footer: some View {
+private struct SessionFooter: View {
+    let session: LiveSession
+    let retry: () -> Void
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            if let issue = session.openIssue, !session.transcript.entries.isEmpty {
+            if let issue = session.openIssue, session.hasEntries {
                 VStack(alignment: .leading, spacing: 4) {
                     Label(issue.title, systemImage: "exclamationmark.circle")
                         .font(.subheadline.weight(.semibold))
                     Text(issue.detail)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                    savedHistoryStatus
-                    retryButton
+                    SavedHistoryStatus(session: session)
+                    SessionRetryButton(session: session, retry: retry)
                 }
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("sessionOpenIssue")
@@ -136,7 +144,7 @@ struct LiveSessionView: View {
                     .foregroundStyle(.secondary)
             }
             if session.openIssue == nil && !session.connected && !session.connecting {
-                Button("Reconnect") { retry += 1 }
+                Button("Reconnect", action: retry)
             }
             if let startedAt = session.workingSince {
                 HStack(spacing: 6) {
@@ -174,22 +182,30 @@ struct LiveSessionView: View {
         .background(Color(uiColor: .secondarySystemBackground))
         .overlay(alignment: .top) { Divider().allowsHitTesting(false) }
     }
+}
 
-    @ViewBuilder
-    private var savedHistoryStatus: some View {
+private struct SavedHistoryStatus: View {
+    let session: LiveSession
+
+    var body: some View {
         if session.followsSavedHistory {
             Text(session.savedRefreshFailed ? "Saved messages couldn’t refresh. Retrying…" : "Refreshing saved messages.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
-        } else if session.readOnly, !session.transcript.entries.isEmpty {
+        } else if session.readOnly, session.hasEntries {
             Text("Showing saved messages.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
     }
+}
 
-    private var retryButton: some View {
-        Button(session.readOnly && !session.archived ? "Retry Live Access" : "Retry") { retry += 1 }
+private struct SessionRetryButton: View {
+    let session: LiveSession
+    let retry: () -> Void
+
+    var body: some View {
+        Button(session.readOnly && !session.archived ? "Retry Live Access" : "Retry", action: retry)
             .buttonStyle(.bordered)
             .disabled(session.connecting)
     }
