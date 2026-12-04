@@ -127,9 +127,7 @@ extension CodexBackend {
     }
 
     public func recentTurns(sessionID: String, limit: Int) async throws -> [BackendTurn] {
-        try await readOnSeparateConnection { reader in
-            try await self.readTurnSummaries(sessionID: sessionID, limit: limit, connection: reader)
-        }
+        try await readTurnSummaries(sessionID: sessionID, limit: limit, connection: connection)
     }
 
     private func readTurnSummaries(sessionID: String, limit: Int, connection: CodexConnection) async throws -> [BackendTurn] {
@@ -269,7 +267,7 @@ extension CodexBackend {
         let payload = try JSONSerialization.data(withJSONObject: [
             "method": "item/completed",
             "params": params
-        ])
+        ], options: [.sortedKeys])
         return try CodexMessage(frame: payload).backendMessage(historyTurn: turn)
     }
 

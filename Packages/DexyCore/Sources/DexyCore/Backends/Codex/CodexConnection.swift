@@ -5,21 +5,24 @@ actor CodexConnection {
     private static let eventByteLimit = 24 * 1024 * 1024
 
     private let transport: any BackendTransport
+    private let receivesEvents: Bool
     nonisolated let events: AsyncThrowingStream<BackendMessage, any Error>
     private let eventContinuation: AsyncThrowingStream<BackendMessage, any Error>.Continuation
     private var reader: Task<Void, Never>?
     private var pending: [BackendRequestID: PendingRequest] = [:]
+    private var readers: [UUID: CodexConnection] = [:]
     private var failure: BackendConnectionError?
     private var queuedFrameSizes: [Int] = []
 
-    init(transport: any BackendTransport) {
+    init(transport: any BackendTransport, receivesEvents: Bool = true) {
         self.transport = transport
+        self.receivesEvents = receivesEvents
         (events, eventContinuation) = AsyncThrowingStream.makeStream(bufferingPolicy: .bufferingOldest(Self.eventLimit))
     }
 
     deinit {
         reader?.cancel()
-        transport.close()
+        if failure == nil { transport.close() }
         eventContinuation.finish()
     }
 
@@ -88,8 +91,17 @@ actor CodexConnection {
         try await send(JSONEncoder().encode(OutgoingReply(id: id, result: result)))
     }
 
-    func close() {
-        finish(with: .closed)
+    func addReader(_ reader: CodexConnection, id: UUID) throws {
+        if let failure { throw failure }
+        readers[id] = reader
+    }
+
+    func removeReader(_ id: UUID) {
+        readers.removeValue(forKey: id)
+    }
+
+    func close() async {
+        await finish(with: .closed)
     }
 
     private func sendRequest(_ frame: Data, id: BackendRequestID) async {
@@ -106,26 +118,27 @@ actor CodexConnection {
             try await transport.send(frame)
         } catch {
             let problem = BackendConnectionError.transportFailure(error)
-            finish(with: problem)
+            await finish(with: problem)
             throw problem
         }
     }
 
-    private func route(_ frame: Data) {
+    private func route(_ frame: Data) async {
         guard failure == nil else { return }
         if let header = try? JSONDecoder().decode(Header.self, from: frame),
-           let id = header.id, header.method == nil, let request = pending[id] {
+           let id = header.id, header.method == nil {
+            guard let request = pending[id] else { return }
             if let error = header.error {
                 resolve(id, with: .failure(error.failure(for: request.method)))
             } else {
                 resolve(id, with: .success(frame))
             }
-        } else {
-            enqueue(frame)
+        } else if receivesEvents {
+            await enqueue(frame)
         }
     }
 
-    private func enqueue(_ frame: Data) {
+    private func enqueue(_ frame: Data) async {
         let event = (try? CodexMessage(frame: frame))?.backendMessage() ?? BackendMessage(backend: .codex, payload: frame)
         switch eventContinuation.yield(event) {
         case let .enqueued(remainingCapacity):
@@ -135,14 +148,14 @@ actor CodexConnection {
             let bufferedCount = Self.eventLimit - remainingCapacity
             queuedFrameSizes.removeFirst(max(0, queuedFrameSizes.count - bufferedCount))
             if queuedFrameSizes.reduce(0, +) > Self.eventByteLimit {
-                finish(with: .eventBufferFull)
+                await finish(with: .eventBufferFull)
             }
         case .dropped:
-            finish(with: .eventBufferFull)
+            await finish(with: .eventBufferFull)
         case .terminated:
             break
         @unknown default:
-            finish(with: .eventBufferFull)
+            await finish(with: .eventBufferFull)
         }
     }
 
@@ -152,10 +165,11 @@ actor CodexConnection {
         request.reply.resume(with: result)
     }
 
-    private func finish(with problem: BackendConnectionError) {
+    private func finish(with problem: BackendConnectionError) async {
         guard failure == nil else { return }
         failure = problem
         reader?.cancel()
+        reader = nil
         transport.close()
         for id in Array(pending.keys) {
             resolve(id, with: .failure(problem))
@@ -165,6 +179,9 @@ actor CodexConnection {
         } else {
             eventContinuation.finish(throwing: problem)
         }
+        let activeReaders = readers.values
+        readers.removeAll()
+        for reader in activeReaders { await reader.close() }
     }
 
     private struct PendingRequest {

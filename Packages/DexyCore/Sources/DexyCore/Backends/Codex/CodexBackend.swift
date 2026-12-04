@@ -14,39 +14,42 @@ public struct CodexBackend: AgentBackend {
         makeTransport: @escaping @Sendable () throws -> any BackendTransport,
         clientVersion: String
     ) async throws -> Self {
-        let (connection, serverVersion) = try await initialized(transport: makeTransport(), clientVersion: clientVersion)
-        return Self(connection: connection, makeTransport: makeTransport, clientVersion: clientVersion, serverVersion: serverVersion)
+        try Task.checkCancellation()
+        let connection = CodexConnection(transport: try makeTransport())
+        do {
+            let serverVersion = try await initialize(connection, clientVersion: clientVersion)
+            return Self(connection: connection, makeTransport: makeTransport, clientVersion: clientVersion, serverVersion: serverVersion)
+        } catch {
+            await connection.close()
+            throw error
+        }
     }
 
     func readOnSeparateConnection<Value: Sendable>(
         _ read: @Sendable (CodexConnection) async throws -> Value
     ) async throws -> Value {
-        let (reader, _) = try await Self.initialized(transport: makeTransport(), clientVersion: clientVersion)
+        try Task.checkCancellation()
+        let reader = CodexConnection(transport: try makeTransport(), receivesEvents: false)
+        let id = UUID()
+        let result: Result<Value, any Error>
         do {
-            let value = try await read(reader)
-            await reader.close()
-            return value
+            try await connection.addReader(reader, id: id)
+            _ = try await Self.initialize(reader, clientVersion: clientVersion)
+            result = .success(try await read(reader))
         } catch {
-            await reader.close()
-            throw error
+            result = .failure(error)
         }
+        await reader.close()
+        await connection.removeReader(id)
+        return try result.get()
     }
 
-    private static func initialized(
-        transport: any BackendTransport, clientVersion: String
-    ) async throws -> (CodexConnection, String?) {
-        let connection = CodexConnection(transport: transport)
+    private static func initialize(_ connection: CodexConnection, clientVersion: String) async throws -> String? {
         await connection.start()
-
-        do {
-            let params = InitializeParams(clientInfo: .init(name: "dexy", title: "Dexy", version: clientVersion))
-            let reply = try await connection.request("initialize", params: params, as: InitializeReply.self)
-            try await connection.notify("initialized", params: EmptyParams())
-            return (connection, reply.serverVersion)
-        } catch {
-            await connection.close()
-            throw error
-        }
+        let params = InitializeParams(clientInfo: .init(name: "dexy", title: "Dexy", version: clientVersion))
+        let reply = try await connection.request("initialize", params: params, as: InitializeReply.self)
+        try await connection.notify("initialized", params: EmptyParams())
+        return reply.serverVersion
     }
 
     public var events: AsyncThrowingStream<BackendMessage, any Error> { connection.events }

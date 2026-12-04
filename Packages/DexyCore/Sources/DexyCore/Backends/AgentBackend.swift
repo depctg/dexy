@@ -188,7 +188,7 @@ public struct BackendSession: Identifiable, Sendable {
     }
 }
 
-public struct BackendTurn: Sendable {
+public struct BackendTurn: Equatable, Sendable {
     public enum Status: Sendable { case queued, running, completed, interrupted, failed, unknown }
 
     public let id: String
