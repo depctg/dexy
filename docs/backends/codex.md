@@ -59,7 +59,7 @@ The plugin associates activity with its turn for the optional completed-turn dis
 
 Tool startup, configuration import, and model-provider recovery update one notice per operation. Tool startup uses thread, environment, and server name to distinguish registrations. The latest notice displays readiness or the reported failure.
 
-The plugin recognizes absolute server paths, local-form `file:` links, and paths relative to the thread’s working directory. It strips line anchors and fetches the selected file through `fs/readFile` on a separate connection so an oversized preview cannot stop live turn notifications. Remote previews are limited to 8 MiB. The app shows UTF-8 text in a selectable monospaced sheet. It writes images and supported documents to temporary files for the native Quick Look popup. Only HTTPS links open externally.
+The plugin recognizes absolute server paths, local-form `file:` links, and paths relative to the thread’s working directory. It strips line anchors and fetches the selected file through `fs/readFile` on a separate connection so an oversized preview cannot stop live turn notifications. Remote previews are limited to 8 MiB. The app shows UTF-8 text in a selectable monospaced sheet. It writes images and supported documents to temporary files for the native Quick Look popup, which places Done on the trailing side. Only HTTPS links open externally.
 
 The composer uses `turn/start` with text and image inputs. The native Photos picker accepts up to three images per draft. Dexy sends images as base64 data URLs and can render supported image items in the saved transcript.
 

@@ -143,7 +143,10 @@ private struct QuickLookPreview: UIViewControllerRepresentable {
         preview.dataSource = context.coordinator
         let done = UIBarButtonItem(systemItem: .done, primaryAction: UIAction { _ in dismiss() })
         done.accessibilityIdentifier = "closeQuickLook"
-        preview.navigationItem.leftBarButtonItem = done
+        if #available(iOS 27.1, *) {
+            done.axisBehavior = .verticalPreferred
+        }
+        preview.navigationItem.pinnedTrailingGroup = UIBarButtonItemGroup(barButtonItems: [done], representativeItem: nil)
         return UINavigationController(rootViewController: preview)
     }
 

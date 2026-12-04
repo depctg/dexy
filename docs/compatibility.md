@@ -10,10 +10,12 @@
 | Transcript | All 19 v2 transcript item types for Codex 0.172.0. Includes plain-text streaming, history paging to conversation boundaries, final reply timing, restoring interrupted replies captured on this device, live reasoning, expandable Run and File Edits rows, search, and optional folding of ended-turn activities. Ended replies support Markdown, LaTeX, HTTPS links, and pipe tables |
 | Core package | UI-free `DexyCore` with one connector and one capability-based backend contract for the app and session plugins. Independent SwiftPM tests |
 | Networking | WSS or HTTPS endpoint, loopback WS for development, system proxy, HTTP CONNECT and SOCKS5 configuration, composable Access and Bearer credentials in Keychain |
-| Preview | Selectable bundled and server-backed text in a sheet. Native Quick Look popup for inline and server-backed images, PDFs, and other supported documents |
+| Preview | Selectable bundled and server-backed text in a sheet. Native Quick Look popup with a trailing Done button for inline and server-backed images, PDFs, and other supported documents |
 | Composer | Native multiline composer with a multi-photo picker, active-turn follow-ups, and a backend-provided slash-command catalog. The status sheet shows the session workspace, permission profile, and approval policy, and changes the working directory or permission profile on supported servers |
 | Session lifecycle | Foreground reconnect retains loaded messages and recovers missed history. Per-session turn alerts are off by default and use the iOS background execution window for the active turn in an open session |
 
 Verified with Xcode 27.2 and Codex CLI 0.172.0 on iOS 27.1 at the standard text size. The iPhone Duo outer-display checks cover project and transcript search, read-only history with a second Codex writer, Run and reasoning disclosures, follow-up and interrupt, model and effort settings, shared TUI history, and server-backed text and PNG previews. Earlier checks also covered multi-photo selection and previews on the Duo inner display. A dark-appearance smoke test opened a Quick Look image on the Duo outer display, kept it open while unfolding and refolding the simulator, and dismissed it back to the conversation. A mixed Run and File Edits transcript was scrolled across both Duo displays, with both disclosures preserved through unfolding and refolding.
+
+A focused PNG preview test checked that Done stays on the right when unfolding and refolding the Duo simulator, and that tapping it returns to the conversation.
 
 For layout changes, check the conversation with and without an open preview in compact and expanded size classes, including the Duo fold transition. Check light and dark appearance at the standard iOS text size.
