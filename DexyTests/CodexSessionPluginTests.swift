@@ -40,6 +40,28 @@ struct CodexSessionPluginTests {
         #expect(reconnected.entries.map(\.role) == [.user, .assistant])
     }
 
+    @Test func continuesAnInFlightReplyAfterReconnectAndFinalizesRetainedActivity() throws {
+        let working = BackendTurn(id: "turn", status: .running, startedAt: Date(timeIntervalSince1970: 10))
+        let first = try [
+            #"{"method":"item/started","params":{"threadId":"session","turnId":"turn","item":{"id":"run","type":"commandExecution","command":"pwd","status":"inProgress"}}}"#,
+            #"{"method":"item/agentMessage/delta","params":{"threadId":"session","turnId":"turn","itemId":"reply","delta":"**The build**"}}"#
+        ].map { try decode($0).backendMessage() }
+        let next = try decode(#"{"method":"item/agentMessage/delta","params":{"threadId":"session","turnId":"turn","itemId":"reply","delta":" was running."}}"#).backendMessage()
+        var previous = CodexTranscript()
+        previous.started(working)
+        for frame in first { previous.receive(frame, sessionID: "session") }
+
+        var resumed = CodexTranscript()
+        resumed.retainHistory(from: previous)
+        resumed.started(working)
+        resumed.receive(next, sessionID: "session")
+        resumed.loadTurnTimings([BackendTurn(id: "turn", status: .interrupted, completedAt: Date(timeIntervalSince1970: 14))])
+
+        #expect(resumed.interruptedReply(for: "turn")?.markdown == "**The build** was running.")
+        #expect(resumed.oldestUnfinishedActivityID == nil)
+        #expect(resumed.entries.last?.endsTurn == true)
+    }
+
     @Test func liveReasoningUpdatesThenAttachesOnlyToTheNextAssistantMessage() throws {
         var transcript = CodexTranscript()
         func receive(_ frame: String) throws {

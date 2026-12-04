@@ -23,7 +23,11 @@ class FixtureModel(BaseHTTPRequestHandler):
         )
         prompt = json.dumps(latest_user)
         delay = 20 if "Dexy composer hold" in prompt else 10 if "Dexy integration wait" in prompt else 0
+        if "Dexy background fixture" in prompt:
+            delay = 9
         text = "Dexy fixture response from local Codex."
+        if "Dexy background fixture" in prompt:
+            text = "Dexy background turn finished."
         images = sum(part.get("type") == "input_image" for part in latest_user.get("content", []))
         if images:
             text = "Dexy fixture received an image." if images == 1 else f"Dexy fixture received {images} images."
@@ -170,6 +174,7 @@ catalog.write_text(json.dumps({"models": [
 fixture_directory = Path(__file__).with_name("fixtures")
 for filename in ("preview.png", "preview.pdf"):
     shutil.copyfile(fixture_directory / filename, Path(workspace) / filename)
+(Path(workspace) / "alternate").mkdir(exist_ok=True)
 (Path(workspace) / "preview.txt").write_text("Dexy fetched this text from the server.\n", encoding="utf-8")
 (Path(workspace) / "history.png").write_bytes(large_fixture_image())
 with (Path(workspace) / "large.txt").open("wb") as file:

@@ -122,40 +122,7 @@ final class DexyUITests: XCTestCase {
         continueAfterFailure = false
         let app = makeApp()
         app.launch()
-        app.buttons["Settings"].tap()
-        app.buttons["Add Server"].tap()
-
-        let name = app.textFields["serverName"]
-        XCTAssertTrue(name.waitForExistence(timeout: 5))
-        name.tap()
-        name.typeText("Local Codex")
-        let address = app.textFields["serverEndpoint"]
-        address.tap()
-        address.typeText(endpoint)
-        let bearer = app.secureTextFields["serverBearerToken"]
-        bearer.tap()
-        bearer.typeText(token)
-        bearer.typeText("\n")
-
-        let test = app.buttons["testServerConnection"]
-        let form = app.collectionViews.firstMatch
-        for _ in 0..<5 {
-            if test.isHittable && test.frame.maxY < form.frame.maxY - 24 { break }
-            form.swipeUp()
-        }
-        XCTAssertTrue(test.isHittable)
-        XCTAssertLessThan(test.frame.maxY, form.frame.maxY - 24)
-        test.tap()
-        let result = app.descendants(matching: .any)["serverConnectionResult"].firstMatch
-        XCTAssertTrue(result.waitForExistence(timeout: 15))
-        XCTAssertTrue(result.label.contains("Reachable"), result.label)
-        let save = app.buttons["saveServer"]
-        for _ in 0..<5 {
-            if save.isHittable && save.frame.maxY < form.frame.maxY - 24 { break }
-            form.swipeUp()
-        }
-        XCTAssertTrue(save.isHittable)
-        save.tap()
+        configureLocalServer(in: app, endpoint: endpoint, token: token)
 
         app.terminate()
         app.launch()
@@ -408,6 +375,124 @@ final class DexyUITests: XCTestCase {
         let remove = app.buttons.matching(identifier: "Remove photo")
         let imported = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == 2"), object: remove)
         XCTAssertEqual(XCTWaiter.wait(for: [imported], timeout: 12), .completed)
+    }
+
+    @MainActor
+    func testLiveWorkspaceAndForegroundReconnect() throws {
+        let environment = ProcessInfo.processInfo.environment
+        guard let endpoint = environment["DEXY_LOCAL_CODEX_ENDPOINT"],
+              let token = environment["DEXY_LOCAL_CODEX_TOKEN"],
+              let workspace = environment["DEXY_LOCAL_CODEX_WORKSPACE"],
+              let tuiThread = environment["DEXY_LOCAL_CODEX_TUI_ID"] else {
+            throw XCTSkip("Run with ./scripts/check --local-codex.")
+        }
+        continueAfterFailure = false
+        let app = makeApp()
+        app.launch()
+        configureLocalServer(in: app, endpoint: endpoint, token: token)
+        app.terminate()
+        app.launch()
+        openSessionSearch(in: app, query: "Dexy shared TUI history fixture")
+        let row = app.buttons["recentSession-\(tuiThread)"]
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.tap()
+        let composer = app.descendants(matching: .any)["sessionComposer"].firstMatch
+        XCTAssertTrue(composer.waitForExistence(timeout: 10))
+        verifyWorkspaceAndForegroundReconnect(in: app, composer: composer, workspace: workspace)
+    }
+
+    @MainActor
+    private func configureLocalServer(in app: XCUIApplication, endpoint: String, token: String) {
+        app.buttons["Settings"].tap()
+        app.buttons["Add Server"].tap()
+
+        let name = app.textFields["serverName"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.tap()
+        name.typeText("Local Codex")
+        let address = app.textFields["serverEndpoint"]
+        address.tap()
+        address.typeText(endpoint)
+        let bearer = app.secureTextFields["serverBearerToken"]
+        bearer.tap()
+        bearer.typeText(token)
+        bearer.typeText("\n")
+
+        let test = app.buttons["testServerConnection"]
+        let form = app.collectionViews.firstMatch
+        for _ in 0..<5 {
+            if test.isHittable && test.frame.maxY < form.frame.maxY - 24 { break }
+            form.swipeUp()
+        }
+        XCTAssertTrue(test.isHittable)
+        XCTAssertLessThan(test.frame.maxY, form.frame.maxY - 24)
+        test.tap()
+        let result = app.descendants(matching: .any)["serverConnectionResult"].firstMatch
+        XCTAssertTrue(result.waitForExistence(timeout: 15))
+        XCTAssertTrue(result.label.contains("Reachable"), result.label)
+        let save = app.buttons["saveServer"]
+        for _ in 0..<5 {
+            if save.isHittable && save.frame.maxY < form.frame.maxY - 24 { break }
+            form.swipeUp()
+        }
+        XCTAssertTrue(save.isHittable)
+        save.tap()
+    }
+
+    @MainActor
+    private func verifyWorkspaceAndForegroundReconnect(in app: XCUIApplication, composer: XCUIElement, workspace: String) {
+        let notification = app.buttons["sessionTurnNotifications"]
+        XCTAssertTrue(notification.waitForExistence(timeout: 5))
+        XCTAssertEqual(notification.value as? String, "Off")
+        composer.tap()
+        composer.typeText("/pwd")
+        let command = app.buttons["slashCommand-/pwd"]
+        XCTAssertTrue(command.waitForExistence(timeout: 5))
+        command.tap()
+        let status = app.navigationBars["Session Status"]
+        XCTAssertTrue(status.waitForExistence(timeout: 5))
+
+        let directory = app.buttons["sessionWorkingDirectory"]
+        let form = app.collectionViews.firstMatch
+        for _ in 0..<4 where !directory.isHittable { form.swipeUp() }
+        XCTAssertTrue(directory.isHittable)
+        directory.tap()
+        let path = app.descendants(matching: .any)["workingDirectoryPath"].firstMatch
+        XCTAssertTrue(path.waitForExistence(timeout: 5))
+        XCTAssertEqual(path.value as? String, workspace)
+        app.buttons["clearWorkingDirectoryPath"].tap()
+        path.tap()
+        path.typeText(workspace + "/alternate")
+        XCTAssertEqual(path.value as? String, workspace + "/alternate")
+        app.buttons["saveWorkingDirectory"].tap()
+        XCTAssertTrue(status.waitForExistence(timeout: 5), app.staticTexts["workingDirectoryProblem"].firstMatch.debugDescription)
+        XCTAssertTrue(app.staticTexts[workspace + "/alternate"].waitForExistence(timeout: 8))
+
+        let permissions = app.buttons["sessionPermissionProfiles"]
+        XCTAssertTrue(permissions.isHittable)
+        permissions.tap()
+        let workspaceProfile = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", ":workspace")).firstMatch
+        XCTAssertTrue(workspaceProfile.waitForExistence(timeout: 8))
+        if workspaceProfile.isEnabled { workspaceProfile.tap() }
+        let profileApplied = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == false"), object: workspaceProfile)
+        XCTAssertEqual(XCTWaiter.wait(for: [profileApplied], timeout: 8), .completed)
+        returnToStatus(in: app)
+        app.buttons["dismissSessionStatus"].tap()
+
+        composer.tap()
+        composer.typeText("Dexy background fixture")
+        app.buttons["Send"].tap()
+        XCTAssertTrue(app.buttons["Stop"].waitForExistence(timeout: 6))
+        XCUIDevice.shared.press(.home)
+        // The fixture completes nine seconds after starting the turn.
+        Thread.sleep(forTimeInterval: 10)
+        app.activate()
+        XCTAssertTrue(app.staticTexts["Dexy background turn finished."].waitForExistence(timeout: 15))
+        let idle = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND enabled == false"),
+                                             object: app.buttons["Send"])
+        XCTAssertEqual(XCTWaiter.wait(for: [idle], timeout: 10), .completed)
+        XCTAssertTrue(composer.isHittable)
+        XCTAssertEqual(notification.value as? String, "Off")
     }
 
     @MainActor

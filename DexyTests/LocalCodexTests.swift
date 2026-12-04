@@ -267,10 +267,50 @@ struct LocalCodexTests {
             }.count == 2
         })
 
-        let commands = CodexTranscript().commands(for: backend.capabilities)
+        let commands = backend.slashCommands
         let command = try #require(commands.first(where: { $0.name == "/compact" }))
         try await backend.run(command.operation, sessionID: thread.id)
         #expect(try await completion(from: backend, turnID: nil) == "completed")
+        await backend.close()
+    }
+
+    @Test func changesServerWorkspaceSettingsAndRunsAdvertisedCommands() async throws {
+        let backend = try await connect()
+        let workspace = try #require(ProcessInfo.processInfo.environment["DEXY_LOCAL_CODEX_WORKSPACE"])
+        let thread = try await backend.createSession(workingDirectory: workspace)
+        let profiles = try await backend.permissionProfiles(workingDirectory: workspace)
+        let profile = try #require(profiles.first { $0.allowed && $0.id == ":workspace" })
+        let alternate = workspace + "/alternate"
+
+        await #expect(throws: BackendContentError.self) {
+            try await backend.updateSession(.workingDirectory("relative/path"), sessionID: thread.id)
+        }
+        try await backend.updateSession(.workingDirectory(alternate), sessionID: thread.id)
+        try await backend.updateSession(.permissionProfile(profile.id), sessionID: thread.id)
+        let model = try #require(thread.model)
+        try await backend.updateSession(.interactionMode(.plan, model: model, reasoningEffort: thread.reasoningLevel), sessionID: thread.id)
+        let updated = try await withThrowingTaskGroup(of: BackendSessionAccess.self) { group in
+            group.addTask {
+                for try await frame in backend.events where frame.sessionID == thread.id {
+                    if case let .statusChanged(.settings(directory, _, _, _, access?, .plan)) = frame.event,
+                       directory == alternate, access.profileID == profile.id {
+                        return access
+                    }
+                }
+                throw BackendConnectionError.closed
+            }
+            group.addTask {
+                try await Task.sleep(for: .seconds(8))
+                throw BackendConnectionError.timeout
+            }
+            defer { group.cancelAll() }
+            return try #require(try await group.next())
+        }
+        #expect(updated.profileID == profile.id)
+        let rename = try #require(backend.slashCommands.first { $0.name == "/rename" })
+        #expect(rename.argument == .required)
+        try await backend.run(rename.operation, argument: "Dexy settings fixture", sessionID: thread.id)
+        #expect(try await backend.readSession(id: thread.id).name == "Dexy settings fixture")
         await backend.close()
     }
 
