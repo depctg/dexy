@@ -5,6 +5,9 @@ struct SessionModelControls: View {
 
     var body: some View {
         Section {
+            if session.displayStatus.interactionMode == .plan {
+                LabeledContent("Mode", value: "Plan")
+            }
             if session.loadingModels {
                 ProgressView("Loading models…")
             } else if let error = session.modelLoadError {

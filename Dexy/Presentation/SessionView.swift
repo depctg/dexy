@@ -5,9 +5,11 @@ struct SessionView<Footer: View>: View {
     let entries: [TranscriptEntry]
     var loadEarlier: (() -> Void)?
     var loadingEarlier = false
+    var canLoadEarlier = true
     var atLatest = false
     var interactions: SessionInteractions?
     var loadRemotePreview: ((AppPreview) async throws -> PreviewDocument)?
+    var notificationControl: SessionNotificationControl?
     @ViewBuilder let footer: () -> Footer
 
     @AppStorage(SessionPreferences.foldCompletedActivities) private var foldCompletedActivities = false
@@ -28,6 +30,18 @@ struct SessionView<Footer: View>: View {
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                if let notificationControl {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button(action: notificationControl.toggle) {
+                            Image(systemName: notificationControl.enabled ? "bell.fill" : "bell.slash")
+                        }
+                        .accessibilityLabel("Turn notifications")
+                        .accessibilityValue(notificationControl.enabled ? "On" : "Off")
+                        .accessibilityHint("Alerts when the current turn finishes while Dexy is in the background.")
+                        .accessibilityIdentifier("sessionTurnNotifications")
+                        .disabled(notificationControl.busy || preview != nil)
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         showsSearch = true
@@ -43,7 +57,7 @@ struct SessionView<Footer: View>: View {
                 TranscriptSearchSheet(entries: rows.flatMap { row in
                     if case let .turnActivities(children) = row.message { return children }
                     return [row]
-                }, loadEarlier: loadEarlier, loadingEarlier: loadingEarlier) { id in
+                }, loadEarlier: canLoadEarlier ? loadEarlier : nil, loadingEarlier: loadingEarlier) { id in
                     searchResultID = id
                     showsSearch = false
                 }
@@ -57,14 +71,14 @@ struct SessionView<Footer: View>: View {
     private func conversation(_ rows: [TranscriptEntry]) -> some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 16) {
                     if let loadEarlier {
                         Button(loadingEarlier ? "Loading Earlier Messages…" : "Load Earlier Messages") {
                             followingLatest = false
                             loadEarlier()
                         }
                             .frame(maxWidth: .infinity)
-                            .disabled(loadingEarlier)
+                            .disabled(loadingEarlier || !canLoadEarlier)
                     }
                     ForEach(rows) { entry in
                         VStack(alignment: .leading, spacing: 16) {
@@ -164,6 +178,12 @@ struct SessionView<Footer: View>: View {
     private func openPreview(_ request: AppPreview) {
         preview = PreviewSelection(preview: request)
     }
+}
+
+struct SessionNotificationControl {
+    let enabled: Bool
+    let busy: Bool
+    let toggle: () -> Void
 }
 
 extension SessionView where Footer == EmptyView {

@@ -3,8 +3,13 @@ import SwiftUI
 
 struct LiveSessionView: View {
     @Environment(ServerStore.self) private var store
+    @Environment(\.scenePhase) private var scenePhase
     @State private var session: LiveSession
     @State private var retry = 0
+    @State private var wasBackgrounded = false
+    @State private var turnNotifications = false
+    @State private var requestingNotifications = false
+    @State private var notificationProblem: String?
 
     init(target: TargetServer, threadID: String? = nil, title: String = "New Session", archived: Bool = false) {
         _session = State(initialValue: LiveSession(target: target, threadID: threadID, title: title, archived: archived))
@@ -16,6 +21,7 @@ struct LiveSessionView: View {
             entries: session.transcript.entries,
             loadEarlier: earlierAction,
             loadingEarlier: session.loadingEarlier,
+            canLoadEarlier: session.connected,
             atLatest: true,
             interactions: SessionInteractions(
                 approvalsEnabled: session.connected && !session.readOnly && session.capabilities.contains(.approvals),
@@ -24,7 +30,8 @@ struct LiveSessionView: View {
             ) { reply in
                 Task { await session.respond(to: reply) }
             },
-            loadRemotePreview: { try await session.loadPreview($0) }
+            loadRemotePreview: { try await session.loadPreview($0) },
+            notificationControl: notificationControl
         ) {
             footer
         }
@@ -47,10 +54,61 @@ struct LiveSessionView: View {
         .task(id: retry) {
             await session.run(using: store)
         }
+        .onChange(of: session.sessionID, initial: true) { _, id in
+            turnNotifications = id.map { store.turnNotifications(threadID: $0, target: session.target) } ?? false
+        }
+        .onChange(of: scenePhase) { _, phase in
+            switch phase {
+            case .background:
+                wasBackgrounded = true
+                session.enteredBackground(notificationsEnabled: turnNotifications)
+            case .active where wasBackgrounded:
+                wasBackgrounded = false
+                session.endBackgroundObservation()
+                if !session.connecting || session.sessionID != nil { retry += 1 }
+            default: break
+            }
+        }
+        .onDisappear { session.endBackgroundObservation() }
+        .alert("Turn Notifications", isPresented: Binding(get: { notificationProblem != nil }, set: { if !$0 { notificationProblem = nil } })) {
+            Button("OK", role: .cancel) { notificationProblem = nil }
+        } message: {
+            Text(notificationProblem ?? "")
+        }
+    }
+
+    private var notificationControl: SessionNotificationControl? {
+        guard let id = session.sessionID, !session.archived else { return nil }
+        return .init(enabled: turnNotifications, busy: requestingNotifications) {
+            Task { await toggleNotifications(for: id) }
+        }
+    }
+
+    private func toggleNotifications(for id: String) async {
+        guard !requestingNotifications else { return }
+        if turnNotifications {
+            turnNotifications = false
+            session.endBackgroundObservation()
+        } else {
+            requestingNotifications = true
+            defer { requestingNotifications = false }
+            do {
+                guard try await SessionTurnAlert.authorize() else {
+                    notificationProblem = "Allow Dexy notifications in iOS Settings to receive turn alerts."
+                    return
+                }
+                guard session.sessionID == id else { return }
+                turnNotifications = true
+            } catch {
+                notificationProblem = error.localizedDescription
+                return
+            }
+        }
+        store.setTurnNotifications(turnNotifications, threadID: id, target: session.target)
     }
 
     private var earlierAction: (() -> Void)? {
-        guard session.connected, session.hasEarlierHistory else { return nil }
+        guard session.hasEarlierHistory else { return nil }
         return {
             _ = Task<Void, Never> { await session.loadEarlier() }
         }
@@ -99,8 +157,12 @@ struct LiveSessionView: View {
                 .accessibilityIdentifier("composerWorking")
                 Divider().padding(.horizontal, 8)
             }
-            SessionStatusView(status: session.displayStatus, hasModelControls: session.modelSelectionAvailable) {
+            @Bindable var session = session
+            SessionStatusView(status: session.displayStatus, hasModelControls: session.modelSelectionAvailable,
+                              presentation: $session.statusPresentation) {
                 SessionModelControls(session: session)
+            } workspaceControls: {
+                SessionWorkspaceControls(session: session)
             }
             if !session.readOnly && (session.thread != nil || session.openIssue == nil) {
                 SessionComposer(session: session)

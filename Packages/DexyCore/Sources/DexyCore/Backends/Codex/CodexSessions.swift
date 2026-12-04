@@ -17,7 +17,8 @@ private struct CodexThread: Decodable, Sendable {
     var session: BackendSession { session() }
 
     func session(workingDirectory: String? = nil, model: String? = nil, reasoningLevel: String? = nil,
-                 modelProvider: String? = nil) -> BackendSession {
+                 modelProvider: String? = nil, access: BackendSessionAccess? = nil,
+                 interactionMode: BackendInteractionMode? = nil) -> BackendSession {
         let state: BackendSession.Status = switch status?.type {
         case "idle", "notLoaded": .idle
         case "active": .running
@@ -28,7 +29,7 @@ private struct CodexThread: Decodable, Sendable {
             id: id, name: name, preview: preview, updatedAt: updatedAt, status: state,
             workingDirectory: workingDirectory ?? cwd, model: model ?? self.model, reasoningLevel: reasoningLevel,
             modelProvider: modelProvider ?? self.modelProvider,
-            originator: originator, historyFormat: historyMode
+            originator: originator, historyFormat: historyMode, access: access, interactionMode: interactionMode
         )
     }
 }
@@ -218,15 +219,6 @@ extension CodexBackend {
         return data
     }
 
-    public func run(_ command: BackendCommand, sessionID: String) async throws {
-        switch command {
-        case .compactContext:
-            struct Params: Encodable { let threadId: String }
-            struct EmptyReply: Decodable {}
-            _ = try await connection.request("thread/compact/start", params: Params(threadId: sessionID), as: EmptyReply.self)
-        }
-    }
-
     public func interrupt(sessionID: String, turnID: String) async throws {
         struct Params: Encodable { let threadId: String; let turnId: String }
         struct EmptyReply: Decodable {}
@@ -287,9 +279,15 @@ extension CodexBackend {
         let model: String?
         let modelProvider: String?
         let reasoningEffort: String?
+        let activePermissionProfile: CodexPermissionID?
+        let sandbox: CodexSandbox?
+        let approvalPolicy: CodexApprovalPolicy?
+        let collaborationMode: CodexCollaborationMode?
 
         var session: BackendSession {
-            thread.session(workingDirectory: cwd, model: model, reasoningLevel: reasoningEffort, modelProvider: modelProvider)
+            thread.session(workingDirectory: cwd, model: model, reasoningLevel: reasoningEffort, modelProvider: modelProvider,
+                           access: codexAccess(profile: activePermissionProfile, sandbox: sandbox, approval: approvalPolicy),
+                           interactionMode: collaborationMode?.value)
         }
     }
 

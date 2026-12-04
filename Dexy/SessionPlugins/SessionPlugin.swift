@@ -28,7 +28,6 @@ protocol SessionPlugin {
     func reply(for action: SessionReply) -> BackendInteractionReply?
     mutating func resolve(_ id: String, status: String)
     @MainActor func loadPreview(_ request: AppPreview, backend: any AgentBackend) async throws -> PreviewDocument
-    func commands(for capabilities: BackendCapabilities) -> [ComposerCommand]
 }
 
 struct InterruptedReply: Codable, Equatable, Sendable {
@@ -49,12 +48,4 @@ extension BackendKind {
         case .codex: CodexTranscript(session: session, capabilities: capabilities, observesExternalWriter: observesExternalWriter)
         }
     }
-}
-
-struct ComposerCommand: Identifiable {
-    let name: String
-    let detail: String
-    let operation: BackendCommand
-
-    var id: String { name }
 }

@@ -85,6 +85,7 @@ final class ServerStore {
         diagnostics.removeValue(forKey: target.id)
         recentProtocolErrors.removeValue(forKey: target.id)
         revision += 1
+        preferences.removeObject(forKey: notificationKey(for: target))
         try? await interruptedReplies.remove(for: target)
     }
 
@@ -123,10 +124,26 @@ final class ServerStore {
             if let problem = error as? BackendConnectionError { recordProtocolError(problem, for: target) }
             throw error
         }
-        if case .delete = action { try? await interruptedReplies.remove(for: target, threadID: id) }
+        if case .delete = action {
+            setTurnNotifications(false, threadID: id, target: target)
+            try? await interruptedReplies.remove(for: target, threadID: id)
+        }
         sessionRevision += 1
         await backend.close()
     }
+
+    func turnNotifications(threadID: String, target: TargetServer) -> Bool {
+        preferences.stringArray(forKey: notificationKey(for: target))?.contains(threadID) == true
+    }
+
+    func setTurnNotifications(_ enabled: Bool, threadID: String, target: TargetServer) {
+        let key = notificationKey(for: target)
+        var sessions = Set(preferences.stringArray(forKey: key) ?? [])
+        if enabled { sessions.insert(threadID) } else { sessions.remove(threadID) }
+        preferences.set(Array(sessions), forKey: key)
+    }
+
+    private func notificationKey(for target: TargetServer) -> String { "turnNotifications.\(target.id)" }
 
     nonisolated private static func preferences(in suite: String?) -> UserDefaults {
         suite.flatMap(UserDefaults.init(suiteName:)) ?? .standard

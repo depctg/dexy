@@ -1,9 +1,61 @@
 public enum BackendStatusUpdate: Sendable, Equatable {
     case goal(BackendGoal?)
-    case settings(workingDirectory: String?, reasoningLevel: String?, model: String? = nil, modelProvider: String? = nil)
+    case settings(workingDirectory: String?, reasoningLevel: String?, model: String? = nil, modelProvider: String? = nil,
+                  access: BackendSessionAccess? = nil, interactionMode: BackendInteractionMode? = nil)
     case weeklyUsage(Double?)
     case contextUsage(Double?)
     case account(BackendAccount, invalidatesUsage: Bool = false)
+}
+
+public struct BackendPermissionProfile: Identifiable, Decodable, Sendable, Equatable {
+    public let id: String
+    public let description: String?
+    public let allowed: Bool
+
+    public init(id: String, description: String?, allowed: Bool) {
+        self.id = id
+        self.description = description
+        self.allowed = allowed
+    }
+}
+
+public struct BackendSessionAccess: Sendable, Equatable {
+    public let profileID: String?
+    public let mode: String?
+    public let approvalPolicy: String?
+
+    public init(profileID: String?, mode: String?, approvalPolicy: String?) {
+        self.profileID = profileID
+        self.mode = mode
+        self.approvalPolicy = approvalPolicy
+    }
+}
+
+public enum BackendSessionUpdate: Sendable {
+    case workingDirectory(String)
+    case permissionProfile(String)
+    case interactionMode(BackendInteractionMode, model: String, reasoningEffort: String?)
+}
+
+public enum BackendInteractionMode: Sendable, Equatable { case standard, plan }
+
+public struct BackendSlashCommand: Identifiable, Sendable, Equatable {
+    public enum Argument: Sendable, Equatable { case none, optional, required }
+
+    public let name: String
+    public let detail: String
+    public let operation: BackendCommand
+    public let argument: Argument
+    public let startsTurn: Bool
+    public var id: String { name }
+
+    public init(_ name: String, _ detail: String, _ operation: BackendCommand, argument: Argument = .none, startsTurn: Bool = false) {
+        self.name = name
+        self.detail = detail
+        self.operation = operation
+        self.argument = argument
+        self.startsTurn = startsTurn
+    }
 }
 
 public struct BackendGoal: Sendable, Equatable {

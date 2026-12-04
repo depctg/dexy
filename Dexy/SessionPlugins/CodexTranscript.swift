@@ -38,6 +38,8 @@ struct CodexTranscript: SessionPlugin {
         status.model = session?.model
         status.modelProvider = session?.modelProvider
         status.reasoningEffort = session?.reasoningLevel
+        status.access = session?.access
+        status.interactionMode = session?.interactionMode
     }
 
     mutating func loadInitialStatus(_ updates: [BackendStatusUpdate]) {
@@ -46,11 +48,6 @@ struct CodexTranscript: SessionPlugin {
 
     @MainActor func loadPreview(_ request: AppPreview, backend: any AgentBackend) async throws -> PreviewDocument {
         try await CodexPreviews.load(request, backend: backend)
-    }
-
-    func commands(for capabilities: BackendCapabilities) -> [ComposerCommand] {
-        guard capabilities.contains(.compactContext) else { return [] }
-        return [ComposerCommand(name: "/compact", detail: "Condense the context Codex uses for future turns.", operation: .compactContext)]
     }
 
     mutating func prepend(_ messages: [BackendMessage]) {
@@ -95,7 +92,7 @@ struct CodexTranscript: SessionPlugin {
     private mutating func savedEntries(from messages: [BackendMessage]) -> [TranscriptEntry] {
         messages.compactMap { received -> TranscriptEntry? in
             if case let .turnCompleted(turn, _) = received.event {
-                history.recordTurn(turn)
+                recordSavedTurn(turn)
                 return nil
             }
             guard let message = try? CodexMessage(frame: received.payload) else {
@@ -112,6 +109,14 @@ struct CodexTranscript: SessionPlugin {
         guard var previous = previous as? Self else { return }
         for id in Array(previous.interactions.keys) { previous.resolve(id, status: "Closed") }
         history.retain(previous.history)
+        completedTurns.formUnion(previous.completedTurns)
+        guard let turn = previous.activeTurnID ?? previous.awaitingTurnStart else { return }
+        let prefix = "\(turn)/"
+        assistantText.merge(previous.assistantText.filter { $0.key.hasPrefix(prefix) }) { current, _ in current }
+        planText.merge(previous.planText.filter { $0.key.hasPrefix(prefix) }) { current, _ in current }
+        reasoningParts.merge(previous.reasoningParts.filter { $0.key.hasPrefix(prefix) }) { current, _ in current }
+        pendingCommandOutput.merge(previous.pendingCommandOutput.filter { $0.key.hasPrefix(prefix) }) { current, _ in current }
+        fileChanges.merge(previous.fileChanges.filter { $0.key.hasPrefix(prefix) }) { current, _ in current }
     }
 
     mutating func loadTurnTimings(_ turns: [BackendTurn]) {
@@ -134,6 +139,15 @@ struct CodexTranscript: SessionPlugin {
             history.recordTurn(BackendTurn(id: turn.id, status: .unknown, startedAt: turn.startedAt))
         } else {
             history.recordTurn(turn)
+            guard !completedTurns.contains(turn.id) else { return }
+            if turn.status == .interrupted, history.interruptedReply(for: turn.id) == nil {
+                captureInterruptedReply(turn)
+            }
+            switch turn.status {
+            case .completed, .interrupted, .failed:
+                finishTurn(turn)
+            default: break
+            }
         }
     }
 
@@ -197,20 +211,7 @@ struct CodexTranscript: SessionPlugin {
         case let .turnCompleted(turn, error):
             history.recordTurn(turn, live: true)
             if turn.status == .interrupted { captureInterruptedReply(turn) }
-            completedTurns.insert(turn.id)
-            if activeTurnID == turn.id { trackActiveTurn(nil) }
-            switch turn.status {
-            case .completed: history.finishActivities(in: turn.id, completed: true)
-            case .interrupted, .failed: history.finishActivities(in: turn.id, completed: false)
-            default: break
-            }
-            if awaitingTurnStart == turn.id { awaitingTurnStart = nil }
-            clearInteractions(for: turn.id)
-            assistantText = assistantText.filter { !$0.key.hasPrefix("\(turn.id)/") }
-            planText = planText.filter { !$0.key.hasPrefix("\(turn.id)/") }
-            reasoningParts = reasoningParts.filter { !$0.key.hasPrefix("\(turn.id)/") }
-            pendingCommandOutput = pendingCommandOutput.filter { !$0.key.hasPrefix("\(turn.id)/") }
-            fileChanges = fileChanges.filter { !$0.key.hasPrefix("\(turn.id)/") }
+            finishTurn(turn)
             if turn.status == .failed {
                 append(.error(error ?? "Codex couldn’t finish the turn."))
             }
@@ -343,6 +344,24 @@ struct CodexTranscript: SessionPlugin {
         }
     }
 
+    private mutating func finishTurn(_ turn: BackendTurn) {
+        completedTurns.insert(turn.id)
+        if activeTurnID == turn.id { trackActiveTurn(nil) }
+        if awaitingTurnStart == turn.id { awaitingTurnStart = nil }
+        switch turn.status {
+        case .completed: history.finishActivities(in: turn.id, completed: true)
+        case .interrupted, .failed: history.finishActivities(in: turn.id, completed: false)
+        default: break
+        }
+        clearInteractions(for: turn.id)
+        let prefix = "\(turn.id)/"
+        assistantText = assistantText.filter { !$0.key.hasPrefix(prefix) }
+        planText = planText.filter { !$0.key.hasPrefix(prefix) }
+        reasoningParts = reasoningParts.filter { !$0.key.hasPrefix(prefix) }
+        pendingCommandOutput = pendingCommandOutput.filter { !$0.key.hasPrefix(prefix) }
+        fileChanges = fileChanges.filter { !$0.key.hasPrefix(prefix) }
+    }
+
     private mutating func receiveActivity(
         _ method: String, params: [String: Any], frame: BackendMessage, itemID: String?, rendered: AppMessage
     ) -> Bool {
@@ -414,11 +433,13 @@ struct CodexTranscript: SessionPlugin {
         switch update {
         case let .goal(goal):
             status.goal = goal.map { .init(objective: $0.objective, state: Self.goalLabel($0.state)) }
-        case let .settings(path, level, model, provider):
+        case let .settings(path, level, model, provider, access, interactionMode):
             status.workingDirectory = path
             status.reasoningEffort = level
             if let model { status.model = model }
             if let provider { status.modelProvider = provider }
+            if let access { status.access = access }
+            if let interactionMode { status.interactionMode = interactionMode }
             plugin.workingDirectory = path
         case let .weeklyUsage(fraction): status.weeklyUsage = fraction
         case let .contextUsage(fraction): status.contextUsage = fraction

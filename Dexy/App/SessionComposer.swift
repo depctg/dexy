@@ -10,19 +10,21 @@ struct SessionComposer: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            ForEach(session.matchingCommands) { command in
-                Button {
-                    focused = false
-                    Task { await session.run(command) }
-                } label: {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(command.name).font(.body.monospaced())
-                        Text(command.detail).font(.caption).foregroundStyle(.secondary)
+            if let commandError = session.commandError {
+                Text(commandError).font(.caption).foregroundStyle(.secondary)
+            }
+            if !session.matchingCommands.isEmpty {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(session.matchingCommands) { command in
+                            commandRow(command)
+                        }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .buttonStyle(.bordered)
-                .disabled(photosPending)
+                .frame(height: min(168, CGFloat(session.matchingCommands.count) * 54))
+                .scrollBounceBehavior(.basedOnSize)
+                .background(.background, in: .rect(cornerRadius: 12))
+                .accessibilityIdentifier("sessionCommands")
             }
 
             VStack(alignment: .leading, spacing: 4) {
@@ -68,6 +70,30 @@ struct SessionComposer: View {
             .accessibilityElement(children: .contain)
         }
         .task(id: pickedPhotos) { await importPhotos() }
+    }
+
+    private func commandRow(_ command: BackendSlashCommand) -> some View {
+        Button {
+            if command.argument == .required, !session.hasArgument(for: command) {
+                session.draft = command.name + " "
+                focused = true
+            } else {
+                focused = false
+                Task { await session.run(command) }
+            }
+        } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(command.name).font(.subheadline.monospaced())
+                Text(command.detail).font(.caption).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(photosPending)
+        .accessibilityIdentifier("slashCommand-\(command.name)")
     }
 
     @ViewBuilder private var submissionControl: some View {

@@ -16,12 +16,15 @@ public protocol AgentBackend: Sendable {
     func initialStatus(sessionID: String) async -> [BackendStatusUpdate]
     func weeklyUsage(for account: BackendAccount) async -> Double?
     func listModels(for session: BackendSession, provider: String?) async throws -> [BackendModel]
+    func permissionProfiles(workingDirectory: String?) async throws -> [BackendPermissionProfile]
+    func updateSession(_ update: BackendSessionUpdate, sessionID: String) async throws
     func send(_ input: [BackendInput], to sessionID: String, options: BackendTurnOptions) async throws -> BackendTurn
     func steer(_ input: [BackendInput], sessionID: String, turnID: String) async throws
     func interrupt(sessionID: String, turnID: String) async throws
     func respond(to reply: BackendInteractionReply) async throws
     func readResource(locator: String) async throws -> Data
-    func run(_ command: BackendCommand, sessionID: String) async throws
+    var slashCommands: [BackendSlashCommand] { get }
+    func run(_ command: BackendCommand, argument: String?, sessionID: String) async throws
     func close() async
 }
 
@@ -33,6 +36,18 @@ public extension AgentBackend {
     func weeklyUsage(for account: BackendAccount) async -> Double? { nil }
 
     func listModels(for session: BackendSession, provider: String?) async throws -> [BackendModel] { [] }
+
+    var slashCommands: [BackendSlashCommand] { [] }
+
+    func permissionProfiles(workingDirectory: String?) async throws -> [BackendPermissionProfile] { [] }
+
+    func updateSession(_ update: BackendSessionUpdate, sessionID: String) async throws { throw BackendContentError.unsupportedOperation }
+
+    func run(_ command: BackendCommand, argument: String?, sessionID: String) async throws { throw BackendContentError.unsupportedOperation }
+
+    func run(_ command: BackendCommand, sessionID: String) async throws {
+        try await run(command, argument: nil, sessionID: sessionID)
+    }
 
     func listModels(for session: BackendSession) async throws -> [BackendModel] {
         try await listModels(for: session, provider: session.modelProvider)
@@ -62,6 +77,8 @@ public struct BackendCapabilities: OptionSet, Sendable {
     public static let modelSelection = Self(rawValue: 1 << 7)
     public static let turnSteering = Self(rawValue: 1 << 8)
     public static let deleteSessions = Self(rawValue: 1 << 9)
+    public static let workingDirectory = Self(rawValue: 1 << 10)
+    public static let permissionProfiles = Self(rawValue: 1 << 11)
 }
 
 public enum BackendSessionAction: Sendable { case archive, delete }
@@ -145,12 +162,15 @@ public struct BackendSession: Identifiable, Sendable {
     public let reasoningLevel: String?
     public let modelProvider: String?
     public let originator: String?
+    public let access: BackendSessionAccess?
+    public let interactionMode: BackendInteractionMode?
     let historyFormat: String?
 
     public init(
         id: String, name: String?, preview: String, updatedAt: TimeInterval, status: Status,
         workingDirectory: String? = nil, model: String? = nil, reasoningLevel: String? = nil,
-        modelProvider: String? = nil, originator: String? = nil, historyFormat: String? = nil
+        modelProvider: String? = nil, originator: String? = nil, historyFormat: String? = nil,
+        access: BackendSessionAccess? = nil, interactionMode: BackendInteractionMode? = nil
     ) {
         self.id = id
         self.name = name
@@ -162,6 +182,8 @@ public struct BackendSession: Identifiable, Sendable {
         self.modelProvider = modelProvider
         self.reasoningLevel = reasoningLevel
         self.originator = originator
+        self.access = access
+        self.interactionMode = interactionMode
         self.historyFormat = historyFormat
     }
 }
@@ -194,8 +216,9 @@ public enum BackendInput: Sendable {
     case image(data: Data, mimeType: String)
 }
 
-public enum BackendCommand: Sendable {
-    case compactContext
+public enum BackendCommand: Hashable, Sendable {
+    case compactContext, rename, review, goal, cleanTerminals, status, model, permissions, changeDirectory, stop, plan
+    case custom(String)
 }
 
 public enum BackendContentError: LocalizedError {
@@ -204,6 +227,9 @@ public enum BackendContentError: LocalizedError {
     case resourceTooLarge
     case invalidResource
     case unavailableResource
+    case unsupportedOperation
+    case invalidDirectory
+    case missingCommandArgument
 
     public var errorDescription: String? {
         switch self {
@@ -212,6 +238,9 @@ public enum BackendContentError: LocalizedError {
         case .resourceTooLarge: "This file is too large to preview."
         case .invalidResource: "The server returned an unreadable file."
         case .unavailableResource: "Connect to the server to open this file."
+        case .unsupportedOperation: "This server doesn’t support that action."
+        case .invalidDirectory: "Enter an existing absolute directory path on the server."
+        case .missingCommandArgument: "Enter an argument for this command."
         }
     }
 }

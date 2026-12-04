@@ -33,6 +33,9 @@ final class LiveSession {
     private(set) var loadingModels = false
     private(set) var modelLoadError: String?
     private(set) var pendingOptions: BackendTurnOptions?
+    private(set) var updatingWorkspace = false
+    private(set) var slashCommands: [BackendSlashCommand] = []
+    var statusPresentation: SessionStatusSection?
     private(set) var loadingEarlier = false
     private var commandTurnID: String?
     var draft = ""
@@ -44,6 +47,8 @@ final class LiveSession {
     @ObservationIgnored private var modelLoadID = UUID()
     @ObservationIgnored private var stagedTranscript: (any SessionPlugin)?
     @ObservationIgnored private var savedFinishedTurns: Set<String> = []
+    @ObservationIgnored private let turnAlert = SessionTurnAlert()
+    @ObservationIgnored private var submittingTurn = false
 
     init(target: TargetServer, threadID: String?, title: String, archived: Bool) {
         self.target = target
@@ -54,6 +59,7 @@ final class LiveSession {
     }
 
     var title: String { transcript.threadName ?? thread?.displayTitle ?? initialTitle }
+    var sessionID: String? { thread?.id ?? initialThreadID }
     var readOnly: Bool { archived || savedHistoryOnly }
     var followsSavedHistory: Bool { connected && savedHistoryOnly }
     var hasEarlierHistory: Bool { nextCursor != nil || !earlierBuffer.isEmpty }
@@ -79,7 +85,12 @@ final class LiveSession {
         return status
     }
 
-    var canSend: Bool { hasDraft && (isIdle || canAppend) }
+    var canSend: Bool {
+        if let command = draftCommand {
+            return commandError == nil && canRun(command) && (command.argument != .required || commandArgument != nil)
+        }
+        return hasDraft && (isIdle || canAppend)
+    }
     var stopping: Bool { stoppingTurnID != nil }
     var canStop: Bool {
         connected && allowsWrites && !sending && !stopping && capabilities.contains(.interrupt) && transcript.activeTurnID != nil
@@ -95,7 +106,7 @@ final class LiveSession {
     }
 
     private var isIdle: Bool {
-        connected && allowsWrites && !finishingSubmission && transcript.activeTurnID == nil
+        connected && allowsWrites && !finishingSubmission && !updatingWorkspace && transcript.activeTurnID == nil
     }
 
     func loadModels() async {
@@ -133,17 +144,76 @@ final class LiveSession {
         pendingOptions = .init(model: model.id, reasoningEffort: effort)
     }
 
-    var matchingCommands: [ComposerCommand] {
-        isIdle ? suggestedCommands : []
+    var matchingCommands: [BackendSlashCommand] {
+        guard let commandToken, commandError == nil else { return [] }
+        let hasArgument = commandArgument != nil
+        return slashCommands.filter {
+            (hasArgument ? $0.name == commandToken && $0.argument != .none : $0.name.hasPrefix(commandToken)) && canRun($0)
+        }
     }
 
-    private var suggestedCommands: [ComposerCommand] {
-        guard images.isEmpty, draft.hasPrefix("/") else { return [] }
-        let query = draft.lowercased()
-        return transcript.commands(for: capabilities).filter { $0.name.hasPrefix(query) }
+    var commandError: String? {
+        guard let draftCommand, draftCommand.argument == .none, commandArgument != nil else { return nil }
+        return "\(draftCommand.name) doesn’t take arguments."
     }
 
-    private var draftCommand: ComposerCommand? { suggestedCommands.first { $0.name == draft.lowercased() } }
+    private var commandToken: String? {
+        guard images.isEmpty, draft.hasPrefix("/") else { return nil }
+        return draft.prefix(while: { !$0.isWhitespace }).lowercased()
+    }
+
+    private var commandArgument: String? {
+        let argument = draft.drop(while: { !$0.isWhitespace }).trimmingCharacters(in: .whitespacesAndNewlines)
+        return argument.isEmpty ? nil : argument
+    }
+
+    private var draftCommand: BackendSlashCommand? { slashCommands.first { $0.name == commandToken } }
+
+    func hasArgument(for command: BackendSlashCommand) -> Bool {
+        command.name == commandToken && commandArgument != nil
+    }
+
+    private func canRun(_ command: BackendSlashCommand) -> Bool {
+        switch command.operation {
+        case .stop: canStop
+        case .model: isIdle && modelSelectionAvailable
+        case .permissions: isIdle && capabilities.contains(.permissionProfiles)
+        case .changeDirectory: isIdle && capabilities.contains(.workingDirectory)
+        case .plan: isIdle && transcript.status.model != nil
+        default: isIdle
+        }
+    }
+
+    var canChangeWorkspace: Bool { isIdle }
+
+    func loadPermissionProfiles() async throws -> [BackendPermissionProfile] {
+        guard let backend, connected else { throw BackendConnectionError.closed }
+        let id = generation
+        let profiles = try await backend.permissionProfiles(workingDirectory: transcript.status.workingDirectory)
+        guard isCurrent(id) else { throw CancellationError() }
+        return profiles
+    }
+
+    func updateWorkspace(_ update: BackendSessionUpdate) async throws {
+        guard canChangeWorkspace, let backend, let thread else { throw BackendConnectionError.closed }
+        let id = generation
+        updatingWorkspace = true
+        defer { if generation == id { updatingWorkspace = false } }
+        try await backend.updateSession(update, sessionID: thread.id)
+        guard isCurrent(id) else { throw CancellationError() }
+    }
+
+    func enteredBackground(notificationsEnabled: Bool) {
+        let turnID = transcript.activeTurnID ?? transcript.awaitingTurnStart
+        guard notificationsEnabled, !archived, connected, turnID != nil || submittingTurn || startingCommand else { return }
+        turnAlert.begin(turnID: turnID)
+    }
+
+    func endBackgroundObservation() { turnAlert.end() }
+
+    private func alertForCompletion(_ turn: BackendTurn, threadID: String) {
+        turnAlert.finished(turn, identifier: "Dexy.turn.\(target.id).\(threadID).\(turn.id)", title: title)
+    }
 
     func loadPreview(_ request: AppPreview) async throws -> PreviewDocument {
         guard connected, capabilities.contains(.fileResources), let backend else {
@@ -188,7 +258,9 @@ final class LiveSession {
         connecting = true
         connected = false
         sending = false
+        submittingTurn = false
         startingCommand = false
+        updatingWorkspace = false
         commandTurnID = nil
         resetModelCatalog()
         stoppingTurnID = nil
@@ -258,14 +330,21 @@ final class LiveSession {
         let options = pendingOptions
         let settingsRevision = generationSettingsRevision
         sending = true
+        submittingTurn = activeTurn == nil
         notice = nil
-        defer { if generation == id { sending = false } }
+        defer {
+            if generation == id {
+                sending = false
+                submittingTurn = false
+            }
+        }
         do {
             if let activeTurn {
                 try await backend.steer(input, sessionID: thread.id, turnID: activeTurn)
             } else {
                 let turn = try await backend.send(input, to: thread.id, options: options ?? .init())
                 guard isCurrent(id) else { return }
+                turnAlert.started(turn)
                 if let options {
                     if settingsRevision == generationSettingsRevision {
                         transcript.applyStatus(.settings(
@@ -293,16 +372,47 @@ final class LiveSession {
         }
     }
 
-    func run(_ command: ComposerCommand) async {
+    func run(_ command: BackendSlashCommand) async {
         guard let backend, let thread, matchingCommands.contains(where: { $0.id == command.id }) else { return }
+        let argument = command.name == commandToken ? commandArgument : nil
+        if command.argument == .required, argument == nil {
+            draft = command.name + " "
+            return
+        }
+        if command.operation == .stop {
+            draft = ""
+            await interrupt()
+            return
+        }
+        let section: SessionStatusSection? = switch command.operation {
+        case .status: .overview
+        case .model: .generation
+        case .permissions: .workspace
+        case .changeDirectory where argument == nil: .workspace
+        case .goal where argument == nil: .goal
+        default: nil
+        }
+        if let section {
+            draft = ""
+            statusPresentation = section
+            return
+        }
         let id = generation
         let text = draft
         sending = true
-        startingCommand = true
+        startingCommand = command.startsTurn
         notice = nil
         defer { if generation == id { sending = false } }
         do {
-            try await backend.run(command.operation, sessionID: thread.id)
+            if command.operation == .changeDirectory, let argument {
+                try await backend.updateSession(.workingDirectory(argument), sessionID: thread.id)
+            } else if command.operation == .plan, let model = transcript.status.model {
+                let mode: BackendInteractionMode = transcript.status.interactionMode == .plan ? .standard : .plan
+                try await backend.updateSession(.interactionMode(mode, model: model, reasoningEffort: transcript.status.reasoningEffort),
+                                                sessionID: thread.id)
+            } else {
+                try await backend.run(command.operation, argument: argument, sessionID: thread.id)
+            }
             if isCurrent(id), draft == text { draft = "" }
         } catch {
             if isCurrent(id) {
@@ -392,18 +502,26 @@ final class LiveSession {
             stagedTranscript = target.backend.makeSessionPlugin(
                 session: thread, capabilities: backend.capabilities, observesExternalWriter: observesExternalWriter
             )
+            let reconnecting = self.thread?.id == thread.id
+            let previousActiveTurn = reconnecting ? transcript.activeTurnID ?? transcript.awaitingTurnStart : nil
+            if reconnecting { stagedTranscript?.retainHistory(from: transcript) }
 
             async let observer: Void = receiveEvents(from: backend, threadID: thread.id, generation: id)
             async let externalTimings = observesExternalWriter ? try? backend.recentTurns(sessionID: thread.id, limit: 30) : nil
             async let savedReplies = previousID == nil ? [] : loadInterruptedReplies(threadID: thread.id, generation: id)
-            var cursor: String?
-            var buffered: [BackendMessage] = []
+            var cursor = reconnecting ? nextCursor : nil
+            let buffered = reconnecting ? earlierBuffer : []
             if previousID != nil {
                 do {
-                    let page = try await backend.history(for: thread, cursor: nil, limit: 30)
+                    let continuing = reconnecting && transcript.hasSavedItems
+                    let page = try await latestHistory(backend, session: thread, continuing: continuing, generation: id)
                     guard isCurrent(id) else { return }
-                    stagedTranscript?.prepend(page.items)
-                    cursor = page.nextCursor
+                    if continuing {
+                        stagedTranscript?.refreshSavedHistory(page.items)
+                    } else {
+                        stagedTranscript?.prepend(page.items)
+                        cursor = page.nextCursor
+                    }
                 } catch {
                     guard isCurrent(id) else { return }
                     if savedHistoryOnly {
@@ -412,11 +530,7 @@ final class LiveSession {
                     } else {
                         reportOpenIssue("Couldn’t load saved messages", error: error)
                     }
-                    if self.thread?.id == thread.id {
-                        stagedTranscript?.retainHistory(from: transcript)
-                        cursor = nextCursor
-                        buffered = earlierBuffer
-                    } else if !savedHistoryOnly && readOnly {
+                    if !reconnecting && !savedHistoryOnly && readOnly {
                         return
                     }
                 }
@@ -448,15 +562,19 @@ final class LiveSession {
             earlierBuffer = buffered
             self.backend = backend
             capabilities = backend.capabilities
+            slashCommands = backend.slashCommands
             connected = true
             connecting = false
-            async let savedUpdates: Void = savedHistoryOnly ? followSavedHistory(backend, session: thread, generation: id) : ()
+            let savedUpdates = savedHistoryOnly ? Task { await followSavedHistory(backend, session: thread, generation: id) } : nil
+            defer { savedUpdates?.cancel() }
             async let timings = previousID == nil || observesExternalWriter ? nil : try? backend.recentTurns(sessionID: thread.id, limit: 30)
             let status = await backend.initialStatus(sessionID: thread.id)
             if isCurrent(id) { transcript.loadInitialStatus(status) }
             if let turns = await timings, isCurrent(id) { loadSavedTurnTimings(turns) }
+            if let previousActiveTurn, isCurrent(id) {
+                await persistInterruptedReply(turnID: previousActiveTurn, threadID: thread.id, generation: id)
+            }
             await observer
-            await savedUpdates
         } catch {
             if isCurrent(id) {
                 reportOpenIssue(previousFailureTitle, error: error)
@@ -486,35 +604,46 @@ final class LiveSession {
     }
 
     private func refreshSavedHistory(_ backend: any AgentBackend, session: BackendSession, generation id: UUID) async throws {
+        let continuing = transcript.hasSavedItems
+        let page = try await latestHistory(backend, session: session, continuing: continuing, generation: id)
+        guard isCurrent(id) else { return }
+        if !continuing { nextCursor = page.nextCursor }
+        transcript.refreshSavedHistory(page.items)
+        guard !observesExternalWriter else { return }
+        addSavedFinishedTurns(page.items.compactMap(\.historyTurn))
+        if page.items.compactMap(\.turnID).contains(where: { !savedFinishedTurns.contains($0) }),
+           let turns = try? await backend.recentTurns(sessionID: session.id, limit: 30), isCurrent(id) {
+            loadSavedTurnTimings(turns)
+        }
+    }
+
+    private func latestHistory(_ backend: any AgentBackend, session: BackendSession, continuing: Bool,
+                               generation id: UUID) async throws -> BackendPage<BackendMessage> {
         var pages: [[BackendMessage]] = []
         var visited: Set<String> = []
         var cursor: String?
         let unfinished = transcript.oldestUnfinishedActivityID
         repeat {
             let page = try await backend.history(for: session, cursor: cursor, limit: 30)
-            guard isCurrent(id) else { return }
+            guard isCurrent(id) else { throw CancellationError() }
             pages.append(page.items)
-            if !transcript.hasSavedItems {
-                nextCursor = page.nextCursor
-                break
-            }
+            if !continuing { return page }
             if transcript.overlapsSavedHistory(page.items, at: unfinished) { break }
             cursor = page.nextCursor.flatMap { visited.insert($0).inserted ? $0 : nil }
         } while cursor != nil
-
-        transcript.refreshSavedHistory(pages.reversed().flatMap { $0 })
-        guard !observesExternalWriter else { return }
-        let recentItems = pages.first ?? []
-        addSavedFinishedTurns(recentItems.compactMap(\.historyTurn))
-        if recentItems.compactMap(\.turnID).contains(where: { !savedFinishedTurns.contains($0) }),
-           let turns = try? await backend.recentTurns(sessionID: session.id, limit: 30), isCurrent(id) {
-            loadSavedTurnTimings(turns)
-        }
+        return .init(items: pages.reversed().flatMap { $0 }, nextCursor: nil)
     }
 
     private func loadSavedTurnTimings(_ turns: [BackendTurn]) {
         transcript.loadTurnTimings(turns)
-        if savedHistoryOnly { addSavedFinishedTurns(turns) }
+        if savedHistoryOnly {
+            addSavedFinishedTurns(turns)
+            if let thread {
+                for turn in turns where turn.status != .interrupted || turn.completedAt != nil || turn.duration != nil {
+                    alertForCompletion(turn, threadID: thread.id)
+                }
+            }
+        }
     }
 
     private func addSavedFinishedTurns(_ turns: [BackendTurn]) {
@@ -551,6 +680,15 @@ final class LiveSession {
         }
     }
 
+    private func persistInterruptedReply(turnID: String, threadID: String, generation id: UUID) async {
+        guard let reply = (stagedTranscript ?? transcript).interruptedReply(for: turnID), let store = diagnosticStore else { return }
+        do {
+            try await store.interruptedReplies.save(reply, for: target, threadID: threadID)
+        } catch {
+            if isCurrent(id) { notice = "Couldn’t save the interrupted reply on this device." }
+        }
+    }
+
     private func receiveEvents(from backend: any AgentBackend, threadID: String, generation id: UUID) async {
         var quotaRefresh: Task<Void, Never>?
         defer { quotaRefresh?.cancel() }
@@ -562,7 +700,12 @@ final class LiveSession {
                 }
                 if frame.sessionID == threadID {
                     switch frame.event {
-                    case .turnStarted, .turnCompleted:
+                    case let .turnStarted(turn):
+                        turnAlert.started(turn)
+                        receivedTurnState = true
+                        activeTurnCheckError = nil
+                    case let .turnCompleted(turn, _):
+                        alertForCompletion(turn, threadID: threadID)
                         receivedTurnState = true
                         activeTurnCheckError = nil
                     default: break
@@ -591,13 +734,8 @@ final class LiveSession {
                         resetModelCatalog()
                     }
                 }
-                if frame.sessionID == threadID, case let .turnCompleted(turn, _) = frame.event, turn.status == .interrupted,
-                   let reply = (stagedTranscript ?? transcript).interruptedReply(for: turn.id), let store = diagnosticStore {
-                    do {
-                        try await store.interruptedReplies.save(reply, for: target, threadID: threadID)
-                    } catch {
-                        if isCurrent(id) { notice = "Couldn’t save the interrupted reply on this device." }
-                    }
+                if frame.sessionID == threadID, case let .turnCompleted(turn, _) = frame.event, turn.status == .interrupted {
+                    await persistInterruptedReply(turnID: turn.id, threadID: threadID, generation: id)
                 }
                 guard frame.sessionID == nil else { continue }
                 switch frame.event {
