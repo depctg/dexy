@@ -1,6 +1,7 @@
 #if os(Linux)
 import Foundation
 import FoundationNetworking
+import NIOCore
 import NIOPosix
 import WebSocketKit
 
@@ -26,12 +27,7 @@ public final class WebSocketTransport: BackendTransport {
         configuration.maxAccumulatedFrameSize = limit
         let client = WebSocketClient(eventLoopGroupProvider: .shared(group), configuration: configuration)
         let headers = HTTPHeaders((request.allHTTPHeaderFields ?? [:]).map { ($0.key, $0.value) })
-        client.connect(
-            scheme: scheme, host: host, port: url.port ?? (scheme == "wss" ? 443 : 80),
-            path: url.path(percentEncoded: true), headers: headers,
-            proxy: target.proxy?.host, proxyPort: target.proxy.map { Int($0.port) },
-            proxyConnectDeadline: .now() + .seconds(15)
-        ) { socket in
+        let upgraded: @Sendable (WebSocket) -> Void = { socket in
             @Sendable func accept(_ frame: Data) {
                 if case .dropped = incoming.yield(frame) {
                     incoming.finish(throwing: BackendConnectionError.eventBufferFull)
@@ -48,7 +44,14 @@ public final class WebSocketTransport: BackendTransport {
                 }
             }
             ready.succeed(socket)
-        }.whenFailure { error in
+        }
+        let result: EventLoopFuture<Void> = client.connect(
+            scheme: scheme, host: host, port: url.port ?? (scheme == "wss" ? 443 : 80),
+            path: url.path(percentEncoded: true), headers: headers,
+            proxy: target.proxy?.host, proxyPort: target.proxy.map { Int($0.port) },
+            proxyConnectDeadline: .now() + .seconds(15), onUpgrade: upgraded
+        )
+        result.whenFailure { error in
             incoming.finish(throwing: error)
             ready.fail(error)
         }

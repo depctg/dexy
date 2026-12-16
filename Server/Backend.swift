@@ -1,0 +1,83 @@
+import DexyCore
+import Foundation
+import Crypto
+
+enum WebError: String, LocalizedError {
+    case invalid = "Invalid request."
+    case disconnected = "Reconnect to the session first."
+    case stale = "The session changed. Check the latest state before trying again."
+    var errorDescription: String? { rawValue }
+}
+
+func safeError(_ error: Error) -> String {
+    switch error {
+    case is WebError, is BackendConnectionError, is TargetConfigurationError, is BackendContentError:
+        error.localizedDescription
+    default: "Dexy couldn’t complete the request."
+    }
+}
+
+@MainActor
+final class AssignedBackend: SessionEnvironment {
+    let server: TargetServer
+    let interruptedReplies: InterruptedReplyStore
+    private let credentials: TargetCredentials
+    private(set) var diagnostic: String?
+
+    private struct Configuration: Decodable {
+        let name: String
+        let endpoint: String
+        var bearerToken: String?
+        var accessClientID: String?
+        var accessClientSecret: String?
+        var proxy: TargetProxy?
+    }
+
+    static func load(_ env: [String: String]) throws -> [AssignedBackend] {
+        let configs: [Configuration]
+        if let path = env["DEXY_SERVERS"] {
+            configs = try JSONDecoder().decode([Configuration].self, from: Data(contentsOf: URL(fileURLWithPath: path)))
+        } else {
+            configs = [.init(name: env["DEXY_NAME"] ?? "Local", endpoint: env["DEXY_ENDPOINT"] ?? "ws://127.0.0.1:4500",
+                             bearerToken: env["DEXY_BEARER"], accessClientID: env["DEXY_ACCESS_ID"],
+                             accessClientSecret: env["DEXY_ACCESS_SECRET"])]
+        }
+        let directory = URL(fileURLWithPath: env["DEXY_DATA"] ?? ".dexy-web")
+        let stores = try configs.map { try AssignedBackend(config: $0, directory: directory) }
+        guard !stores.isEmpty, Set(stores.map { $0.server.id }).count == stores.count else { throw WebError.invalid }
+        return stores
+    }
+
+    private init(config: Configuration, directory: URL) throws {
+        interruptedReplies = InterruptedReplyStore(directory: directory.appendingPathComponent("replies"))
+        let name = config.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let digest = Array(SHA256.hash(data: Data(name.utf8)))
+        let id = digest.withUnsafeBytes { UUID(uuid: $0.loadUnaligned(as: uuid_t.self)) }
+        let proxy = try config.proxy.map { try TargetProxy(kind: $0.kind, host: $0.host, port: $0.port) }
+        server = try TargetServer(id: id, name: name, endpoint: config.endpoint, proxy: proxy)
+        credentials = TargetCredentials(accessClientID: config.accessClientID ?? "",
+                                        accessClientSecret: config.accessClientSecret ?? "",
+                                        bearerToken: config.bearerToken ?? "")
+        try BackendConnector.validate(server, credentials: credentials)
+    }
+
+    func recordProtocolError(_ error: BackendConnectionError, for target: TargetServer) {
+        diagnostic = error.localizedDescription
+    }
+
+    func connect(to target: TargetServer) async throws -> any AgentBackend {
+        try await BackendConnector.connect(to: server, credentials: credentials, clientVersion: "1.0.0")
+    }
+
+    func withConnection<T: Sendable>(_ operation: (any AgentBackend) async throws -> T) async throws -> T {
+        let backend = try await connect(to: server)
+        do {
+            let value = try await operation(backend)
+            await backend.close()
+            return value
+        } catch {
+            await backend.close()
+            throw error
+        }
+    }
+}

@@ -11,7 +11,13 @@ actor InterruptedReplyStore {
     private var deletedSessions: Set<URL> = []
     private var removedTargets: Set<UUID> = []
 
-    init(directory: URL = URL.applicationSupportDirectory.appending(path: "InterruptedReplies", directoryHint: .isDirectory)) {
+    #if os(iOS)
+    init() {
+        directory = URL.applicationSupportDirectory.appending(path: "InterruptedReplies", directoryHint: .isDirectory)
+    }
+    #endif
+
+    init(directory: URL) {
         self.directory = directory
     }
 

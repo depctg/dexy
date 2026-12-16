@@ -1,0 +1,115 @@
+import DexyCore
+import Foundation
+
+// The web contract ends at plugin output. No transport frames or native request IDs.
+typealias Object = [String: Any]
+
+extension Duration {
+    var secondsValue: Double {
+        Double(components.seconds) + Double(components.attoseconds) / 1e18
+    }
+}
+
+extension TranscriptEntry {
+    var web: Object {
+        ["id": id, "message": message.web, "role": role.map { String(describing: $0) } as Any,
+         "final": endsTurn, "interruption": interruption?.title as Any,
+         "time": timestamp?.timeIntervalSince1970 as Any, "duration": workDuration?.secondsValue as Any]
+    }
+}
+
+extension ReasoningBlock {
+    func web(duration: Duration? = nil) -> Object {
+        let notes: [String] = steps.map { step in
+            switch step.content {
+            case let .summary(text): text
+            case let .wait(text): text ?? "Waiting"
+            }
+        }
+        return ["kind": "reasoning", "steps": notes, "running": isRunning,
+                "start": startedAt?.timeIntervalSince1970 as Any, "duration": (duration ?? elapsed)?.secondsValue as Any]
+    }
+}
+
+extension AppMessage {
+    var web: Object {
+        switch self {
+        case let .text(_, body): return ["kind": "text", "text": body]
+        case let .streamingText(_, body): return ["kind": "stream", "text": body]
+        case let .markdown(_, body): return ["kind": "markdown", "text": String(body.text.characters)]
+        case let .run(run):
+            return ["kind": "run", "command": run.command, "summary": run.summary, "status": String(describing: run.status),
+                    "output": run.output as Any, "exit": run.exitCode as Any]
+        case let .fileEdits(batches):
+            let files = batches.map { batch -> Object in
+                let changes = batch.changes.map { file -> Object in
+                    ["path": file.path, "destination": file.destination as Any, "diff": file.diff,
+                     "action": String(describing: file.kind), "added": file.lineCounts.added, "removed": file.lineCounts.removed]
+                }
+                return ["status": String(describing: batch.status), "changes": changes, "output": batch.output as Any]
+            }
+            return ["kind": "edits", "batches": files]
+        case let .turnActivities(entries): return ["kind": "activities", "rows": entries.map(\.web)]
+        case let .turnInterrupted(reason): return ["kind": "interruption", "text": reason.title]
+        case let .reasoning(reasoning): return reasoning.web()
+        case let .reply(reply):
+            return ["kind": "group", "items": [reply.reasoning.web(duration: reply.reasoningDuration), reply.body.web]]
+        case let .detail(detail):
+            return ["kind": "detail", "category": String(describing: detail.kind), "title": detail.title,
+                    "summary": detail.summary as Any, "body": detail.output?.web as Any]
+        case let .plan(title, explanation, steps):
+            return ["kind": "plan", "title": title, "text": explanation as Any,
+                    "steps": steps.map { ["title": $0.title, "state": String(describing: $0.state)] }]
+        case let .codeBlock(code, diff): return ["kind": "code", "text": code, "diff": diff]
+        case let .approval(command, reason, prompt):
+            return ["kind": "approval", "command": command as Any, "text": reason as Any,
+                    "title": prompt?.title ?? "Approval required", "id": prompt?.id as Any,
+                    "choices": prompt?.choices.map(\.rawValue) ?? [], "revision": prompt?.revision?.uuidString as Any,
+                    "resolution": prompt?.resolution as Any]
+        case let .inputRequest(prompt):
+            let questions = prompt.questions.map { question -> Object in
+                ["id": question.id, "header": question.header, "question": question.question, "secret": question.isSecret,
+                 "other": question.allowsOther, "options": question.options.map { ["label": $0.label, "detail": $0.detail] }]
+            }
+            return ["kind": "input", "questions": questions, "id": prompt.id, "resolution": prompt.resolution as Any]
+        case let .status(text): return ["kind": "status", "text": text]
+        case let .preview(preview):
+            var result: Object = ["kind": "preview", "title": preview.title]
+            switch preview.source {
+            case let .remote(path, _, ext): result["path"] = path; result["ext"] = ext
+            case let .attachedImage(data, ext): result["data"] = data.base64EncodedString(); result["ext"] = ext
+            case let .bundledText(text): result["text"] = text
+            }
+            return result
+        case let .group(items): return ["kind": "group", "items": items.map(\.web)]
+        case let .unsupported(type, payload): return ["kind": "unsupported", "title": type, "text": payload]
+        case let .error(text): return ["kind": "error", "text": text]
+        }
+    }
+}
+
+extension LiveSession {
+    var web: Object {
+        let info = displayStatus
+        let flags: [(String, BackendCapabilities)] = [
+            ("attachments", .imageAttachments), ("steer", .turnSteering), ("models", .modelSelection),
+            ("permissions", .permissionProfiles), ("directory", .workingDirectory), ("resources", .fileResources),
+            ("approvals", .approvals), ("input", .structuredInput)
+        ]
+        return [
+            "id": sessionID as Any, "title": title, "target": target.id.uuidString, "archived": archived,
+            "connected": connected, "connecting": connecting, "readOnly": readOnly, "earlier": hasEarlierHistory,
+            "loadingEarlier": loadingEarlier, "refreshFailed": savedRefreshFailed,
+            "issue": openIssue.map { $0.title + ". " + $0.detail } as Any, "notice": notice as Any,
+            "turn": activeTurnID as Any, "start": workingSince?.timeIntervalSince1970 as Any,
+            "pending": finishingSubmission || updatingWorkspace, "canStop": canStop, "idle": canChangeWorkspace,
+            "features": flags.compactMap { capabilities.contains($1) ? $0 : nil },
+            "model": selectedModel as Any, "effort": selectedEffort as Any, "provider": info.modelProvider as Any,
+            "context": info.contextUsage as Any, "weekly": info.weeklyUsage as Any, "account": info.account as Any,
+            "directory": info.workingDirectory as Any, "profile": info.access?.profileID as Any,
+            "mode": info.access?.mode as Any, "approval": info.access?.approvalPolicy as Any,
+            "plan": info.interactionMode == .plan, "goal": info.goal.map { ["text": $0.objective, "state": $0.state] } as Any,
+            "commands": slashCommands.map { ["name": $0.name, "detail": $0.detail, "argument": String(describing: $0.argument)] }
+        ]
+    }
+}

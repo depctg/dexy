@@ -1,0 +1,210 @@
+import Vapor
+import DexyCore
+import Observation
+
+private struct Action: Decodable {
+    let id: Int
+    let op: String
+    let target: UUID?
+    let thread, title, cursor, value, key, choice: String?
+    let archived, fold: Bool?
+    let revision: UUID?
+    let answers: [String: String]?
+    let images: [Data]?
+}
+
+@MainActor
+final class WebClient {
+    private let socket: WebSocket
+    private let stores: [AssignedBackend]
+    private var store: AssignedBackend
+    private var live: LiveSession?
+    private var runner: Task<Void, Never>?
+    private var fold = false
+    private var rows: [TranscriptEntry] = []
+    private var generation = UUID()
+
+    private init(socket: WebSocket, stores: [AssignedBackend]) {
+        self.socket = socket
+        self.stores = stores
+        self.store = stores[0]
+    }
+
+    nonisolated static func attach(_ socket: WebSocket, stores: [AssignedBackend]) {
+        let (messages, input) = AsyncStream<String>.makeStream(bufferingPolicy: .bufferingOldest(32))
+        socket.pingInterval = .seconds(25)
+        socket.onText { socket, text in
+            if text.utf8.count > 10_485_760 || input.yield(text).dropped {
+                socket.close(promise: nil)
+            }
+        }
+        let task = Task { @MainActor in
+            let client = WebClient(socket: socket, stores: stores)
+            defer { client.close() }
+            for await text in messages {
+                guard !Task.isCancelled, !socket.isClosed else { break }
+                guard let action = try? JSONDecoder().decode(Action.self, from: Data(text.utf8)) else {
+                    client.send(["error": WebError.invalid.localizedDescription])
+                    continue
+                }
+                do {
+                    let result = try await client.handle(action)
+                    client.send(["id": action.id, "result": result])
+                } catch {
+                    client.send(["id": action.id, "error": safeError(error)])
+                }
+            }
+        }
+        socket.onClose.whenComplete { _ in input.finish(); task.cancel() }
+    }
+
+    private func send(_ object: Object) {
+        guard !socket.isClosed else { return }
+        guard let data = try? JSONSerialization.data(withJSONObject: object, options: .withoutEscapingSlashes) else {
+            socket.close(promise: nil)
+            return
+        }
+        socket.send(String(decoding: data, as: UTF8.self), promise: nil)
+    }
+
+    private func close() {
+        generation = UUID()
+        runner?.cancel()
+        runner = nil
+        live = nil
+        rows = []
+    }
+
+    private func start(_ session: LiveSession) {
+        close()
+        live = session
+        let token = generation
+        session.onCompletion = { [weak self] turn in
+            guard let self, self.generation == token else { return }
+            self.send(["event": "finished", "turn": turn.id, "status": String(describing: turn.status)])
+        }
+        runner = Task { [store] in await session.run(using: store) }
+        publish(token)
+    }
+
+    // Observe the same coalesced projection as SwiftUI. Send a contiguous splice,
+    // retaining the unchanged prefix and suffix on both sides of the connection.
+    private func publish(_ token: UUID) {
+        guard token == generation, let live else { return }
+        let (state, entries) = withObservationTracking {
+            (live.web, live.entries)
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.publish(token) }
+        }
+        let visible = fold ? TranscriptEntry.foldingActivities(in: entries) : entries
+        let shared = min(rows.count, visible.count)
+        var first = 0
+        while first < shared, rows[first] == visible[first] { first += 1 }
+        var tail = 0
+        while tail < shared - first, rows[rows.count - 1 - tail] == visible[visible.count - 1 - tail] { tail += 1 }
+        let inserted = visible[first..<(visible.count - tail)].map(\.web)
+        send(["event": "state", "state": state, "at": first, "remove": rows.count - first - tail, "rows": inserted])
+        rows = visible
+    }
+
+    private func handle(_ action: Action) async throws -> Object {
+        switch action.op {
+        case "targets":
+            return ["items": stores.map { ["id": $0.server.id.uuidString, "name": $0.server.name] }]
+        case "select":
+            guard let backend = stores.first(where: { $0.server.id == action.target }) else { throw WebError.invalid }
+            close()
+            store = backend
+        case "list":
+            let query = BackendSessionQuery(cursor: action.cursor, archived: action.archived == true)
+            let (page, version) = try await store.withConnection { backend in
+                (try await backend.listSessions(query), backend.serverVersion)
+            }
+            let items = page.items.map { thread -> Object in
+                ["id": thread.id, "title": thread.displayTitle, "directory": thread.workingDirectory as Any,
+                 "time": thread.updatedAt, "status": String(describing: thread.status)]
+            }
+            return ["items": items, "cursor": page.nextCursor as Any, "version": version as Any,
+                    "name": store.server.name, "diagnostic": store.diagnostic as Any]
+        case "archive", "delete":
+            guard let id = action.thread else { throw WebError.invalid }
+            if live?.target == store.server, live?.sessionID == id { close() }
+            try await store.withConnection { backend in
+                try await backend.manageSession(action.op == "delete" ? .delete : .archive, id: id)
+            }
+            if action.op == "delete" { try await store.interruptedReplies.remove(for: store.server, threadID: id) }
+        case "open":
+            fold = action.fold == true
+            start(LiveSession(target: store.server, threadID: action.thread, title: action.title ?? "New chat",
+                              archived: action.archived == true, directory: action.value))
+        case "close": close()
+        default:
+            guard let live, let id = live.sessionID, action.thread == id else { throw WebError.stale }
+            return try await handleSession(action, live: live)
+        }
+        return [:]
+    }
+
+    private func handleSession(_ action: Action, live: LiveSession) async throws -> Object {
+        let value = action.value ?? ""
+        switch action.op {
+        case "retry": start(live)
+        case "fold":
+            fold = action.fold == true
+            let visible = fold ? TranscriptEntry.foldingActivities(in: live.entries) : live.entries
+            send(["event": "state", "state": live.web, "at": 0, "remove": rows.count, "rows": visible.map(\.web)])
+            rows = visible
+        case "earlier": await live.loadEarlier()
+        case "send":
+            guard live.connected else { throw WebError.disconnected }
+            live.draft = value
+            for image in live.images { live.removeImage(image.id) }
+            try live.addImages(action.images ?? [])
+            guard live.canSend else { throw WebError.stale }
+            await live.send()
+            if let section = live.statusPresentation {
+                live.statusPresentation = nil
+                return ["section": section.rawValue]
+            }
+            return ["accepted": live.images.isEmpty && live.draft.isEmpty]
+        case "stop":
+            guard live.canStop, action.key == live.activeTurnID else { throw WebError.stale }
+            await live.interrupt()
+        case "models":
+            await live.loadModels()
+            return ["items": live.models.map { ["id": $0.id, "name": $0.displayName, "efforts": $0.reasoningEfforts] as Object },
+                    "error": live.modelLoadError as Any]
+        case "model": live.selectModel(value)
+        case "effort": live.selectEffort(value)
+        case "profiles":
+            let profiles = try await live.loadPermissionProfiles()
+            return ["items": profiles.map { ["id": $0.id, "description": $0.description as Any, "allowed": $0.allowed] as Object }]
+        case "directory", "profile":
+            try await live.updateWorkspace(action.op == "directory" ? .workingDirectory(value) : .permissionProfile(value))
+        case "respond":
+            guard let key = action.key else { throw WebError.invalid }
+            if let answers = action.answers {
+                await live.respond(to: .input(id: key, answers: answers))
+            } else if let choice = action.choice.flatMap(ApprovalChoice.init(rawValue:)) {
+                await live.respond(to: .approval(id: key, choice: choice, revision: action.revision))
+            } else { throw WebError.invalid }
+        case "preview":
+            guard let url = URL(string: value),
+                  let preview = CodexPreviews.reference(for: url, workingDirectory: live.displayStatus.workingDirectory)
+            else { throw BackendContentError.invalidResource }
+            switch try await live.loadPreview(preview) {
+            case let .text(text): return ["title": preview.title, "text": text]
+            case let .file(data, ext): return ["title": preview.title, "data": data.base64EncodedString(), "ext": ext]
+            }
+        default: throw WebError.invalid
+        }
+        return [:]
+    }
+}
+
+private extension AsyncStream<String>.Continuation.YieldResult {
+    var dropped: Bool {
+        if case .dropped = self { return true }
+        return false
+    }
+}
