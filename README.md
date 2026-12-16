@@ -1,8 +1,22 @@
 # Dexy
 
-Dexy is a native SwiftUI iPhone client for coding-agent backends. Add a Codex app-server in Settings, then open Recents to see the server’s sessions. Start or resume a session, load older messages, send text or images, and stop an active turn. The session displays approvals, input requests, and previews of linked server files. Bundled examples are available before you add a server. See the [design milestones](docs/design.md#implementation-milestones).
+Dexy has a native SwiftUI iPhone app and an [installable web app](docs/web.md) for desktop and iPhone. Both use the same Swift backend, session controller and plugins. The macOS CLI and Linux Docker image serve the web UI and its WebSocket connection.
 
-## Develop
+In the iPhone app, add a Codex app-server in Settings, then open Recents to see the server’s sessions. Start or resume a session, load older messages, send text or images, and stop an active turn. The session displays approvals, input requests, and previews of linked server files. Bundled examples are available before you add a server. See the [design milestones](docs/design.md#implementation-milestones).
+
+## Run the web app
+
+Start a compatible Codex app-server on loopback port 4500, then run these commands from the checkout with Node 24 and Swift 6.2 or later.
+
+```sh
+npm --prefix Web ci
+npm --prefix Web run build
+swift run --scratch-path .build/web DexyWeb serve
+```
+
+Open [Dexy on localhost](http://127.0.0.1:8080). The wrapper automatically selects the first configured server. It relies on your access layer for authentication. See [Web setup](docs/web.md) for HTTPS, Docker, server assignments and offline installation.
+
+## Develop the native app
 
 Use Xcode 27.1 or later and an iPhone simulator. Open `Dexy.xcodeproj`, select the shared Dexy scheme, and run on iPhone Duo to try the session and preview sheet on both displays. The deployment target is iOS 26.0.
 

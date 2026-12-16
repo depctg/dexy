@@ -1,9 +1,9 @@
-# Native iOS Agent Client
+# Dexy agent clients
 ## Design & Implementation Goals
 
 ## 1. Goal
 
-Build a minimal, native iOS client for remotely interacting with coding-agent backends.
+Build a native iOS client and an installable desktop and phone web client for coding-agent backends.
 
 Initial backend: **Codex app-server**.
 
@@ -15,7 +15,7 @@ Core principles:
 - Keep the codebase small and understandable.
 - Support multiple target servers and future backends without building an unnecessary generic framework.
 - Maintain a small living knowledge/design base inside the repository.
-- This project is **client-only**. It does not deploy, manage, or proxy remote backends.
+- Both clients share the Swift backend and session plugins. The web executable serves the browser UI. Operators run the agent backend separately.
 
 The app should feel like a native iOS application, not a terminal or desktop UI compressed onto a phone.
 
@@ -50,7 +50,7 @@ Session Plugin
 App Message(s) Tree
       │
       ▼
-Native SwiftUI
+Native SwiftUI or DexyWeb → React
 ```
 
 Keep four responsibilities separate:
@@ -91,7 +91,7 @@ Load saved server metadata after starting the first scene. Read credentials when
 
 # 3. Networking
 
-Networking is entirely client-side.
+The iOS app connects directly. For the web client, the Swift executable owns the backend sockets.
 
 Support:
 
@@ -116,15 +116,23 @@ Target Server
  └── proxy?
 ```
 
-Credentials must be stored in Keychain.
+The native app stores credentials in Keychain. The web executable accepts private operator configuration outside the public directory and source tree.
 
 Backend implementations should not contain Cloudflare- or proxy-specific logic.
 
-## Explicit non-goal: server-side networking
+## Web client
+
+Compile the same UI-free session code and plugins into the native app and a macOS and Linux command-line executable. Serve the built frontend and a same-origin WebSocket. Send session state, transcript changes and user actions across this boundary. Keep provider protocols, authentication material and server configuration in Swift.
+
+The operator controls access to the site and assigns an ordered list of servers. Always connect to the first on launch. Allow switching through the profile menu without editing server configuration. Preserve the selected server during transient reconnects.
+
+Follow the Chat and Work layouts on desktop and phone. Keep chat visible beside desktop file previews. Keep drafts and open previews through Duo layout changes. Support standalone installation, safe areas, offline launch and automatic reconnection. Cache only public build assets. See [Web setup](web.md).
+
+## Deployment boundaries
 
 Do **not** implement:
 
-- Linux relay/proxy;
+- generic network forwarding or raw app-server relaying;
 - SSH tunnel management;
 - `cloudflared` management;
 - port forwarding;
@@ -191,7 +199,7 @@ Plugin Detection
       ↓
 App Message(s) Tree
       ↓
-SwiftUI Renderer
+SwiftUI or web renderer
 ```
 
 A plugin may interpret:
@@ -201,7 +209,7 @@ A plugin may interpret:
 - meaningful control sequences embedded in textual content;
 - links or resources referenced by a message.
 
-The session plugin reduces each backend message against its current typed transcript. It can add rows, update an existing row, or combine related messages within a turn. SwiftUI renders each app-message node and its declared children.
+The session plugin reduces each backend message against its current typed transcript. It can add rows, update an existing row, or combine related messages within a turn. Both renderers map each app-message node and its declared children to views. The web host serializes that tree for the browser.
 
 Example:
 
@@ -799,4 +807,4 @@ Unknown backend behavior degrades gracefully to identifiable plain text.
 
 And the project boundary is:
 
-> **This repository implements the iOS client. Hosting, exporting, tunneling, or operating the backend is deployment documentation, not application functionality.**
+> Dexy ships a native client and a web client with its Swift host. Operators provide the coding-agent backend, network access and authentication layer.

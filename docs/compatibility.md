@@ -2,6 +2,9 @@
 
 | Area | Current support |
 | --- | --- |
+| Web host | macOS 15+ with Swift 6.2+, Linux Docker on arm64. Same Swift session implementation as iOS. Operator-assigned targets, first on launch, switchable from the profile menu. External access control required |
+| Web UI | Chrome desktop and mobile WebKit. Project history, search, archive and delete, session controls, approvals, goals, text and photo input, transcript plugins, optional activity folding, rich Markdown and a file viewer. See [web support and limits](web.md) |
+| PWA | iOS 27.1 Duo simulator standalone launch, offline shell, reconnect and outer → inner → outer transition at standard size. Phone-sized WebKit coverage at 402 × 874. No physical iPhone 18 verification |
 | App target | iPhone, iOS 26.0 or later |
 | Development | Shared Xcode scheme, Xcode 27.1 or later |
 | Codex app-server | WebSocket handshake, paginated thread listing, create, resume, archive, delete, persisted history, text input, active-turn follow-ups, and interrupt. Verified with CLI 0.172.0 |
@@ -13,6 +16,8 @@
 | Preview | Selectable bundled and server-backed text in a sheet. Native Quick Look popup with a trailing Done button for inline and server-backed images, PDFs, and other supported documents |
 | Composer | Native multiline composer with a multi-photo picker, active-turn follow-ups, and a backend-provided slash-command catalog. The status sheet shows the session workspace, permission profile, and approval policy, and changes the working directory or permission profile on supported servers |
 | Session lifecycle | Foreground reconnect retains loaded messages and recovers missed history. Read-only refresh follows the session socket and slows while idle. Per-session turn alerts are off by default and keep an active session open for the available background execution window |
+
+The web integration suite uses CLI 0.178.0 and a local model fixture. Linux container checks covered target discovery, listing and opening a session with CLI 0.178.0.
 
 Verified with Xcode 27.2 and Codex CLI 0.172.0 on iOS 27.1 at the standard text size. The iPhone Duo outer-display checks cover project and transcript search, read-only history with a second Codex writer, Run and reasoning disclosures, follow-up and interrupt, model and effort settings, shared TUI history, and server-backed text and PNG previews. Earlier checks also covered multi-photo selection and previews on the Duo inner display. A dark-appearance smoke test opened a Quick Look image on the Duo outer display, kept it open while unfolding and refolding the simulator, and dismissed it back to the conversation. A mixed Run and File Edits transcript was scrolled across both Duo displays, with both disclosures preserved through unfolding and refolding.
 

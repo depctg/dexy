@@ -2,9 +2,15 @@
 
 The connection test sends `initialize` with Dexy’s client identity, reads the server version from the returned user agent, and acknowledges with the `initialized` notification. App-server exchanges one JSON object per WebSocket text frame. It omits the `jsonrpc` field. Requests correlate with replies through integer or string IDs, while server notifications and requests arrive on the same connection.
 
-Foundation supplies WebSocket framing and JSON encoding. The Codex connection handles its versionless envelopes directly. The evaluated [ChimeHQ JSONRPC parser](https://github.com/ChimeHQ/JSONRPC/blob/0.9.2/Sources/JSONRPC/Protocol.swift) requires the standard `jsonrpc` field on incoming frames.
+Foundation supplies JSON encoding and Apple platform WebSocket framing. On Linux, WebSocketKit supplies framing for the same DexyCore transport contract. The Codex connection handles its versionless envelopes directly. The evaluated [ChimeHQ JSONRPC parser](https://github.com/ChimeHQ/JSONRPC/blob/0.9.2/Sources/JSONRPC/Protocol.swift) requires the standard `jsonrpc` field on incoming frames.
 
 The transport creates its ephemeral system-proxy URL session on first use and shares it across independent sockets. Explicit proxies have their own URL sessions. A session closes its socket and any active history or file readers when it ends. These short-lived readers discard unsolicited events.
+
+## Browser sessions
+
+The Swift web executable runs the same `LiveSession` and plugin projection as the native app. A browser connects to `/ws` and requests Dexy operations such as `open`, `send`, `stop` and `preview`. Only the Swift backend speaks app-server. Each browser connection owns a session, with separate short-lived backend readers for history, lists and files. Disconnecting cancels the session task.
+
+A state event carries a view identifier and a contiguous transcript replacement. Opening or retrying starts with a reset. The browser drops events for stale views and reapplies loaded history depth on reconnect. On CLI 0.178.0, a newly started thread can have an ID before a resumable history exists. Until the first turn, reconnect by opening a new session in the same directory and retaining the draft. Model selection and reasoning limits come from the backend model catalog. Browser file requests use the same resource resolution and size checks as iOS.
 
 ## Shared sessions
 

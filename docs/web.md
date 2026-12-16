@@ -1,0 +1,82 @@
+# Dexy Web
+
+DexyWeb serves a React application and a WebSocket at `/ws` from the same origin. It runs the native app’s Swift session controller, transcript plugins and DexyCore connector on the host. The browser receives session state and changes to display rows. Each open browser window gets its own session.
+
+## Run on macOS
+
+Use macOS 15 or later, a Swift 6.2 or later toolchain, and Node 24. From the project root, with a Codex app-server already listening on `ws://127.0.0.1:4500`, run
+
+```sh
+npm --prefix Web ci
+npm --prefix Web run build
+swift build --scratch-path .build/web -c release
+"$(swift build --scratch-path .build/web -c release --show-bin-path)/DexyWeb" serve --hostname 127.0.0.1 --port 8080
+```
+
+Open [localhost](http://127.0.0.1:8080). To run the binary from another directory, set `DEXY_PUBLIC` to the absolute path of the generated `Web/dist` directory. Serve the app at the root of a dedicated origin.
+
+## Assign servers
+
+Every launch selects the first server automatically. Open the lower-left profile button to switch for this window. On compact screens, open the sidebar first. Reconnecting within the same window keeps the selection. The browser cannot edit endpoints or credentials.
+
+For one server, set `DEXY_NAME` and `DEXY_ENDPOINT` if the defaults of `Local` and `ws://127.0.0.1:4500` do not apply. Optional upstream credentials come from `DEXY_BEARER`, `DEXY_ACCESS_ID` and `DEXY_ACCESS_SECRET`.
+
+For multiple servers, set `DEXY_SERVERS` to the path of a private JSON file. This replaces the single-server settings. Give each target a unique stable name.
+
+```json
+[
+  { "name": "Workspace", "endpoint": "ws://127.0.0.1:4500" },
+  { "name": "Studio", "endpoint": "wss://codex.example.com" }
+]
+```
+
+Server entries also accept `bearerToken`, `accessClientID`, `accessClientSecret` and a `proxy` object with `kind`, `host` and `port`. Linux supports HTTP CONNECT. Explicit SOCKS5 is available on Apple hosts. Keep configuration outside the checkout and the public directory. `DEXY_DATA` holds recoverable interrupted replies and defaults to `.dexy-web` on macOS. Treat this directory as private chat history.
+
+## Linux Docker
+
+```sh
+docker build -t dexy-web .
+docker run --rm -p 127.0.0.1:8080:8080 \
+  -e DEXY_SERVERS=/config/servers.json \
+  --mount type=bind,src="$HOME/.config/dexy/servers.json",dst=/config/servers.json,readonly \
+  --mount type=volume,src=dexy-data,dst=/data dexy-web
+```
+
+The container runs as UID 10001. Grant that user read access to the configuration file. Use a reachable WSS endpoint in bridge mode. Loopback in a container points to the container itself. For an app-server listening on the Linux host’s loopback address, use host networking with a loopback-only listener.
+
+```sh
+docker run --rm --network host --entrypoint dexy-web \
+  --mount type=volume,src=dexy-data,dst=/data dexy-web \
+  serve --hostname 127.0.0.1 --port 8080
+```
+
+The image contains the Swift wrapper and built UI. Run the Codex app-server separately.
+
+## Access and installation
+
+**Protect the entire origin at your access layer.** DexyWeb has no login or user isolation. Anyone who can reach it can use every assigned backend, including reading files and approving work. For remote use, terminate HTTPS and enforce access on pages, assets and WebSocket upgrades. Preserve the original Host including any non-default port and forward the WebSocket upgrade at `/ws`. Keep the wrapper’s port private. Backend credentials stay on the Swift host.
+
+On iPhone, open the HTTPS site in Safari, choose Share → Add to Home Screen, leave **Open as Web App** enabled and tap Add. Launch Dexy from the icon while online. Settings shows **Standalone app** and **Ready for offline launch** when the service worker controls the page. See [Apple’s web app guidance](https://developer.apple.com/videos/play/wwdc2023/10120/) and [WebKit’s installation notes](https://webkit.org/blog/17333/).
+
+The standalone manifest, icons and safe-area layout support a separate app window. The [service worker](https://webkit.org/blog/8090/workers-at-your-service/) caches versioned public build files. Close and reopen all Dexy windows to pick up a waiting update. The browser may evict cached assets. Chat history and file responses stay out of the service worker cache. Preferences, pinned project paths and alert settings are local to the browser.
+
+An offline launch after installation lets you write a draft. Keep the window open until it reconnects. Drafts live in memory and sending always requires a connection and a user action. Per-session alerts are off by default and can fire while the hidden window is still running. Delivery after the OS suspends or closes the page would require [Web Push](https://developer.apple.com/documentation/usernotifications/sending-web-push-notifications-in-web-apps-and-browsers).
+
+## Chat and work
+
+- Browse session history by project, search chats or the active transcript, open archived sessions, and use chat options for archive or confirmed deletion.
+- Use the model button to adjust reasoning and reset to the model default. Open Session settings for the working directory, permission profile, goal, plan, usage and account. Type `/` for the available commands.
+- Send text or up to three photos, steer or interrupt a turn, respond to approvals and structured prompts, and follow a busy session in read-only mode. Choose whether completed activities fold in Settings.
+- Open links or the Outputs and Sources panel to inspect files. The desktop preview occupies a separate pane, with expansion and download. Narrow screens use the full window. The viewers support images with pinch zoom, PDF pages, code, Markdown, CSV/TSV, XLSX, DOCX, ZIP entry lists and browser-supported audio and video. File availability and size limits depend on the upstream backend.
+
+## Test
+
+Build the web assets as above, install Chrome and the OpenAI Codex CLI, and run
+
+```sh
+swift build --scratch-path .build/web
+(cd Web && npx playwright install webkit)
+npm --prefix Web test
+```
+
+The browser suite launches an isolated Codex app-server with a local model fixture. Set `DEXY_CODEX` to an absolute executable path to override CLI discovery. Set `DEXY_WEB_PORT` if port 8371 is in use. For the separate native and core checks, run `./scripts/check`.
