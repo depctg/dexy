@@ -1,4 +1,8 @@
+#if canImport(CryptoKit)
 import CryptoKit
+#else
+import Crypto
+#endif
 import DexyCore
 import Foundation
 
@@ -24,13 +28,19 @@ actor InterruptedReplyStore {
 
         if !FileManager.default.fileExists(atPath: directory.path) {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            #if os(iOS)
             var root = directory
             var attributes = URLResourceValues()
             attributes.isExcludedFromBackup = true
             try root.setResourceValues(attributes)
+            #endif
         }
         try FileManager.default.createDirectory(at: location.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try JSONEncoder().encode(replies).write(to: location, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        var options: Data.WritingOptions = .atomic
+        #if os(iOS)
+        options.insert(.completeFileProtectionUntilFirstUserAuthentication)
+        #endif
+        try JSONEncoder().encode(replies).write(to: location, options: options)
     }
 
     func remove(for target: TargetServer, threadID: String) throws {

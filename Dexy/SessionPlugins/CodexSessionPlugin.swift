@@ -131,6 +131,10 @@ struct CodexSessionPlugin {
     }
 
     func interpretMarkdown(_ text: String, author: String = "Codex") -> AppMessage {
+        #if SWIFT_PACKAGE
+        // The browser parses the original Markdown and resolves preview links on demand.
+        return .markdown(author: author, body: .init(text: AttributedString(text), mathSource: nil))
+        #else
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .full)
         var markdown = (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
         var attachments: [AppMessage] = []
@@ -150,6 +154,7 @@ struct CodexSessionPlugin {
         let hasMathDelimiters = text.contains("$") || text.contains("\\(") || text.contains("\\[")
         let message = AppMessage.markdown(author: author, body: .init(text: markdown, mathSource: hasMathDelimiters ? text : nil))
         return attachments.isEmpty ? message : .group([message] + attachments)
+        #endif
     }
 
     private func preview(for url: URL) -> AppPreview? {

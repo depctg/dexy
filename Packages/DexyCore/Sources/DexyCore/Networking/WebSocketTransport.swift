@@ -1,5 +1,9 @@
 import Foundation
+#if canImport(Network)
 import Network
+#else
+import FoundationNetworking
+#endif
 
 public protocol BackendTransport: Sendable {
     func send(_ frame: Data) async throws
@@ -7,6 +11,7 @@ public protocol BackendTransport: Sendable {
     func close()
 }
 
+#if canImport(Network)
 public struct WebSocketTransport: BackendTransport {
     private static let systemProxySession = makeSession(proxy: nil)
     private let ownedSession: URLSession?
@@ -24,45 +29,6 @@ public struct WebSocketTransport: BackendTransport {
 
     private static func makeSession(proxy: TargetProxy?) -> URLSession {
         URLSession(configuration: configuration(for: proxy), delegate: RefuseRedirects(), delegateQueue: nil)
-    }
-
-    public static func request(for target: TargetServer, credentials: TargetCredentials) throws -> URLRequest {
-        let endpoint = try normalizedEndpoint(target.endpoint.absoluteString)
-        if endpoint.scheme == "ws" && target.proxy != nil {
-            throw TargetConfigurationError.insecureProxy
-        }
-        var request = URLRequest(url: endpoint, timeoutInterval: 15)
-        try credentials.apply(to: &request)
-        return request
-    }
-
-    static func normalizedEndpoint(_ value: String) throws -> URL {
-        let value = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard var components = URLComponents(string: value),
-              let host = components.host?.lowercased(), !host.isEmpty,
-              let scheme = components.scheme?.lowercased(),
-              components.user == nil, components.password == nil,
-              components.fragment == nil, components.query == nil,
-              components.port.map({ (1...65535).contains($0) }) ?? true else {
-            throw TargetConfigurationError.invalidEndpoint
-        }
-        switch scheme {
-        case "wss", "https":
-            components.scheme = "wss"
-        case "ws" where ["localhost", "127.0.0.1", "::1", "[::1]"].contains(host):
-            components.scheme = "ws"
-        default:
-            throw TargetConfigurationError.invalidEndpoint
-        }
-        components.host = host
-        if components.percentEncodedPath.isEmpty { components.percentEncodedPath = "/" }
-        if components.scheme == "wss", components.port == 443 {
-            components.port = nil
-        } else if components.scheme == "ws", components.port == 80 {
-            components.port = nil
-        }
-        guard let url = components.url else { throw TargetConfigurationError.invalidEndpoint }
-        return url
     }
 
     static func configuration(for proxy: TargetProxy?) -> URLSessionConfiguration {
@@ -112,5 +78,47 @@ private final class RefuseRedirects: NSObject, URLSessionTaskDelegate {
         completionHandler: @escaping @Sendable (URLRequest?) -> Void
     ) {
         completionHandler(nil)
+    }
+}
+#endif
+
+extension WebSocketTransport {
+    public static func request(for target: TargetServer, credentials: TargetCredentials) throws -> URLRequest {
+        let endpoint = try normalizedEndpoint(target.endpoint.absoluteString)
+        if endpoint.scheme == "ws" && target.proxy != nil {
+            throw TargetConfigurationError.insecureProxy
+        }
+        var request = URLRequest(url: endpoint, timeoutInterval: 15)
+        try credentials.apply(to: &request)
+        return request
+    }
+
+    static func normalizedEndpoint(_ value: String) throws -> URL {
+        let value = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard var components = URLComponents(string: value),
+              let host = components.host?.lowercased(), !host.isEmpty,
+              let scheme = components.scheme?.lowercased(),
+              components.user == nil, components.password == nil,
+              components.fragment == nil, components.query == nil,
+              components.port.map({ (1...65535).contains($0) }) ?? true else {
+            throw TargetConfigurationError.invalidEndpoint
+        }
+        switch scheme {
+        case "wss", "https":
+            components.scheme = "wss"
+        case "ws" where ["localhost", "127.0.0.1", "::1", "[::1]"].contains(host):
+            components.scheme = "ws"
+        default:
+            throw TargetConfigurationError.invalidEndpoint
+        }
+        components.host = host
+        if components.percentEncodedPath.isEmpty { components.percentEncodedPath = "/" }
+        if components.scheme == "wss", components.port == 443 {
+            components.port = nil
+        } else if components.scheme == "ws", components.port == 80 {
+            components.port = nil
+        }
+        guard let url = components.url else { throw TargetConfigurationError.invalidEndpoint }
+        return url
     }
 }

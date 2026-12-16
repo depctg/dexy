@@ -3,6 +3,13 @@ import Foundation
 import Observation
 
 @MainActor
+protocol SessionEnvironment: AnyObject {
+    var interruptedReplies: InterruptedReplyStore { get }
+    func connect(to target: TargetServer) async throws -> any AgentBackend
+    func recordProtocolError(_ error: BackendConnectionError, for target: TargetServer)
+}
+
+@MainActor
 @Observable
 final class LiveSession {
     let target: TargetServer
@@ -10,6 +17,7 @@ final class LiveSession {
 
     private let initialThreadID: String?
     private let initialTitle: String
+    private let initialDirectory: String?
     private(set) var thread: BackendSession?
     private(set) var entries: [TranscriptEntry] = []
     private(set) var hasEntries = false
@@ -53,7 +61,7 @@ final class LiveSession {
     @ObservationIgnored private var presentedRevision = 0
     @ObservationIgnored private var presentedActiveTurn: String?
     @ObservationIgnored private var backend: (any AgentBackend)?
-    @ObservationIgnored private weak var diagnosticStore: ServerStore?
+    @ObservationIgnored private weak var diagnosticStore: (any SessionEnvironment)?
     @ObservationIgnored private var generation = UUID()
     @ObservationIgnored private var generationSettingsRevision = 0
     @ObservationIgnored private var modelLoadID = UUID()
@@ -61,14 +69,19 @@ final class LiveSession {
     @ObservationIgnored private var savedFinishedTurns: Set<String> = []
     @ObservationIgnored private var savedUpdates: Task<Void, Never>?
     @ObservationIgnored private var eventStreamEnded = false
+    #if os(iOS)
     @ObservationIgnored private let turnAlert = SessionTurnAlert()
+    #else
+    @ObservationIgnored var onCompletion: ((BackendTurn) -> Void)?
+    #endif
     @ObservationIgnored private var submittingTurn = false
 
-    init(target: TargetServer, threadID: String?, title: String, archived: Bool) {
+    init(target: TargetServer, threadID: String?, title: String, archived: Bool, directory: String? = nil) {
         self.target = target
         self.archived = archived
         initialThreadID = threadID
         initialTitle = title
+        initialDirectory = directory
         transcript = target.backend.makeSessionPlugin()
     }
 
@@ -243,6 +256,7 @@ final class LiveSession {
         guard isCurrent(id) else { throw CancellationError() }
     }
 
+    #if os(iOS)
     func enteredBackground(notificationsEnabled: Bool, onEnd: @escaping () -> Void) -> Bool {
         let turnID = transcript.activeTurnID ?? transcript.awaitingTurnStart
         guard notificationsEnabled, !archived, connected, turnID != nil || submittingTurn || startingCommand else { return false }
@@ -251,8 +265,14 @@ final class LiveSession {
 
     func endBackgroundObservation() { turnAlert.end() }
 
+    #endif
+
     private func alertForCompletion(_ turn: BackendTurn, threadID: String) {
+        #if os(iOS)
         turnAlert.finished(turn, identifier: "Dexy.turn.\(target.id).\(threadID).\(turn.id)", title: title)
+        #else
+        onCompletion?(turn)
+        #endif
     }
 
     func loadPreview(_ request: AppPreview) async throws -> PreviewDocument {
@@ -291,7 +311,7 @@ final class LiveSession {
         }
     }
 
-    func run(using store: ServerStore) async {
+    func run(using store: any SessionEnvironment) async {
         diagnosticStore = store
         let id = UUID()
         generation = id
@@ -393,7 +413,9 @@ final class LiveSession {
             } else {
                 let turn = try await backend.send(input, to: thread.id, options: options ?? .init())
                 guard isCurrent(id) else { return }
+                #if os(iOS)
                 turnAlert.started(turn)
+                #endif
                 if let options {
                     if settingsRevision == generationSettingsRevision {
                         transcript.applyStatus(.settings(
@@ -543,7 +565,7 @@ final class LiveSession {
                     }
                 }
             } else {
-                thread = try await backend.createSession(workingDirectory: nil)
+                thread = try await backend.createSession(workingDirectory: initialDirectory)
             }
             guard isCurrent(id) else { return }
             self.savedHistoryOnly = savedHistoryOnly
@@ -774,7 +796,9 @@ final class LiveSession {
                 eventStreamEnded = true
                 stopSavedUpdates()
                 connected = false
+                #if os(iOS)
                 turnAlert.connectionClosed()
+                #endif
             }
         }
         do {
@@ -788,7 +812,9 @@ final class LiveSession {
                 if frame.sessionID == threadID {
                     switch frame.event {
                     case let .turnStarted(turn):
+                        #if os(iOS)
                         turnAlert.started(turn)
+                        #endif
                         receivedTurnState = true
                         activeTurnCheckError = nil
                     case let .turnCompleted(turn, _):

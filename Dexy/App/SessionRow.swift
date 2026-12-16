@@ -108,12 +108,3 @@ extension View {
             .alignmentGuide(.listRowSeparatorTrailing) { $0[.trailing] }
     }
 }
-
-extension BackendSession {
-    var displayTitle: String {
-        let title = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if !title.isEmpty { return title }
-        let summary = preview.split(whereSeparator: \.isNewline).first ?? ""
-        return summary.isEmpty ? "New Session" : String(summary)
-    }
-}

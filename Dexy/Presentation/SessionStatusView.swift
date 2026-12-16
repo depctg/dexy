@@ -1,38 +1,6 @@
 import DexyCore
 import SwiftUI
 
-struct SessionStatus: Equatable {
-    struct Goal: Equatable {
-        let objective: String
-        let state: String
-    }
-
-    var goal: Goal?
-    var workingDirectory: String?
-    var model: String?
-    var modelProvider: String?
-    var reasoningEffort: String?
-    var weeklyUsage: Double?
-    var contextUsage: Double?
-    var account: String?
-    var access: BackendSessionAccess?
-    var interactionMode: BackendInteractionMode?
-
-    var isEmpty: Bool { self == SessionStatus() }
-    var hasPriorityFields: Bool { model != nil || reasoningEffort != nil || contextUsage != nil || weeklyUsage != nil }
-
-    var reasoningLevel: String? { reasoningEffort.map(Self.effortLabel) }
-
-    static func effortLabel(_ effort: String) -> String {
-        effort == "xhigh" ? "Extra High" : effort.capitalized
-    }
-}
-
-enum SessionStatusSection: String, Identifiable {
-    case overview, generation, workspace, goal
-    var id: Self { self }
-}
-
 struct SessionStatusView<ModelControls: View, WorkspaceControls: View>: View {
     let status: SessionStatus
     let hasModelControls: Bool

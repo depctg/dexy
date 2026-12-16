@@ -1,6 +1,8 @@
 import DexyCore
 import Foundation
+#if canImport(UniformTypeIdentifiers)
 import UniformTypeIdentifiers
+#endif
 
 enum CodexPreviews {
     static func reference(for url: URL, workingDirectory: String?) -> AppPreview? {
@@ -9,10 +11,11 @@ enum CodexPreviews {
               let dot = title.lastIndex(of: ".") else { return nil }
         let fileExtension = String(title[title.index(after: dot)...]).lowercased()
         guard !fileExtension.isEmpty, fileExtension.utf8.count <= 12,
-              fileExtension.utf8.allSatisfy({ (48...57).contains($0) || (97...122).contains($0) }),
-              let type = UTType(filenameExtension: fileExtension) else { return nil }
+              fileExtension.utf8.allSatisfy({ (48...57).contains($0) || (97...122).contains($0) }) else { return nil }
 
         let kind: AppPreview.Kind
+        #if canImport(UniformTypeIdentifiers)
+        guard let type = UTType(filenameExtension: fileExtension) else { return nil }
         if type.conforms(to: .image) {
             kind = .image
         } else if type.conforms(to: .text) || type.conforms(to: .sourceCode) || type.conforms(to: .json) {
@@ -21,6 +24,9 @@ enum CodexPreviews {
             guard type.isDeclared else { return nil }
             kind = .document
         }
+        #else
+        kind = ["png", "gif", "jpeg", "jpg", "webp", "avif", "heic", "svg"].contains(fileExtension) ? .image : .document
+        #endif
         return AppPreview(title: title, source: .remote(locator: path, kind: kind, fileExtension: fileExtension))
     }
 

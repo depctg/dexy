@@ -3,3 +3,10 @@
 DerivedData/
 xcuserdata/
 *.xcresult
+.swiftpm/
+Web/node_modules/
+Web/dist/
+Web/test-results/
+Web/playwright-report/
+.env
+.dexy-web/

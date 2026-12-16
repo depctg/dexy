@@ -4,7 +4,7 @@ import Observation
 
 @MainActor
 @Observable
-final class ServerStore {
+final class ServerStore: SessionEnvironment {
     private static let storageKey = "targetServers"
     private let suiteName: String?
     private let keychain: TargetKeychain

@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 public struct TargetServer: Identifiable, Codable, Equatable, Sendable {
     public let id: UUID
