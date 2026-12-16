@@ -431,34 +431,9 @@ summary:hover {
 details[open] > summary > svg:last-child {
   transform: rotate(90deg);
 }
-.run {
-  padding: 12px;
-  border-radius: 12px;
-  background: var(--tint);
-}
-.run > summary {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr) max-content auto;
-  padding: 0;
-}
-.run > summary strong,
-.run > summary small {
-  display: flex;
-  align-items: center;
-  gap: 5px;
+.run-status {
+  flex: none;
   white-space: nowrap;
-  text-transform: capitalize;
-}
-.run > summary strong {
-  color: var(--accent);
-  font-weight: 600;
-}
-.run > summary code {
-  font-size: 0.94em;
-}
-.run > .details {
-  padding: 0;
-  border: none;
 }
 .details {
   padding-left: 14px;

@@ -706,7 +706,7 @@ test("long runs keep their entire status on one line and leave the composer visi
   })
   await p.reload()
   await p.emulateMedia({ colorScheme: "dark" })
-  const runs = p.locator("details.run")
+  const runs = p.locator("details:has(> summary > .run-status)")
   await expect(runs).toHaveCount(5)
   for (const [width, height, right] of isMobile
     ? [
@@ -730,11 +730,13 @@ test("long runs keep their entire status on one line and leave the composer visi
       "declined",
       "interrupted",
     ])
+    await expect(runs.first().locator("summary .truncate")).toHaveText("Running " + command)
+    await expect(runs.nth(1).locator("summary .truncate")).toHaveText("Ran " + command)
     const fits = await runs.locator("summary").evaluateAll((rows) =>
       rows.every((el) => {
-        const label = el.querySelector("strong")!.getBoundingClientRect()
+        const label = el.querySelector("svg")!.getBoundingClientRect()
         const status = el.querySelector("small")!
-        const command = el.querySelector("code")!
+        const command = el.querySelector<HTMLElement>(".truncate")!
         const box = command.getBoundingClientRect()
         const mark = status.getBoundingClientRect()
         return (
