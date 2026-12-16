@@ -2,7 +2,6 @@ import { references } from "./references"
 import {
   memo,
   useContext,
-  createContext,
   useEffect,
   useMemo,
   useState,
@@ -35,27 +34,12 @@ import remarkMath from "remark-math"
 import rehypeKatex from "rehype-katex"
 import "katex/dist/katex.min.css"
 import hljs from "highlight.js/lib/common"
-import {
-  messageText,
-  clock,
-  duration,
-  folder,
-  type Message,
-  type Row,
-  type Call,
-  type FileRef,
-} from "./types"
+import { messageText, clock, duration, folder, type Message, type Row, type FileRef } from "./types"
 import { Popover } from "./Popover"
 import { Icon, Timer } from "./ui"
 
-export const Actions = createContext<{
-  call: Call
-  copy: (text: string) => Promise<boolean>
-  share: (text: string, title?: string) => Promise<void>
-  preview: (file: FileRef) => void
-  locked: boolean
-  error: (message: string) => void
-}>(null!)
+import { Actions } from "./actions"
+
 export function Code({ text, lang = "" }: { text: string; lang?: string }) {
   const [copied, setCopied] = useState(false)
   const { copy } = useContext(Actions)

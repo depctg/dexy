@@ -1,7 +1,7 @@
 import { useContext, useMemo, useState } from "react"
 import { FileArchive, FileText, FileImage, File, Globe, Paperclip, Plus } from "lucide-react"
 import type { FileRef, Row } from "./types"
-import { Actions } from "./Transcript"
+import { Actions } from "./actions"
 import { references } from "./references"
 
 export function extension(file: FileRef) {

@@ -1,0 +1,317 @@
+import { useState, useRef, useCallback, useEffect } from "react"
+import { Connection } from "./connection"
+import type { Call, Row, Session, Target, Thread } from "./types"
+
+type Page = { items: Thread[]; cursor?: string }
+type Selection = { thread?: string; archived?: boolean; title?: string; value?: string }
+const notificationKey = (target: string, id: string) => "alert." + target + "." + id
+const emptyPage = { items: [] }
+
+// Both layouts own one logical chat. Only a deliberate change of chat or
+// backend resets the draft. Reconnecting restores the same selection.
+export function useChat() {
+  const connection = useRef<Connection | null>(null)
+  const [targets, setTargets] = useState<Target[]>([]),
+    [selected, setSelected] = useState<Target>(),
+    [target, setTarget] = useState<Target>()
+  const [lost, setLost] = useState(!navigator.onLine)
+  const [ready, setReady] = useState(false),
+    [version, setVersion] = useState(""),
+    [diagnostic, setDiagnostic] = useState("")
+  const [online, setOnline] = useState<boolean>(),
+    [error, setError] = useState("")
+  const [history, setHistory] = useState<Page>(emptyPage),
+    [archives, setArchives] = useState<Page>(emptyPage)
+  const [listing, setListing] = useState(false)
+  const [session, setSession] = useState<Session>(),
+    [rows, setRows] = useState<Row[]>([])
+  const latest = useRef<Session | undefined>(undefined),
+    selection = useRef<Selection>({})
+  const view = useRef(0),
+    depth = useRef(0)
+  const [generation, setGeneration] = useState(0)
+
+  const [alert, setAlert] = useState(false)
+  const resetChat = useCallback((next: Selection = {}) => {
+    view.current++
+    setGeneration(view.current)
+    depth.current = 0
+    selection.current = next
+    latest.current = undefined
+    setSession(undefined)
+    setRows([])
+    setError("")
+    setAlert(false)
+  }, [])
+  const resetTarget = useCallback(() => {
+    resetChat()
+    setHistory(emptyPage)
+    setArchives(emptyPage)
+    setListing(false)
+    setOnline(undefined)
+    setDiagnostic("")
+    setVersion("")
+    setReady(false)
+  }, [resetChat])
+  const call = useCallback<Call>((op, fields) => {
+    const client = connection.current
+    if (!client) return Promise.reject(Error("Disconnected"))
+    const request = client.call(op, { thread: latest.current?.id, ...fields })
+    const token = view.current
+    if (op === "earlier")
+      request.then(
+        () => {
+          if (view.current === token) depth.current++
+        },
+        () => {},
+      )
+    return request
+  }, [])
+  const load = useCallback(async (archived = false, cursor?: string) => {
+    const client = connection.current
+    if (!client) return
+    setListing(true)
+    try {
+      const page = await client.call("list", { archived, cursor })
+      if (client !== connection.current) return
+      const items = page.items.map((item) => ({ ...item, archived }))
+      const put = archived ? setArchives : setHistory
+      put((prev) => ({
+        items: [...new Map([...(cursor ? prev.items : []), ...items].map((t) => [t.id, t])).values()],
+        cursor: page.cursor,
+      }))
+      setOnline(true)
+      setVersion(page.version || "")
+      setDiagnostic(page.diagnostic || "")
+    } catch (e) {
+      if (client === connection.current) {
+        setOnline(false)
+        setError((e as Error).message)
+      }
+    } finally {
+      if (client === connection.current) setListing(false)
+    }
+  }, [])
+
+  function open(next: Selection = {}) {
+    resetChat(next)
+    call("open", { view: view.current, ...next, fold: localStorage.fold === "true" }).catch((e) =>
+      setError(e.message),
+    )
+  }
+  function switchTo(id: string) {
+    const next = targets.find((t) => t.id === id)
+    if (!next || target?.id === id) return
+    resetTarget()
+    setTarget(next)
+    setSelected(next)
+  }
+  useEffect(() => {
+    let disposed = false,
+      timer = 0,
+      attempt = 0
+    let active = selected?.id || ""
+    function connect() {
+      if (disposed) return
+      clearTimeout(timer)
+      let restore = depth.current
+      const client = new Connection(
+        (packet) => {
+          if (connection.current !== client || packet.view !== view.current) return
+          if (packet.event === "finished") {
+            const prev = latest.current
+            if (
+              prev?.turn === packet.turn &&
+              prev.id &&
+              document.hidden &&
+              localStorage[notificationKey(active, prev.id)] === "true" &&
+              "Notification" in window &&
+              Notification.permission === "granted"
+            ) {
+              navigator.serviceWorker?.ready.then((r) =>
+                r.showNotification(prev.title, { body: "Turn " + packet.status, tag: packet.turn }),
+              )
+            }
+            return
+          }
+          const s = packet.state
+          // A new thread can have an ID before its first turn has been persisted.
+          // Reopen an empty workspace as new so an unsent draft stays editable.
+          if (s.id && s.connected) {
+            if (s.turn || packet.rows.some((row) => row.role)) selection.current.thread = s.id
+            if (!selection.current.thread && s.directory) selection.current.value = s.directory
+          }
+          latest.current = s
+          setSession(s)
+          setAlert(!!s.id && localStorage[notificationKey(active, s.id)] === "true")
+          if (packet.reset || packet.remove || packet.rows.length) {
+            const replace = packet.reset
+            setRows((prev) => {
+              const next = replace ? [] : prev.slice()
+              next.splice(packet.at, packet.remove, ...packet.rows)
+              return next
+            })
+          }
+          if (s.connected && restore) {
+            const count = restore
+            restore = 0
+            const restoreHistory = async () => {
+              for (
+                let i = 0;
+                i < count &&
+                latest.current?.earlier &&
+                view.current === packet.view &&
+                connection.current === client;
+                i++
+              ) {
+                await client.call("earlier", { thread: s.id })
+              }
+            }
+            restoreHistory().catch((e) => setError(e.message))
+          }
+        },
+        async () => {
+          try {
+            const { items } = await client.call("targets")
+            if (connection.current !== client) return
+            setTargets(items)
+            const chosen = items.find((t) => t.id === active)
+            if (!chosen && active) {
+              resetTarget()
+              restore = 0
+            }
+            active = (chosen || items[0]).id
+            setTarget(chosen || items[0])
+            if (chosen) await client.call("select", { target: chosen.id })
+            if (connection.current !== client) return
+            setLost(false)
+            setReady(true)
+            setError("")
+            attempt = 0
+            await client.call("open", {
+              view: view.current,
+              ...selection.current,
+              fold: localStorage.fold === "true",
+            })
+            if (connection.current === client) load()
+          } catch (e) {
+            if (connection.current === client) setError((e as Error).message)
+          }
+        },
+        () => {
+          if (disposed || connection.current !== client) return
+          setReady(false)
+          setLost(true)
+          timer = window.setTimeout(connect, Math.min(15000, 500 * 2 ** attempt++))
+        },
+      )
+      connection.current = client
+    }
+    connect()
+    function resume() {
+      if (document.hidden) return
+      const ws = connection.current?.ws
+      if (!ws || ws.readyState >= WebSocket.CLOSING) {
+        clearTimeout(timer)
+        connect()
+      } else if (
+        ws.readyState === WebSocket.OPEN &&
+        latest.current?.id &&
+        !latest.current.connected &&
+        !latest.current.connecting
+      )
+        call("retry").catch((e) => setError(e.message))
+    }
+    function disconnected() {
+      setLost(true)
+      setReady(false)
+      connection.current?.ws.close()
+    }
+    const events = new AbortController()
+    const { signal } = events
+    window.addEventListener("offline", disconnected, { signal })
+    document.addEventListener("visibilitychange", resume, { signal })
+    window.addEventListener("online", resume, { signal })
+    window.addEventListener("pageshow", resume, { signal })
+    return () => {
+      disposed = true
+      clearTimeout(timer)
+      events.abort()
+      connection.current?.ws.close()
+      connection.current = null
+    }
+  }, [selected, call, load, resetTarget])
+  useEffect(() => {
+    if (!session?.connected || !session.id || !rows.some((r) => r.role) || session.archived) return
+    const id = session.id
+    setHistory((prev) => {
+      const old = prev.items.find((t) => t.id === id)
+      const first = rows.find((r) => r.role === "user")?.message
+      const title =
+        session.title === "New Session" && first?.kind === "text" ? first.text.split("\n")[0] : session.title
+      const next = {
+        id,
+        title,
+        directory: session.directory,
+        time: old?.time || Date.now() / 1000,
+        status: session.turn ? "running" : "idle",
+      }
+      return { ...prev, items: [next, ...prev.items.filter((t) => t.id !== id)] }
+    })
+  }, [
+    session?.id,
+    session?.connected,
+    session?.title,
+    session?.directory,
+    session?.turn,
+    rows.some((r) => r.role),
+  ])
+  async function toggleAlert() {
+    if (!session?.id || !target) return
+    if (
+      !alert &&
+      (!("Notification" in window) ||
+        !navigator.serviceWorker ||
+        (await Notification.requestPermission()) !== "granted")
+    ) {
+      setError("Allow notifications for this site. On iPhone, open Roxy from the Home Screen.")
+      return
+    }
+    localStorage[notificationKey(target.id, session.id)] = String(!alert)
+    setAlert(!alert)
+  }
+  async function manage(op: "archive" | "delete", thread: string) {
+    try {
+      await call(op, { thread })
+      if (thread === session?.id) open()
+      load()
+      setArchives(emptyPage)
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
+  return {
+    targets,
+    target,
+    switchTo,
+    ready,
+    online,
+    lost,
+    error,
+    setError,
+    version,
+    diagnostic,
+    session,
+    rows,
+    generation,
+    open,
+    call,
+    alert,
+    toggleAlert,
+    history,
+    archives,
+    listing,
+    load,
+    manage,
+  }
+}
