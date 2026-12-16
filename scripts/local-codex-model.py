@@ -36,6 +36,13 @@ class FixtureModel(BaseHTTPRequestHandler):
                 "Here are the [fixture report](preview.txt), [fixture image](preview.png), "
                 "and [fixture PDF](preview.pdf)."
             )
+        if "Dexy rich text fixture" in prompt:
+            text = (
+                r"Inline \(x^2\) and [reference](https://example.com/)."
+                "\n\n$$\na^2 + b^2 = c^2\n$$\n\n"
+                "| Item | Value |\n| --- | --- |\n| Total | 42 |\n\n"
+                "```python\nprint(42)\n```"
+            )
         if "Dexy selection fixture" in prompt:
             effort = (payload.get("reasoning") or {}).get("effort")
             text = f"Selected {payload.get('model')} at {effort}."

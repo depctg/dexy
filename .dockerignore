@@ -1,0 +1,16 @@
+**
+!Package.swift
+!Package.resolved
+!Packages/
+!Packages/DexyCore/
+!Packages/DexyCore/Package.swift
+!Packages/DexyCore/Sources/**
+!Dexy/Session/**
+!Dexy/SessionPlugins/**
+!Server/**
+!Web/package*.json
+!Web/tsconfig.json
+!Web/vite.config.ts
+!Web/index.html
+!Web/src/**
+!Web/public/**

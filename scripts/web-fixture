@@ -1,0 +1,36 @@
+#!/bin/bash
+# Isolated app-server and local model for the browser suite. Run from the repo root.
+set -euo pipefail
+umask 077
+# npm prepends ancestor node_modules bins, which can include an unrelated codex executable.
+export PATH=$(printf '%s' "$PATH" | tr ':' '\n' | grep -v '/node_modules/.bin$' | paste -sd ':' -)
+codex_cli=${DEXY_CODEX:-$(command -v codex)}
+"$codex_cli" --version | grep -q '^codex-cli ' || { echo 'Set DEXY_CODEX to the OpenAI Codex CLI path.' >&2; exit 1; }
+mkdir -p .build
+root=$(mktemp -d "$PWD/.build/web-fixture.XXXXXX")
+trap 'kill ${wrapper:-} ${backend:-} ${model:-} 2>/dev/null || true; wait || true; rm -rf "$root"' EXIT
+trap 'exit 130' INT TERM
+mkdir "$root/state" "$root/workspace"
+python3 scripts/local-codex-model.py "$root/state/config.toml" "$root/workspace" >"$root/ready" 2>"$root/model.log" &
+model=$!
+for _ in {1..600}; do [[ -s "$root/ready" ]] && break; sleep 0.1; done
+test -s "$root/ready"
+openssl rand -hex 32 >"$root/token"
+(
+  cd "$root/workspace"
+  exec env -u OPENAI_API_KEY -u CODEX_API_KEY CODEX_HOME="$root/state" "$codex_cli" app-server --listen ws://127.0.0.1:0 \
+    --ws-auth capability-token --ws-token-file "$root/token"
+) >"$root/backend.log" 2>&1 &
+backend=$!
+for _ in {1..600}; do
+  kill -0 "$backend" || exit 1
+  endpoint=$(awk 'match($0, /ws:\/\/127[.]0[.]0[.]1:[0-9]+/) {print substr($0,RSTART,RLENGTH);exit}' "$root/backend.log")
+  [[ -n "$endpoint" ]] && break
+  sleep 0.1
+done
+test -n "$endpoint"
+printf '[{"name":"Workspace","endpoint":"%s","bearerToken":"%s"},{"name":"Offline","endpoint":"ws://127.0.0.1:1"}]' "$endpoint" "$(cat "$root/token")" >"$root/servers.json"
+export DEXY_SERVERS="$root/servers.json" DEXY_DATA="$root/data"
+"${DEXY_BINARY:-$(swift build --scratch-path .build/web --show-bin-path)/DexyWeb}" serve --port "${DEXY_WEB_PORT:-8371}" &
+wrapper=$!
+wait "$wrapper"
