@@ -796,7 +796,13 @@ function App() {
           </div>
         </main>
         {file && (
-          <Suspense fallback={<div className="banner">Opening…</div>}>
+          <Suspense
+            fallback={
+              <div className="opening" role="status">
+                Opening…
+              </div>
+            }
+          >
             <Preview key={file.path || file.title} file={file} close={closePreview} />
           </Suspense>
         )}

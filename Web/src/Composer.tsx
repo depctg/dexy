@@ -5,14 +5,17 @@ import {
   RotateCcw,
   Zap,
   Settings2,
-  SlidersHorizontal,
+  ChevronsUpDown,
+  LaptopMinimal,
   ChevronRight,
   Plus,
   Square,
   X,
   Folder,
   ShieldCheck,
-  CalendarDays,
+  Shield,
+  ShieldAlert,
+  LockKeyhole,
   LoaderCircle,
   Target,
   ChevronDown,
@@ -24,6 +27,71 @@ import { Actions } from "./Transcript"
 const percent = (n?: number) => (n == null ? "—" : Math.round(n * 100) + "%")
 const level = (value?: string) =>
   value === "xhigh" ? "Extra high" : value ? value[0].toUpperCase() + value.slice(1) : ""
+
+function WeeklyUsage({ s }: { s: Session }) {
+  const used = percent(s.weekly)
+  return (
+    <Popover
+      className="weekly"
+      label={s.weekly == null ? "Weekly usage unavailable" : "Weekly usage " + used}
+      trigger={
+        <>
+          <svg
+            width="17"
+            height="17"
+            viewBox="0 0 20 20"
+            fill="none"
+            stroke="currentColor"
+            aria-hidden="true"
+          >
+            <circle cx="10" cy="10" r="8" opacity=".25" />
+            <circle
+              cx="10"
+              cy="10"
+              r="8"
+              transform="rotate(-90 10 10)"
+              pathLength="100"
+              strokeDasharray={Math.min(100, Math.max(0, (s.weekly ?? 0) * 100)) + " 100"}
+            />
+          </svg>
+          {used}
+        </>
+      }
+    >
+      {() => (
+        <>
+          <strong>Weekly limit</strong>
+          <p>{s.weekly == null ? "Usage unavailable" : used + " used"}</p>
+          <small>Context used · {percent(s.context)}</small>
+        </>
+      )}
+    </Popover>
+  )
+}
+
+function Protection({ s, settings }: { s: Session; settings: () => void }) {
+  const mode = s.mode || s.profile || "Permissions"
+  const Badge =
+    mode === "Full Access"
+      ? ShieldAlert
+      : mode === "Read Only"
+        ? LockKeyhole
+        : mode === "Workspace Write"
+          ? ShieldCheck
+          : Shield
+  const title = [s.profile, s.mode, s.approval].filter(Boolean).join(" · ") || mode
+  return (
+    <button
+      className={"protection" + (Badge === ShieldAlert ? " danger" : "")}
+      onClick={settings}
+      aria-label={"Permissions · " + title}
+      title={title}
+    >
+      <Badge size={20} />
+      <span className="truncate">{s.plan ? "Plan" : mode === "Workspace Write" ? "Workspace" : mode}</span>
+    </button>
+  )
+}
 
 function useModels(s: Session) {
   const { call } = useContext(Actions)
@@ -70,7 +138,9 @@ function Generation({ s, settings, phone = false }: { s: Session; settings: () =
       {phone ? (
         <button className="model-name" aria-label="Session settings" onClick={settings}>
           <span className="truncate">{model?.name || s.model || "Model"}</span>
-          <span>{level(current)}</span>
+          <span className="effort" key={current}>
+            {level(current)}
+          </span>
           <ChevronRight size={17} />
         </button>
       ) : (
@@ -367,6 +437,26 @@ export function Composer({
       : []
   const hasDraft = !!draft.trim() || images.length > 0
   const stop = !!s.turn && !hasDraft
+  const model = (
+    <>
+      <span className="truncate">{s.model || "Model"}</span>
+      <span className="effort" key={s.effort}>
+        {level(s.effort) || "Default"}
+      </span>
+    </>
+  )
+  const directory = (
+    <button
+      className="workspace"
+      onClick={() => setSection("workspace")}
+      title={s.directory}
+      aria-label={"Working directory · " + (s.directory || "Default")}
+    >
+      {phone ? <LaptopMinimal size={19} /> : <Folder size={15} />}
+      <span className="truncate">{s.directory ? folder(s.directory) : "Default environment"}</span>
+      {phone && <ChevronsUpDown size={14} />}
+    </button>
+  )
   const enabled =
     online &&
     s.connected &&
@@ -392,6 +482,7 @@ export function Composer({
     try {
       if (stop) await call("stop", { key: s.turn })
       else {
+        if (phone) input.current?.blur()
         const result = await call("send", { value: draft, images })
         if (result.section) setSection(result.section)
         if (result.section || result.accepted) {
@@ -409,6 +500,8 @@ export function Composer({
     const el = input.current
     if (!el) return
     const resize = () => {
+      el.style.height = ""
+      if (!el.value) return
       el.style.height = "auto"
       el.style.height = el.scrollHeight + "px"
     }
@@ -421,7 +514,7 @@ export function Composer({
       {(s.turn || s.pending) && (
         <div className="work">
           <LoaderCircle className="spin" size={15} />
-          {s.turn ? "Working" : "Starting"} <Timer start={s.start} />
+          <span>{s.turn ? "Working" : "Starting"}</span> <Timer start={s.start} />
         </div>
       )}
       {s.issue && (
@@ -439,6 +532,12 @@ export function Composer({
       ) : (
         <div
           className="composer"
+          data-draft={hasDraft || undefined}
+          onMouseDown={(event) => {
+            // Dismissing the keyboard on press can move a control before the tap completes.
+            const button = (event.target as Element).closest("button")
+            if (phone && button && document.activeElement === input.current) event.preventDefault()
+          }}
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => {
             e.preventDefault()
@@ -480,7 +579,7 @@ export function Composer({
             ref={input}
             rows={1}
             aria-label="Message"
-            placeholder={s.turn ? "Add a follow-up" : phone ? "Message" : "Ask anything"}
+            placeholder={s.turn ? "Add a follow-up" : phone ? "Ask Roxy" : "Ask anything"}
             value={draft}
             onChange={(e) => {
               setShow(true)
@@ -523,43 +622,19 @@ export function Composer({
               disabled={busy || images.length >= 3 || !s.features.includes("attachments")}
               action={() => picker.current?.click()}
             />
-            {phone ? (
-              <Icon
-                icon={SlidersHorizontal}
-                label="Model and reasoning"
-                action={() => setSection("picker")}
-              />
-            ) : (
-              <>
-                <button className="workspace" onClick={() => setSection("workspace")} title={s.directory}>
-                  <Folder size={15} />
-                  <span className="truncate">{folder(s.directory)}</span>
-                </button>
+            {directory}
+            {s.goal && !phone && <Icon icon={Target} label="Goal" action={() => setSection("goal")} />}
+            <div className="status-controls">
+              {phone ? (
                 <button
-                  className="workspace"
-                  onClick={() => setSection("workspace")}
-                  title={s.profile || s.mode || "Permissions"}
-                >
-                  <ShieldCheck size={16} />
-                  {s.plan ? "Plan" : ""}
-                </button>
-                {s.goal && <Icon icon={Target} label="Goal" action={() => setSection("goal")} />}
-                <Popover
                   className="model-status"
-                  label="Model and reasoning"
-                  trigger={
-                    <>
-                      {s.context != null && <small title="Context usage">◔ {percent(s.context)}</small>}
-                      {s.weekly != null && (
-                        <small title="Weekly usage">
-                          <CalendarDays size={13} /> {percent(s.weekly)}
-                        </small>
-                      )}
-                      <span className="truncate">{s.model || "Model"}</span>
-                      <span>{level(s.effort)}</span>
-                    </>
-                  }
+                  aria-label="Model and reasoning"
+                  onClick={() => setSection("picker")}
                 >
+                  {model}
+                </button>
+              ) : (
+                <Popover className="model-status" label="Model and reasoning" trigger={model}>
                   {(close) => (
                     <Generation
                       s={s}
@@ -570,24 +645,24 @@ export function Composer({
                     />
                   )}
                 </Popover>
-              </>
-            )}
-            {(!phone || hasDraft || stop || busy || s.pending) && (
-              <button
-                className="submit icon"
-                disabled={!enabled}
-                aria-label={stop ? "Stop" : s.turn ? "Send follow-up" : "Send"}
-                onClick={submit}
-              >
-                {busy || s.pending ? (
-                  <LoaderCircle className="spin" size={19} />
-                ) : stop ? (
-                  <Square size={15} fill="currentColor" />
-                ) : (
-                  <ArrowUp size={22} />
-                )}
-              </button>
-            )}
+              )}
+              <WeeklyUsage s={s} />
+              <Protection s={s} settings={() => setSection("permissions")} />
+            </div>
+            <button
+              className="submit icon"
+              disabled={!enabled}
+              aria-label={stop ? "Stop" : s.turn ? "Send follow-up" : "Send"}
+              onClick={submit}
+            >
+              {busy || s.pending ? (
+                <LoaderCircle className="spin" size={19} />
+              ) : stop ? (
+                <Square size={15} fill="currentColor" />
+              ) : (
+                <ArrowUp size={22} />
+              )}
+            </button>
           </div>
         </div>
       )}

@@ -6,23 +6,27 @@
       inset 0 1px 2px light-dark(#fff, #ffffff38), inset 0 0 1px light-dark(#0005, #fff3),
       0 2px 12px #0000000e;
     --blue: light-dark(#007aff, #00a9fa);
-    --gutter: clamp(16px, 5vw, 24px);
+    --gutter: clamp(16px, 6vw, 24px);
+    --compact-gutter: calc(var(--gutter) / 2);
     --top-gap: max(20px, var(--top));
-    --bottom-gap: max(9px, var(--bottom));
+    --bottom-gap: max(var(--compact-gutter), var(--bottom));
     --window: 100dvh;
     font-size: 17px;
     -webkit-tap-highlight-color: transparent;
   }
   @media (display-mode: standalone) {
     :root {
-      /* The large viewport includes the gesture region. The pill's outer
-         curve can extend past the safe area while its icons stay inside. */
+      /* Start with the full standalone window and apply each WebKit inset once. */
       --window: 100lvh;
-      --bottom-gap: max(24px, calc(var(--bottom) - 10px));
+      --bottom-gap: max(var(--gutter), var(--bottom));
     }
   }
+  :root[data-accessory] {
+    --bottom-gap: calc(var(--bottom) + var(--compact-gutter));
+  }
   :root[data-keyboard] {
-    --bottom-gap: 8px;
+    /* The visual viewport already ends at the keyboard. */
+    --bottom-gap: var(--compact-gutter);
     --top-gap: max(8px, var(--top));
   }
   .app {
@@ -223,6 +227,12 @@
   }
   .welcome {
     margin: auto;
+    min-height: 0;
+    overflow: hidden;
+  }
+  [data-keyboard] .welcome {
+    height: 0;
+    visibility: hidden;
   }
   @media (min-width: 620px) and (display-mode: standalone) {
     :root {
@@ -247,10 +257,14 @@
   }
   footer.column,
   footer.column.empty {
+    /* Let the text row shrink first when the keyboard leaves little room. */
+    display: flex;
+    flex-direction: column;
     flex: none;
     position: relative;
     margin-bottom: 0;
     padding-bottom: var(--bottom-gap);
+    max-height: calc(100% - var(--top-gap));
   }
   footer .issue,
   footer .work,
@@ -267,29 +281,41 @@
     backdrop-filter: blur(18px);
     border-radius: 24px;
   }
+  footer > * {
+    flex: none;
+  }
+  footer > .pill {
+    align-self: center;
+  }
+
   .composer {
     display: grid;
-    grid-template-columns: 44px minmax(0, 1fr) auto auto;
-    padding: 1px;
+    grid-template-columns: 44px minmax(0, 1fr) 44px;
     align-items: end;
-    min-height: 46px;
+    padding: 1px;
     border-radius: 23px;
     isolation: isolate;
+    flex: 0 1 auto;
+    min-height: 0;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+  footer:not(:has(.composer[data-draft], .composer textarea:focus)) .work:has(~ .composer) {
+    display: none;
   }
   .composer .tools {
     display: contents;
   }
   .composer textarea {
     grid-column: 2;
-    grid-row: 2;
+    grid-row: 3;
     min-width: 0;
     line-height: 24px;
     height: 44px;
     padding: 10px 2px;
-    max-height: min(28dvh, 155px);
+    min-height: 0;
+    max-height: min(100%, 28dvh, 155px);
+    caret-color: var(--blue);
     letter-spacing: -0.25px;
-  }
-  .composer textarea:placeholder-shown:not(:focus) {
     text-align: center;
   }
   .composer .icon {
@@ -298,24 +324,115 @@
   }
   .tools > .icon:first-of-type {
     grid-column: 1;
-    grid-row: 2;
+    grid-row: 3;
   }
   .tools > .icon:first-of-type svg {
     height: 26px;
     width: 26px;
   }
-  .tools > .icon:nth-of-type(2) {
-    grid-column: 3;
-    grid-row: 2;
-  }
   .tools > .submit {
-    grid-row: 2;
-    grid-column: 4;
+    grid-row: 3;
+    grid-column: 3;
     width: 36px;
     height: 36px;
-    margin: 4px 4px 4px 0;
+    margin: 4px;
+  }
+  .tools > .submit:enabled {
     background: var(--blue);
     color: white;
+  }
+  .tools .workspace {
+    position: absolute;
+    bottom: calc(100% + 2px);
+    left: 0;
+    height: 44px;
+    background: var(--bg);
+    border-radius: 22px;
+    display: none;
+    font-size: 16px;
+    gap: 10px;
+    padding-inline: 15px;
+    max-width: 100%;
+    text-align: left;
+  }
+  .tools .status-controls {
+    display: none;
+    grid-area: 3/2;
+    width: 100%;
+  }
+  .status-controls button {
+    height: 44px;
+    min-width: 44px;
+    padding-inline: 5px;
+    letter-spacing: -0.2px;
+  }
+  .status-controls .model-status {
+    margin-right: auto;
+    justify-content: start;
+    font-weight: 500;
+    padding-left: 2px;
+  }
+  .status-controls .effort {
+    font-weight: 400;
+  }
+  @container (max-width: 325px) {
+    .status-controls button {
+      font-size: 13px;
+      gap: 3px;
+      padding-inline: 3px;
+    }
+  }
+  .status-controls .protection {
+    max-width: 36%;
+    flex-shrink: 0;
+  }
+  .status-controls .protection svg {
+    width: 22px;
+    height: 22px;
+  }
+  .status-controls .protection span {
+    display: none;
+  }
+  @container (min-width: 490px) {
+    .status-controls .protection span {
+      display: block;
+    }
+  }
+  .composer:is(
+    [data-draft],
+    :has(
+      textarea[aria-label="Message"]:focus,
+      .status-controls [aria-expanded="true"],
+      .status-controls :focus-visible
+    )
+  ) {
+    margin-top: 46px;
+    margin-inline: calc(-1 * var(--compact-gutter));
+    border-radius: 26px;
+    padding: 1px 2px 2px;
+    textarea {
+      text-align: left;
+      height: 53px;
+      padding: 14px 14px 15px;
+      grid-column: 1/-1;
+      grid-row: 2;
+    }
+    .workspace,
+    .status-controls {
+      display: flex;
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .composer {
+      transition:
+        margin-inline 0.18s ease-out,
+        border-radius 0.18s ease-out;
+    }
+    .workspace,
+    .chat-actions,
+    .drawer-controls {
+      animation: appear 0.18s ease-out;
+    }
   }
   .attachments {
     grid-row: 1;
@@ -324,21 +441,28 @@
     padding: 9px;
   }
   .attachments img {
-    width: 60px;
-    height: 60px;
+    display: block;
+    width: clamp(32px, calc(var(--keyboard-height, 100dvh) * 0.15), 60px);
+    height: auto;
+    aspect-ratio: 1;
+  }
+  [data-keyboard] .attachments {
+    padding-block: 5px;
   }
   .composer > small,
   .composer textarea[aria-label="Offline draft"] {
     grid-column: 1/-1;
   }
   .composer textarea[aria-label="Offline draft"] {
+    grid-row: 2;
+    text-align: left;
     padding: 10px 16px;
   }
   .composer > small {
     grid-row: 3;
   }
   .suggestions {
-    max-height: min(35dvh, calc(var(--keyboard-height, 100dvh) - 125px));
+    max-height: min(35dvh, calc(var(--keyboard-height, 100dvh) - 145px));
   }
   .suggestions button {
     min-height: 44px;
@@ -608,7 +732,6 @@
 /* A standalone narrow window with a separate trailing status column.
    The right inset reserves that column for the full conversation. */
 :root[data-side] {
-  --gutter: 24px;
   --side-center: calc(var(--right) / 2 + 6px);
   --side-start: clamp(174px, 32lvh, 280px);
 }
@@ -661,7 +784,7 @@
   flex-direction: column-reverse;
   gap: 6px;
 }
-[data-side] .column {
+[data-side] .column:not(footer) {
   width: calc(100% - 30px);
   margin-left: 24px;
   margin-right: 6px;

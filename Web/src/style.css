@@ -186,7 +186,10 @@ nav {
   font-size: 14px;
   background: var(--bg);
 }
-.brand img, .welcome img { border-radius: 24%; }
+.brand img,
+.welcome img {
+  border-radius: 24%;
+}
 .brand {
   font-size: 19px;
   font-weight: 650;
@@ -638,6 +641,7 @@ footer.empty {
   padding-bottom: 100px;
 }
 .composer {
+  container-type: inline-size;
   border: 1px solid light-dark(#dedede, #494949);
   border-radius: 26px;
   background: var(--box);
@@ -663,35 +667,66 @@ textarea::placeholder {
 .tools {
   gap: 6px;
 }
-.model-status,
-.workspace {
-  font-size: 14px;
-  min-width: 0;
-  gap: 5px;
-}
-.workspace {
-  color: var(--muted);
-  max-width: 24%;
-}
-.model-status {
-  margin-left: auto;
-  font-size: 15px;
-  white-space: nowrap;
-}
-.model-status small,
-.model-status span + span {
-  color: var(--muted);
-}
-.model-status small {
+.status-controls {
   display: flex;
   align-items: center;
-  gap: 4px;
-  margin-right: 7px;
+  min-width: 0;
+  margin-left: auto;
+}
+.status-controls button,
+.workspace {
+  gap: 5px;
+  white-space: nowrap;
+  font-size: 14px;
+  padding-inline: 8px;
+  color: var(--sub);
+}
+.workspace {
+  max-width: 24%;
+  min-width: 0;
+}
+.status-controls .model-status {
+  min-width: 0;
+  font-size: 15px;
+  color: var(--text);
+}
+.effort {
+  color: var(--muted);
+}
+.protection {
+  max-width: 155px;
+}
+.status-controls .danger {
+  color: var(--danger);
+}
+.weekly {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.popup.weekly-menu {
+  width: max-content;
+  padding: 14px 18px;
+}
+.weekly-menu p {
+  margin: 4px 0;
+}
+@container (max-width: 645px) {
+  .protection span {
+    display: none;
+  }
+}
+@container (max-width: 506px) {
+  .workspace {
+    display: none;
+  }
+  .status-controls button {
+    padding-inline: 4px;
+  }
 }
 .submit:disabled {
   opacity: 1;
-  background: #2d68c5;
-  color: white;
+  background: light-dark(#ddd, #414141);
+  color: light-dark(#fff, #a0a0a0);
 }
 .attachments {
   padding: 6px;
@@ -824,14 +859,6 @@ dd {
   max-width: 100%;
   display: block;
   margin: 10px auto;
-}
-@media (max-width: 1130px) {
-  .workspace {
-    display: none;
-  }
-  .model-status {
-    font-size: 14px;
-  }
 }
 .workspace {
   min-height: 36px;
@@ -1042,9 +1069,6 @@ dd {
 .app:has(.preview.expanded) > :is(main, nav) {
   visibility: hidden;
 }
-.app:has(.preview) .workspace {
-  display: none;
-}
 @media (max-width: 1180px) {
   .app:has(.preview) > nav,
   .app:has(.preview) > .scrim {
@@ -1084,6 +1108,66 @@ dd {
   display: contents;
 }
 
+/* Motion stays on the controls. Streaming text and scroll anchors don't animate. */
+@media (prefers-reduced-motion: no-preference) {
+  .tools button {
+    transition:
+      scale 0.15s ease-out,
+      background-color 0.18s ease-out,
+      color 0.18s ease-out;
+  }
+  .tools button:active:not(:disabled) {
+    scale: 0.93;
+  }
+  .popup,
+  dialog[open] > section,
+  .effort,
+  .submit svg:not(.spin) {
+    animation: appear 0.17s ease-out;
+  }
+  details > summary > svg:last-child {
+    transition: transform 0.16s ease-out;
+  }
+  .work span {
+    background: linear-gradient(110deg, var(--muted) 35%, var(--text) 48%, var(--muted) 61%) 135% 0 / 300%
+      100%;
+    background-clip: text;
+    color: transparent;
+    animation: shimmer 2s linear infinite;
+  }
+  .weekly circle + circle {
+    transition: stroke-dasharray 0.24s ease;
+  }
+}
+@keyframes shimmer {
+  to {
+    background-position: -35% 0;
+  }
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+    scale: 0.97;
+    translate: 0 3px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spin {
+    animation: none;
+  }
+  button {
+    transition: none;
+  }
+}
+
+.opening {
+  position: fixed;
+  inset: 0;
+  z-index: 6;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--bg) 92%, transparent);
+}
 .phone-install {
   height: 100dvh;
   overflow: auto;
