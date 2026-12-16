@@ -1,9 +1,11 @@
 import Vapor
 import DexyCore
 import Observation
+import Synchronization
 
 private struct Action: Decodable {
     let id: Int
+    let view: Int?
     let op: String
     let target: UUID?
     let thread, title, cursor, value, key, choice: String?
@@ -13,14 +15,28 @@ private struct Action: Decodable {
     let images: [Data]?
 }
 
+private final class WriteBudget: Sendable {
+    private let pending = Mutex(0)
+    func reserve(_ count: Int) -> Bool {
+        pending.withLock { bytes in
+            guard bytes + count <= 48 * 1024 * 1024 else { return false }
+            bytes += count
+            return true
+        }
+    }
+    func release(_ count: Int) { pending.withLock { $0 -= count } }
+}
+
 @MainActor
 final class WebClient {
     private let socket: WebSocket
+    private let writes = WriteBudget()
     private let stores: [AssignedBackend]
     private var store: AssignedBackend
     private var live: LiveSession?
     private var runner: Task<Void, Never>?
     private var fold = false
+    private var view = 0
     private var rows: [TranscriptEntry] = []
     private var generation = UUID()
 
@@ -32,16 +48,20 @@ final class WebClient {
 
     nonisolated static func attach(_ socket: WebSocket, stores: [AssignedBackend]) {
         let (messages, input) = AsyncStream<String>.makeStream(bufferingPolicy: .bufferingOldest(32))
+        let incoming = WriteBudget()
         socket.pingInterval = .seconds(25)
         socket.onText { socket, text in
-            if text.utf8.count > 10_485_760 || input.yield(text).dropped {
-                socket.close(promise: nil)
+            guard text.utf8.count <= 10_485_760, incoming.reserve(text.utf8.count),
+                  case .enqueued = input.yield(text) else {
+                input.finish()
+                return socket.close(promise: nil)
             }
         }
         let task = Task { @MainActor in
             let client = WebClient(socket: socket, stores: stores)
             defer { client.close() }
             for await text in messages {
+                incoming.release(text.utf8.count)
                 guard !Task.isCancelled, !socket.isClosed else { break }
                 guard let action = try? JSONDecoder().decode(Action.self, from: Data(text.utf8)) else {
                     client.send(["error": WebError.invalid.localizedDescription])
@@ -64,7 +84,11 @@ final class WebClient {
             socket.close(promise: nil)
             return
         }
-        socket.send(String(decoding: data, as: UTF8.self), promise: nil)
+        let count = data.count
+        guard writes.reserve(count) else { return socket.close(promise: nil) }
+        let done = socket.eventLoop.makePromise(of: Void.self)
+        done.futureResult.whenComplete { [writes] _ in writes.release(count) }
+        socket.send(String(decoding: data, as: UTF8.self), promise: done)
     }
 
     private func close() {
@@ -81,15 +105,15 @@ final class WebClient {
         let token = generation
         session.onCompletion = { [weak self] turn in
             guard let self, self.generation == token else { return }
-            self.send(["event": "finished", "turn": turn.id, "status": String(describing: turn.status)])
+            self.send(["event": "finished", "view": self.view, "turn": turn.id, "status": String(describing: turn.status)])
         }
         runner = Task { [store] in await session.run(using: store) }
-        publish(token)
+        publish(token, reset: true)
     }
 
     // Observe the same coalesced projection as SwiftUI. Send a contiguous splice,
     // retaining the unchanged prefix and suffix on both sides of the connection.
-    private func publish(_ token: UUID) {
+    private func publish(_ token: UUID, reset: Bool = false) {
         guard token == generation, let live else { return }
         let (state, entries) = withObservationTracking {
             (live.web, live.entries)
@@ -103,7 +127,7 @@ final class WebClient {
         var tail = 0
         while tail < shared - first, rows[rows.count - 1 - tail] == visible[visible.count - 1 - tail] { tail += 1 }
         let inserted = visible[first..<(visible.count - tail)].map(\.web)
-        send(["event": "state", "state": state, "at": first, "remove": rows.count - first - tail, "rows": inserted])
+        send(["event": "state", "view": view, "reset": reset, "state": state, "at": first, "remove": rows.count - first - tail, "rows": inserted])
         rows = visible
     }
 
@@ -128,16 +152,20 @@ final class WebClient {
                     "name": store.server.name, "diagnostic": store.diagnostic as Any]
         case "archive", "delete":
             guard let id = action.thread else { throw WebError.invalid }
-            if live?.target == store.server, live?.sessionID == id { close() }
             try await store.withConnection { backend in
                 try await backend.manageSession(action.op == "delete" ? .delete : .archive, id: id)
             }
+            if live?.sessionID == id { close() }
             if action.op == "delete" { try await store.interruptedReplies.remove(for: store.server, threadID: id) }
         case "open":
+            view = action.view ?? 0
             fold = action.fold == true
             start(LiveSession(target: store.server, threadID: action.thread, title: action.title ?? "New chat",
                               archived: action.archived == true, directory: action.value))
         case "close": close()
+        case "retry":
+            guard let live, action.thread == live.sessionID else { throw WebError.stale }
+            start(live)
         default:
             guard let live, let id = live.sessionID, action.thread == id else { throw WebError.stale }
             return try await handleSession(action, live: live)
@@ -148,17 +176,19 @@ final class WebClient {
     private func handleSession(_ action: Action, live: LiveSession) async throws -> Object {
         let value = action.value ?? ""
         switch action.op {
-        case "retry": start(live)
         case "fold":
             fold = action.fold == true
             let visible = fold ? TranscriptEntry.foldingActivities(in: live.entries) : live.entries
-            send(["event": "state", "state": live.web, "at": 0, "remove": rows.count, "rows": visible.map(\.web)])
+            send(["event": "state", "view": view, "state": live.web, "at": 0, "remove": rows.count, "rows": visible.map(\.web)])
             rows = visible
         case "earlier": await live.loadEarlier()
         case "send":
             guard live.connected else { throw WebError.disconnected }
             live.draft = value
             for image in live.images { live.removeImage(image.id) }
+            guard action.images?.isEmpty != false || live.capabilities.contains(.imageAttachments) else {
+                throw BackendContentError.unsupportedOperation
+            }
             try live.addImages(action.images ?? [])
             guard live.canSend else { throw WebError.stale }
             await live.send()
@@ -172,7 +202,10 @@ final class WebClient {
             await live.interrupt()
         case "models":
             await live.loadModels()
-            return ["items": live.models.map { ["id": $0.id, "name": $0.displayName, "efforts": $0.reasoningEfforts] as Object },
+            return ["items": live.models.map {
+                        ["id": $0.id, "name": $0.displayName, "efforts": $0.reasoningEfforts,
+                         "defaultEffort": $0.defaultReasoningEffort as Any] as Object
+                    },
                     "error": live.modelLoadError as Any]
         case "model": live.selectModel(value)
         case "effort": live.selectEffort(value)
@@ -199,12 +232,5 @@ final class WebClient {
         default: throw WebError.invalid
         }
         return [:]
-    }
-}
-
-private extension AsyncStream<String>.Continuation.YieldResult {
-    var dropped: Bool {
-        if case .dropped = self { return true }
-        return false
     }
 }
