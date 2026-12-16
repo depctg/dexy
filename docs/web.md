@@ -17,7 +17,7 @@ Open [localhost](http://127.0.0.1:8080). To run the binary from another director
 
 ## Assign servers
 
-Every launch selects the first server automatically. Open the lower-left profile button to switch for this window. On compact screens, open the sidebar first. Reconnecting within the same window keeps the selection. The browser cannot edit endpoints or credentials.
+Every launch selects the first server automatically. Open the profile button in the sidebar to switch for this window. On phones, look for the briefcase beside Search. Its dot shows connection status. Reconnecting within the same window keeps the selection. The browser cannot edit endpoints or credentials.
 
 For one server, set `DEXY_NAME` and `DEXY_ENDPOINT` if the defaults of `Local` and `ws://127.0.0.1:4500` do not apply. Optional upstream credentials come from `DEXY_BEARER`, `DEXY_ACCESS_ID` and `DEXY_ACCESS_SECRET`.
 
@@ -64,10 +64,14 @@ An offline launch after installation lets you write a draft. Keep the window ope
 
 ## Chat and work
 
+- Appearance follows the system by default. To override it, open the chat menu and choose Settings → Appearance. On the Duo outer display, tapping Work also opens Settings.
 - Browse session history by project, search chats or the active transcript, open archived sessions, and use chat options for archive or confirmed deletion.
-- Use the model button to adjust reasoning and reset to the model default. Open Session settings for the working directory, permission profile, goal, plan, usage and account. Type `/` for the available commands.
+- On phones, tap the sliders in the composer to adjust reasoning. Tap the model name above the slider to open Session settings and switch models. Session settings also includes the working directory, permission profile, goal, plan, usage and account. Type `/` for the available commands.
+- Tap a sent message to see its time. Use the actions under a reply to copy or share it, inspect timing, or open Sources when the reply includes web links.
 - Send text or up to three photos, steer or interrupt a turn, respond to approvals and structured prompts, and follow a busy session in read-only mode. Choose whether completed activities fold in Settings.
 - Open links or the Outputs and Sources panel to inspect files. The desktop preview occupies a separate pane, with expansion and download. Narrow screens use the full window. The viewers support images with pinch zoom, PDF pages, code, Markdown, CSV/TSV, XLSX, DOCX, ZIP entry lists and browser-supported audio and video. File availability and size limits depend on the upstream backend.
+
+On the Duo outer display, the standalone app places navigation below the system indicators when WebKit exposes a wide right inset. Safari can already exclude this strip from the page, in which case the controls stay across the top. The composer follows the keyboard and keeps its controls inside the safe area. See [WebKit’s Duo viewport notes](https://webkit.org/blog/18486/) and [safe-area guidance](https://webkit.org/blog/7929/designing-websites-for-iphone-x/).
 
 ## Test
 

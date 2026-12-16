@@ -4,7 +4,7 @@
 | --- | --- |
 | Web host | macOS 15+ with Swift 6.2+, Linux Docker on arm64. Same Swift session implementation as iOS. Operator-assigned targets, first on launch, switchable from the profile menu. External access control required |
 | Web UI | Chrome desktop and mobile WebKit. Project history, search, archive and delete, session controls, approvals, goals, text and photo input, transcript plugins, optional activity folding, rich Markdown and a file viewer. See [web support and limits](web.md) |
-| PWA | iOS 27.1 Duo simulator standalone launch, offline shell, reconnect and outer → inner → outer transition at standard size. Phone-sized WebKit coverage at 402 × 874. No physical iPhone 18 verification |
+| PWA | iOS 27.1 Duo simulator standalone launch, offline shell, reconnect, light and dark system appearance, software keyboard and outer → inner → outer transition at standard size. Phone-sized WebKit coverage at 402 × 874. No physical iPhone 18 or Duo verification |
 | App target | iPhone, iOS 26.0 or later |
 | Development | Shared Xcode scheme, Xcode 27.1 or later |
 | Codex app-server | WebSocket handshake, paginated thread listing, create, resume, archive, delete, persisted history, text input, active-turn follow-ups, and interrupt. Verified with CLI 0.172.0 |

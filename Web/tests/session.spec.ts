@@ -1,6 +1,12 @@
 import { test, expect, type Page } from "@playwright/test"
 
 const button = (p: Page, name: string) => p.getByRole("button", { name, exact: true })
+async function settings(p: Page) {
+  if (await button(p, "Chat menu").count()) {
+    await button(p, "Chat menu").click()
+    await button(p, "Settings").click()
+  } else await p.locator(".title").click()
+}
 async function send(p: Page, message: string) {
   await p.getByLabel("Message", { exact: true }).fill(message)
   await button(p, "Send").click()
@@ -52,6 +58,7 @@ test("file previews and folding preserve the chat", async ({ page: p, isMobile }
   await expect(
     p.locator(".scroll").evaluate((el) => el.scrollWidth - el.clientWidth),
   ).resolves.toBeLessThanOrEqual(1)
+  if (isMobile) await button(p, "Chat menu").click()
   await button(p, "Find in chat").click()
   await p.getByPlaceholder("Find in chat").fill("fixture PDF")
   await expect(p.locator("article.hit")).toContainText("fixture PDF")
@@ -127,7 +134,7 @@ test("approval and completed activity folding", async ({ page: p }) => {
   await send(p, "Dexy approval fixture")
   await button(p, "Approve").click()
   await expect(p.locator(".final")).toBeVisible()
-  await p.locator(".title").click()
+  await settings(p)
   await p.getByLabel("Fold completed turn activities").check()
   await button(p, "Close").click()
   await p.getByText(/Activity ·/).click()
@@ -168,7 +175,7 @@ test("retry replaces rows and retains the active draft", async ({ page: p }) => 
   await send(p, text)
   await expect(p.locator(".final")).toBeVisible()
   await p.locator("textarea").fill("Not sent")
-  await p.locator(".title").click()
+  await settings(p)
   await button(p, "Reconnect").click()
   await expect(button(p, "Send")).toBeEnabled()
   await expect(p.locator("article.user")).toHaveCount(1)
@@ -206,7 +213,7 @@ test("installable app shell cold starts offline and retains unsent work", async 
   await expect(p.locator(".user")).toHaveCount(0)
 })
 
-test("formatted replies include math, tables, links and code", async ({ page: p }) => {
+test("formatted replies include math, tables, links and code", async ({ page: p, isMobile }) => {
   await send(p, "Dexy rich text fixture")
   const reply = p.locator(".final")
   await expect(reply.locator(".katex")).toHaveCount(2)
@@ -214,6 +221,16 @@ test("formatted replies include math, tables, links and code", async ({ page: p 
   await expect(reply.getByRole("link", { name: "reference" })).toHaveAttribute("href", "https://example.com/")
   await expect(reply.getByRole("cell", { name: "42" })).toBeVisible()
   await expect(reply.locator("pre code")).toHaveText("print(42)")
+  if (isMobile) {
+    await button(p, "Sources").click()
+    await expect(p.locator(".reply-sources-menu a")).toHaveAttribute("href", "https://example.com/")
+    await p.keyboard.press("Escape")
+    const bubble = p.locator("article.user button.plain")
+    await bubble.tap()
+    await expect(p.locator("article.user .time")).toBeVisible()
+    await bubble.tap()
+    await expect(p.locator("article.user .time")).toHaveCount(0)
+  }
 })
 
 test("composer reasoning menu and profile menu stay anchored", async ({ page: p, isMobile }) => {
@@ -222,14 +239,21 @@ test("composer reasoning menu and profile menu stay anchored", async ({ page: p,
   const slider = p.getByRole("slider", { name: "Reasoning effort" })
   await expect(slider).toHaveAttribute("aria-valuetext", "High")
   await slider.press("ArrowLeft")
-  await expect(model).toContainText("Medium")
-  await button(p, "Reset reasoning effort").click()
-  await expect(model).toContainText("High")
+  if (isMobile) {
+    await expect(button(p, "Session settings")).toContainText("Medium")
+    await slider.press("ArrowRight")
+    await expect(button(p, "Session settings")).toContainText("High")
+  } else {
+    await expect(model).toContainText("Medium")
+    await button(p, "Reset reasoning effort").click()
+    await expect(model).toContainText("High")
+  }
   await button(p, "Session settings").click()
   await expect(p.getByLabel("Working directory")).toBeVisible()
   await button(p, "Close").click()
   if (isMobile) await button(p, "Open sidebar").click()
   const profile = button(p, "Profile and servers")
+  await expect(profile.locator(".dot.online")).toBeVisible()
   await profile.click()
   const menu = p.locator(".profile-menu")
   expect((await menu.boundingBox())!.y).toBeLessThan((await profile.boundingBox())!.y)
@@ -270,4 +294,82 @@ test("reconnecting resumes a saved chat once", async ({ page: p }) => {
   await expect(p.locator("article.user")).toHaveText(new RegExp(text))
   await expect(p.locator(".final")).toHaveCount(1)
   await expect(p.getByLabel("Message", { exact: true })).toHaveValue("Still editing")
+})
+
+test("phone composer stays at the bottom with a draft through keyboard and Duo pose changes", async ({
+  page: p,
+  isMobile,
+}) => {
+  test.skip(!isMobile)
+  // Model the CSS safe-area values observed in the installed Duo window.
+  await p.addStyleTag({
+    content: `
+    :root { --right:84px; --bottom:34px; --bottom-gap:max(24px,calc(var(--bottom) - 10px)) }
+    @media(min-width:600px){:root { --right:0px }}
+  `,
+  })
+  const chat = p.getByLabel("Message", { exact: true })
+  const box = p.locator(".composer")
+  await p.setViewportSize({ width: 466, height: 678 })
+  await expect(p.locator("html")).toHaveAttribute("data-side", "")
+  await expect.poll(() => box.boundingBox()).toMatchObject({ x: 24, y: 608, width: 352, height: 46 })
+  const menu = button(p, "Open sidebar")
+  expect((await menu.boundingBox())!.x).toBeGreaterThan(382)
+  await chat.fill("Keep this draft")
+  await p.evaluate(() => {
+    Object.defineProperty(visualViewport, "height", { configurable: true, value: 305 })
+    visualViewport!.dispatchEvent(new Event("resize"))
+  })
+  await expect.poll(() => box.boundingBox()).toMatchObject({ y: 251, height: 46 })
+  await p.evaluate(() => {
+    Object.defineProperty(visualViewport, "height", { configurable: true, value: -33554432 })
+    visualViewport!.dispatchEvent(new Event("resize"))
+  })
+  await expect.poll(() => box.boundingBox()).toMatchObject({ y: 608 })
+  await chat.blur()
+  for (const [width, height] of [
+    [669, 951],
+    [951, 669],
+    [466, 678],
+  ]) {
+    await p.setViewportSize({ width, height })
+    await expect
+      .poll(async () => {
+        const rect = (await box.boundingBox())!
+        return height - rect.y - rect.height
+      })
+      .toBe(24)
+    await expect(chat).toHaveValue("Keep this draft")
+    if (width > 600) expect((await menu.boundingBox())!.x).toBeLessThan(40)
+  }
+  await chat.fill("a\nb\nc\nd")
+  await expect.poll(async () => (await box.boundingBox())!.height).toBeGreaterThan(100)
+  await expect
+    .poll(async () => {
+      const rect = (await box.boundingBox())!
+      return rect.y + rect.height
+    })
+    .toBe(654)
+  await chat.fill("")
+  await expect.poll(() => box.boundingBox()).toMatchObject({ y: 608, height: 46 })
+})
+
+test("system appearance changes in place and explicit overrides persist", async ({ page: p }) => {
+  const root = p.locator("html")
+  await p.emulateMedia({ colorScheme: "dark" })
+  await expect(root).toHaveCSS("background-color", "rgb(0, 0, 0)")
+  await settings(p)
+  const appearance = p.getByLabel("Appearance")
+  await expect(appearance).toHaveValue("system")
+  await p.emulateMedia({ colorScheme: "light" })
+  await expect(root).toHaveCSS("background-color", "rgb(255, 255, 255)")
+  await appearance.selectOption("dark")
+  await expect(root).toHaveCSS("background-color", "rgb(0, 0, 0)")
+  await expect(p.locator('meta[name="theme-color"]').first()).toHaveAttribute("content", "#000000")
+  await p.reload()
+  await expect(root).toHaveAttribute("data-theme", "dark")
+  await expect(root).toHaveCSS("background-color", "rgb(0, 0, 0)")
+  await settings(p)
+  await appearance.selectOption("system")
+  await expect(root).toHaveCSS("background-color", "rgb(255, 255, 255)")
 })
