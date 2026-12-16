@@ -1,0 +1,271 @@
+import { useState, useEffect, useRef, useMemo, useContext } from "react"
+import Lightbox from "yet-another-react-lightbox"
+import Zoom from "yet-another-react-lightbox/plugins/zoom"
+import Inline from "yet-another-react-lightbox/plugins/inline"
+import type { ZoomRef } from "yet-another-react-lightbox"
+import { Download, Expand, Shrink, X, ZoomIn, ZoomOut, RotateCcw } from "lucide-react"
+import "yet-another-react-lightbox/styles.css"
+import { Icon } from "./ui"
+import { Actions, Code, RichText } from "./Transcript"
+import { extension, imageTypes } from "./Files"
+import type { FileRef } from "./types"
+
+function PDF({ blob }: { blob: Blob }) {
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const [page, setPage] = useState(1),
+    [count, setCount] = useState(0),
+    [error, setError] = useState(false)
+  useEffect(() => {
+    let disposed = false,
+      dispose: (() => void) | undefined
+    async function render() {
+      const [pdf, worker] = await Promise.all([
+        import("pdfjs-dist"),
+        import("pdfjs-dist/build/pdf.worker.min.mjs?url"),
+      ])
+      pdf.GlobalWorkerOptions.workerSrc = worker.default
+      const data = await blob.arrayBuffer()
+      if (disposed) return
+      const task = pdf.getDocument({ data })
+      dispose = () => void task.destroy()
+      const doc = await task.promise
+      const item = await doc.getPage(page)
+      if (disposed) return
+      setCount(doc.numPages)
+      const size = item.getViewport({ scale: 1 })
+      const viewport = item.getViewport({ scale: Math.min(1800 / size.width, 3000 / size.height) })
+      const target = canvas.current!
+      target.width = viewport.width
+      target.height = viewport.height
+      await item.render({ canvas: target, viewport }).promise
+    }
+    render().catch(() => {
+      if (!disposed) setError(true)
+    })
+    return () => {
+      disposed = true
+      dispose?.()
+    }
+  }, [blob, page])
+  return error ? (
+    <p>Couldn’t display this PDF.</p>
+  ) : (
+    <>
+      <div className="buttons">
+        <button disabled={page === 1} onClick={() => setPage(page - 1)}>
+          Previous
+        </button>
+        {count ? page + " / " + count : "Opening…"}
+        <button disabled={page >= count} onClick={() => setPage(page + 1)}>
+          Next
+        </button>
+      </div>
+      <canvas ref={canvas} className="pdf" />
+    </>
+  )
+}
+
+function DocumentView({ blob, ext }: { blob: Blob; ext: string }) {
+  const [content, setContent] = useState<React.ReactNode>("Opening…")
+  useEffect(() => {
+    let active = true
+    async function read() {
+      if (ext === "docx") {
+        const [mammoth, purify] = await Promise.all([import("mammoth"), import("dompurify")])
+        const doc = await mammoth.convertToHtml({ arrayBuffer: await blob.arrayBuffer() })
+        const html = purify.default.sanitize(doc.value, {
+          USE_PROFILES: { html: true },
+          FORBID_TAGS: ["form", "input", "style", "video", "audio", "source"],
+          FORBID_ATTR: ["style", "href", "srcset"],
+        })
+        return <div className="prose" dangerouslySetInnerHTML={{ __html: html }} />
+      }
+      if (ext === "zip") {
+        const { unzipSync } = await import("fflate")
+        const names: string[] = []
+        unzipSync(new Uint8Array(await blob.arrayBuffer()), {
+          filter: (f) => {
+            names.push(f.name)
+            return false
+          },
+        })
+        return <pre>{names.join("\n")}</pre>
+      }
+      if (["xlsx", "csv", "tsv"].includes(ext)) {
+        const sheets =
+          ext === "xlsx"
+            ? await (await import("read-excel-file/browser")).default(blob)
+            : [
+                {
+                  sheet: "",
+                  data: (await import("papaparse")).default.parse<string[]>(await blob.text(), {
+                    preview: 2001,
+                  }).data,
+                },
+              ]
+        return sheets.map(({ sheet, data }, i) => (
+          <div key={i}>
+            <h3>{sheet}</h3>
+            {data.length > 2000 && <small>Showing the first 2,000 rows</small>}
+            <div className="table">
+              <table>
+                <tbody>
+                  {data.slice(0, 2000).map((row, j) => (
+                    <tr key={j}>
+                      {row.map((cell, k) => (
+                        <td key={k}>{String(cell ?? "")}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        ))
+      }
+      const text = new TextDecoder("utf-8", { fatal: true }).decode(await blob.arrayBuffer())
+      if (text.includes("\0")) throw Error()
+      if (ext === "md" || ext === "markdown") return <RichText text={text} />
+      return <Code text={text} lang={ext} />
+    }
+    read()
+      .then((result) => {
+        if (active) setContent(result)
+      })
+      .catch(() => {
+        if (active) setContent("No preview available. Download to open this file.")
+      })
+    return () => {
+      active = false
+    }
+  }, [blob, ext])
+  return content
+}
+
+function Pane({ file, close, error }: { file: FileRef | null; close: () => void; error: string }) {
+  const [expanded, setExpanded] = useState(false)
+  const pane = useRef<HTMLElement>(null)
+  const zoom = useRef<ZoomRef>(null)
+  const ext = file ? extension(file) : ""
+  const image = imageTypes.includes(ext)
+  const media = ["mp4", "webm", "mov", "mp3", "wav", "ogg", "m4a"].includes(ext)
+  const blob = useMemo(() => {
+    if (!file) return null
+    const mime = image
+      ? "image/" + (ext === "svg" ? "svg+xml" : ext === "jpg" ? "jpeg" : ext)
+      : ext === "pdf"
+        ? "application/pdf"
+        : media
+          ? {
+              mp4: "video/mp4",
+              mov: "video/quicktime",
+              webm: "video/webm",
+              mp3: "audio/mpeg",
+              m4a: "audio/mp4",
+            }[ext] || "audio/" + ext
+          : "application/octet-stream"
+    return new Blob(
+      [file.data ? Uint8Array.from(atob(file.data), (x) => x.charCodeAt(0)) : file.text || ""],
+      { type: mime },
+    )
+  }, [file, ext, image, media])
+  const [url, setUrl] = useState("")
+  useEffect(() => {
+    if (!blob) return
+    const u = URL.createObjectURL(blob)
+    setUrl(u)
+    return () => URL.revokeObjectURL(u)
+  }, [blob])
+  useEffect(() => {
+    const previous = document.activeElement
+    pane.current?.focus({ preventScroll: true })
+    return () => {
+      if (previous instanceof HTMLElement) previous.focus({ preventScroll: true })
+    }
+  }, [])
+  useEffect(() => {
+    function escape(e: KeyboardEvent) {
+      if (e.key !== "Escape" || document.querySelector("dialog[open],.popup")) return
+      if (expanded) setExpanded(false)
+      else close()
+    }
+    window.addEventListener("keydown", escape)
+    return () => window.removeEventListener("keydown", escape)
+  }, [expanded, close])
+  return (
+    <aside
+      ref={pane}
+      tabIndex={-1}
+      className={"preview" + (expanded ? " expanded" : "")}
+      aria-label="File preview"
+    >
+      <header>
+        <span className="grow truncate" title={file?.title}>
+          {file?.title || "Preview"}
+        </span>
+        {url && file && (
+          <div className="preview-actions">
+            {image && (
+              <>
+                <Icon icon={ZoomOut} label="Zoom out" action={() => zoom.current?.zoomOut()} />
+                <Icon icon={ZoomIn} label="Zoom in" action={() => zoom.current?.zoomIn()} />
+                <Icon icon={RotateCcw} label="Reset zoom" action={() => zoom.current?.changeZoom(1)} />
+              </>
+            )}
+            <a className="icon" title="Download" aria-label="Download" href={url} download={file.title}>
+              <Download size={17} />
+            </a>
+          </div>
+        )}
+        <Icon
+          icon={expanded ? Shrink : Expand}
+          label={expanded ? "Restore preview" : "Expand preview"}
+          action={() => setExpanded(!expanded)}
+        />
+        <Icon icon={X} label="Close" action={close} />
+      </header>
+      <div className={"preview-body" + (image ? " picture" : "")}>
+        {error ? (
+          <p className="error">{error}</p>
+        ) : !url || !blob || !file ? (
+          "Opening…"
+        ) : image ? (
+          <Lightbox
+            plugins={[Inline, Zoom]}
+            inline={{ style: { width: "100%", height: "100%" } }}
+            carousel={{ finite: true, padding: 0 }}
+            toolbar={{ buttons: [] }}
+            styles={{ container: { backgroundColor: "var(--bg)" } }}
+            zoom={{ ref: zoom, scrollToZoom: true, maxZoom: 8 }}
+            render={{ buttonPrev: () => null, buttonNext: () => null, buttonZoom: () => null }}
+            slides={[{ src: url, alt: file.title }]}
+          />
+        ) : ext === "pdf" ? (
+          <PDF blob={blob} />
+        ) : media ? (
+          <video src={url} controls playsInline />
+        ) : (
+          <DocumentView blob={blob} ext={ext} />
+        )}
+      </div>
+    </aside>
+  )
+}
+export default function Preview({ file, close }: { file: FileRef; close: () => void }) {
+  const { call } = useContext(Actions)
+  const [loaded, setLoaded] = useState<FileRef | null>(file.path ? null : file),
+    [error, setError] = useState("")
+  useEffect(() => {
+    let active = true
+    if (file.path)
+      call("preview", { value: file.path })
+        .then((f) => {
+          if (active) setLoaded(f)
+        })
+        .catch((e) => setError(e.message))
+    return () => {
+      active = false
+    }
+  }, [file, call])
+  return <Pane file={loaded} close={close} error={error} />
+}

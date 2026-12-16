@@ -1,0 +1,50 @@
+{
+  "name": "dexy-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc --noEmit && vite build",
+    "test": "playwright test"
+  },
+  "dependencies": {
+    "@floating-ui/react": "^0.27.20",
+    "dompurify": "^3.5.1",
+    "fflate": "^0.8.4",
+    "highlight.js": "^11.13.0",
+    "katex": "^0.19.1",
+    "lucide-react": "^1.93.0",
+    "mammoth": "^1.13.1",
+    "papaparse": "^5.7.2",
+    "pdfjs-dist": "^6.5.438",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0",
+    "read-excel-file": "^9.3.29",
+    "rehype-katex": "^7.0.1",
+    "remark-gfm": "^4.0.1",
+    "remark-math": "^6.0.0",
+    "remark-parse": "^11.0.0",
+    "unified": "^11.0.5",
+    "unist-util-visit": "^5.2.0",
+    "yet-another-react-lightbox": "^3.33.2"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.0",
+    "@types/katex": "^0.16.8",
+    "@types/node": "^26.6.12",
+    "@types/papaparse": "^5.5.3",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "prettier": "^3.10.3",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.4",
+    "vite-plugin-pwa": "^2.0.0",
+    "workbox-precaching": "^7.4.1"
+  },
+  "overrides": {
+    "katex": "$katex",
+    "workbox-build": {
+      "glob": "^15.0.5"
+    }
+  }
+}

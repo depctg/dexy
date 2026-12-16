@@ -1,0 +1,513 @@
+import { memo, useContext, createContext, useState, useRef, useLayoutEffect, type ReactNode } from "react"
+import {
+  ArrowDown,
+  Check,
+  ChevronRight,
+  Copy,
+  File,
+  FilePenLine,
+  Loader,
+  Search,
+  SquareTerminal,
+  X,
+} from "lucide-react"
+import Markdown from "react-markdown"
+import remarkGfm from "remark-gfm"
+import remarkMath from "remark-math"
+import rehypeKatex from "rehype-katex"
+import "katex/dist/katex.min.css"
+import hljs from "highlight.js/lib/common"
+import {
+  messageText,
+  clock,
+  duration,
+  folder,
+  type Message,
+  type Row,
+  type Call,
+  type FileRef,
+} from "./types"
+import { Icon, Timer } from "./ui"
+
+export const Actions = createContext<{
+  call: Call
+  preview: (file: FileRef) => void
+  locked: boolean
+  error: (message: string) => void
+}>(null!)
+export function Code({ text, lang = "" }: { text: string; lang?: string }) {
+  const [copied, setCopied] = useState(false)
+  const html =
+    text.length < 100000 && hljs.getLanguage(lang) ? hljs.highlight(text, { language: lang }).value : ""
+  return (
+    <div className="code">
+      <div className="code-head">
+        {lang || "Text"}
+        <Icon
+          icon={copied ? Check : Copy}
+          label="Copy code"
+          action={() => {
+            navigator.clipboard.writeText(text).then(() => {
+              setCopied(true)
+              setTimeout(() => setCopied(false), 1800)
+            })
+          }}
+        />
+      </div>
+      <pre>{html ? <code dangerouslySetInnerHTML={{ __html: html }} /> : <code>{text}</code>}</pre>
+    </div>
+  )
+}
+function FileButton({ file }: { file: FileRef }) {
+  const { preview } = useContext(Actions)
+  return (
+    <button className="file" onClick={() => preview(file)}>
+      {file.data && file.ext ? (
+        <img alt="" src={"data:image/" + file.ext + ";base64," + file.data} />
+      ) : (
+        <File size={18} />
+      )}
+      {file.title}
+    </button>
+  )
+}
+function Link({ url, children }: { url?: string; children: ReactNode }) {
+  const { preview } = useContext(Actions)
+  if (!url) return <>{children}</>
+  if (/^https:\/\//i.test(url))
+    return (
+      <a href={url} target="_blank" rel="noopener noreferrer">
+        {children}
+      </a>
+    )
+  if (/^(?!file:)[a-z][\w+.-]*:|^\/\/|^#/i.test(url)) return <>{children}</>
+  return (
+    <button className="link" onClick={() => preview({ path: url, title: folder(url) })}>
+      {children}
+    </button>
+  )
+}
+export const RichText = memo(function RichText({ text }: { text: string }) {
+  // Leave escaped delimiters inside code spans and fenced blocks intact.
+  const source = text.replace(
+    /(```[\s\S]*?```|`[^`]*`)|\\\[([\s\S]*?)\\\]|\\\((.+?)\\\)/g,
+    (_, code, block, inline) => code ?? (block != null ? "\n$$\n" + block + "\n$$\n" : "$" + inline + "$"),
+  )
+  return (
+    <div className="prose">
+      <Markdown
+        skipHtml
+        remarkPlugins={[remarkGfm, remarkMath]}
+        rehypePlugins={[[rehypeKatex, { trust: false, maxExpand: 500, maxSize: 20 }]]}
+        urlTransform={(url) => url}
+        components={{
+          a: ({ href, children }) => <Link url={href}>{children}</Link>,
+          img: ({ src, alt }) => (
+            <Link url={typeof src === "string" ? src : undefined}>{alt || "Image"}</Link>
+          ),
+          table: ({ children }) => (
+            <div className="table">
+              <table>{children}</table>
+            </div>
+          ),
+          pre: ({ children }) => <>{children}</>,
+          code: ({ children, className, node }) => {
+            const lang = className?.match(/language-([^ ]+)/)?.[1]
+            return lang || node?.position?.start.line !== node?.position?.end.line ? (
+              <Code text={String(children).trimEnd()} lang={lang} />
+            ) : (
+              <code>{children}</code>
+            )
+          },
+        }}
+      >
+        {source}
+      </Markdown>
+    </div>
+  )
+})
+function Disclosure({ label, children }: { label: ReactNode; children: ReactNode }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <details onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>
+        {label}
+        <ChevronRight size={15} />
+      </summary>
+      {open && <div className="details">{children}</div>}
+    </details>
+  )
+}
+
+function Interaction({ m }: { m: Extract<Message, { kind: "approval" | "input" }> }) {
+  const { call, locked, error } = useContext(Actions)
+  const [busy, setBusy] = useState(false)
+  const [answers, setAnswers] = useState<Record<string, string>>({})
+  const respond = (data: object) => {
+    setBusy(true)
+    call("respond", { key: m.id, ...data })
+      .catch((e) => error(e.message))
+      .finally(() => setBusy(false))
+  }
+  return (
+    <fieldset disabled={locked || busy || !!m.resolution}>
+      {m.kind === "approval" ? (
+        <>
+          <strong>{m.title}</strong>
+          <p>{m.text}</p>
+          {m.command && <Code text={m.command} lang={m.title.includes("File") ? "diff" : "bash"} />}
+          {!m.resolution && (
+            <div className="buttons">
+              {m.choices.map((choice) => (
+                <button
+                  key={choice}
+                  className={choice === "approve" ? "solid" : "pill"}
+                  onClick={() => respond({ choice, revision: m.revision })}
+                >
+                  {choice[0].toUpperCase() + choice.slice(1)}
+                </button>
+              ))}
+            </div>
+          )}
+        </>
+      ) : (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            respond({ answers })
+          }}
+        >
+          {m.questions.map((q) => (
+            <div key={q.id}>
+              <strong>{q.header}</strong>
+              <p>{q.question}</p>
+              {q.options.map((o) => (
+                <label className="option" key={o.label}>
+                  <input
+                    type="radio"
+                    checked={answers[q.id] === o.label}
+                    onChange={() => setAnswers({ ...answers, [q.id]: o.label })}
+                  />
+                  {o.label}
+                  <small>{o.detail}</small>
+                </label>
+              ))}
+              {(q.options.length === 0 || q.other) && (
+                <input
+                  type={q.secret ? "password" : "text"}
+                  autoComplete="off"
+                  placeholder="Your answer"
+                  onChange={(e) => setAnswers({ ...answers, [q.id]: e.target.value })}
+                />
+              )}
+            </div>
+          ))}
+          {!m.resolution && (
+            <button className="solid" disabled={m.questions.some((q) => !answers[q.id]?.trim())}>
+              Submit
+            </button>
+          )}
+        </form>
+      )}
+      {m.resolution && <small>{m.resolution}</small>}
+    </fieldset>
+  )
+}
+
+function Block({ m }: { m: Message }): ReactNode {
+  switch (m.kind) {
+    case "group":
+      return m.items.map((item, i) => <Block key={i} m={item} />)
+    case "markdown":
+      return <RichText text={m.text} />
+    case "text":
+    case "stream":
+      return <div className="plain">{m.text}</div>
+    case "run":
+      return (
+        <Disclosure
+          label={
+            <>
+              <SquareTerminal size={16} />
+              <span className="truncate">
+                {m.status === "running" ? "Running" : "Ran"} <code>{m.summary}</code>
+              </span>
+              <small>{m.status}</small>
+            </>
+          }
+        >
+          <Code text={m.command} lang="bash" />
+          {m.output && <pre>{m.output}</pre>}
+          {m.exit != null && <small>Exit code {m.exit}</small>}
+        </Disclosure>
+      )
+    case "reasoning":
+      return (
+        <Disclosure
+          label={
+            <>
+              {m.running ? (
+                <>
+                  Thinking <Timer start={m.start} />
+                  <span className="truncate">{m.steps.at(-1)}</span>
+                </>
+              ) : m.duration != null ? (
+                "Thought for " + duration(m.duration)
+              ) : (
+                "Reasoning"
+              )}
+            </>
+          }
+        >
+          {m.steps.map((text, i) => (
+            <RichText key={i} text={text} />
+          ))}
+        </Disclosure>
+      )
+    case "edits":
+      return (
+        <Disclosure
+          label={
+            <>
+              <FilePenLine size={16} />
+              <div className="grow">
+                {m.batches.map((b, i) => (
+                  <div key={i}>
+                    {b.changes.length
+                      ? b.changes.map((c, j) => (
+                          <div className="change" key={j}>
+                            <span className="truncate">{folder(c.destination || c.path)}</span>
+                            {b.status === "completed" ? (
+                              <>
+                                <span className="added">+{c.added}</span>
+                                <span className="removed">−{c.removed}</span>
+                              </>
+                            ) : (
+                              b.status
+                            )}
+                          </div>
+                        ))
+                      : b.status}
+                  </div>
+                ))}
+              </div>
+            </>
+          }
+        >
+          {m.batches.map((b, i) => (
+            <div key={i}>
+              {b.changes.map((c, j) => (
+                <div key={j}>
+                  <Link url={c.destination || c.path}>
+                    {c.path}
+                    {c.destination && " → " + c.destination}
+                  </Link>
+                  <Code text={c.diff} lang="diff" />
+                </div>
+              ))}
+              {b.output && <pre>{b.output}</pre>}
+            </div>
+          ))}
+        </Disclosure>
+      )
+    case "activities":
+      return (
+        <Disclosure label={"Activity · " + m.rows.length}>
+          {m.rows.map((row) => (
+            <Block key={row.id} m={row.message} />
+          ))}
+        </Disclosure>
+      )
+    case "detail":
+      return m.body ? (
+        <Disclosure
+          label={
+            <>
+              {m.title}
+              <span className="truncate">{m.summary}</span>
+            </>
+          }
+        >
+          <Block m={m.body} />
+        </Disclosure>
+      ) : (
+        <div className="note">
+          {m.title} {m.summary}
+        </div>
+      )
+    case "plan":
+      return (
+        <div className="plan">
+          <strong>{m.title}</strong>
+          <div>{m.text}</div>
+          {m.steps.map((s, i) => (
+            <div key={i}>
+              {s.state === "complete" ? "✓" : s.state === "active" ? "◉" : "○"} {s.title}
+            </div>
+          ))}
+        </div>
+      )
+    case "approval":
+    case "input":
+      return <Interaction m={m} />
+    case "code":
+      return <Code text={m.text} lang={m.diff ? "diff" : ""} />
+    case "preview":
+      return <FileButton file={m} />
+    case "unsupported":
+      return (
+        <Disclosure label={m.title}>
+          <Code text={m.text} lang="json" />
+        </Disclosure>
+      )
+    default:
+      return <div className={"note " + m.kind}>{m.text}</div>
+  }
+}
+
+const Entry = memo(function Entry({ row, hit }: { row: Row; hit: boolean }) {
+  return (
+    <article
+      className={(row.role === "user" ? "user" : row.final ? "final" : "activity") + (hit ? " hit" : "")}
+    >
+      <Block m={row.message} />
+      {row.final && (
+        <div className="reply-tools">
+          <Icon
+            icon={Copy}
+            label="Copy reply"
+            action={() => navigator.clipboard.writeText(messageText(row.message))}
+          />
+        </div>
+      )}
+      {row.interruption && row.message.kind !== "interruption" && <small>{row.interruption}</small>}
+      {(row.final || row.role === "user") && (
+        <div className="time">
+          {row.duration != null && "Worked for " + duration(row.duration) + "  "}
+          {row.time && clock(row.time)}
+        </div>
+      )}
+    </article>
+  )
+})
+
+export function Transcript({
+  rows,
+  earlier,
+  loading,
+  search,
+  close,
+}: {
+  rows: Row[]
+  earlier: boolean
+  loading: boolean
+  search: boolean
+  close: () => void
+}) {
+  const { call, error } = useContext(Actions)
+  const ref = useRef<HTMLDivElement>(null),
+    end = useRef(true),
+    anchor = useRef<number | null>(null)
+  const [away, setAway] = useState(false)
+  const [q, setQ] = useState(""),
+    [index, setIndex] = useState(0)
+  const hits =
+    search && q
+      ? rows.flatMap((r, i) => (messageText(r.message).toLowerCase().includes(q.toLowerCase()) ? [i] : []))
+      : []
+  const match = hits[index % hits.length]
+  useLayoutEffect(() => {
+    const el = ref.current!
+    if (anchor.current !== null && !loading) {
+      el.scrollTop = el.scrollHeight - anchor.current
+      anchor.current = null
+    } else if (end.current && match == null) el.scrollTop = el.scrollHeight
+  }, [rows, loading, match])
+  useLayoutEffect(() => {
+    if (match == null) return
+    const el = ref.current!.querySelector<HTMLElement>(".hit")
+    if (!el) return
+    function reveal() {
+      el?.querySelectorAll("details").forEach((d) => (d.open = true))
+    }
+    const observer = new MutationObserver(reveal)
+    observer.observe(el, { childList: true, subtree: true })
+    reveal()
+    el.scrollIntoView({ block: "center" })
+    return () => observer.disconnect()
+  }, [match, q])
+  useLayoutEffect(() => {
+    const el = ref.current!
+    const observer = new ResizeObserver(() => {
+      if (end.current) el.scrollTop = el.scrollHeight
+    })
+    observer.observe(el)
+    observer.observe(el.firstElementChild!)
+    return () => observer.disconnect()
+  }, [])
+  return (
+    <>
+      {search && (
+        <div className="find">
+          <Search size={17} />
+          <input
+            autoFocus
+            placeholder="Find in chat"
+            value={q}
+            onChange={(e) => {
+              setQ(e.target.value)
+              setIndex(0)
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") setIndex(index + 1)
+              if (e.key === "Escape") close()
+            }}
+          />
+          <button onClick={() => setIndex(index + 1)}>
+            {hits.length ? (index % hits.length) + 1 + " / " + hits.length : "0"} ↓
+          </button>
+          <Icon icon={X} label="Close search" action={close} />
+        </div>
+      )}
+      <div
+        className="scroll"
+        ref={ref}
+        onScroll={(e) => {
+          const el = e.currentTarget
+          end.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60
+          setAway(!end.current)
+        }}
+      >
+        <div className="column transcript">
+          {earlier && (
+            <button
+              className="earlier pill"
+              disabled={loading}
+              onClick={() => {
+                const el = ref.current!
+                anchor.current = el.scrollHeight - el.scrollTop
+                call("earlier").catch((e) => error(e.message))
+              }}
+            >
+              {loading ? <Loader size={16} /> : "Load earlier messages"}
+            </button>
+          )}
+          {rows.map((row, i) => (
+            <Entry key={row.id} row={row} hit={match === i} />
+          ))}
+        </div>
+      </div>
+      {away && (
+        <button
+          aria-label="Jump to latest"
+          className="latest icon"
+          onClick={() => {
+            ref.current!.scrollTop = ref.current!.scrollHeight
+          }}
+        >
+          <ArrowDown size={18} />
+        </button>
+      )}
+    </>
+  )
+}

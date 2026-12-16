@@ -1,0 +1,172 @@
+export type Target = { id: string; name: string }
+export type Thread = {
+  id: string
+  title: string
+  directory?: string
+  status: string
+  time: number
+  archived?: boolean
+}
+export type Model = { id: string; name: string; efforts: string[]; defaultEffort?: string }
+export type Profile = { id: string; description?: string; allowed: boolean }
+export type Session = {
+  id?: string
+  title: string
+  archived: boolean
+  readOnly: boolean
+  connected: boolean
+  connecting: boolean
+  earlier: boolean
+  loadingEarlier: boolean
+  refreshFailed: boolean
+  issue?: string
+  notice?: string
+  turn?: string
+  start?: number
+  pending: boolean
+  canStop: boolean
+  idle: boolean
+  features: string[]
+  model?: string
+  provider?: string
+  effort?: string
+  context?: number
+  weekly?: number
+  account?: string
+  directory?: string
+  profile?: string
+  mode?: string
+  approval?: string
+  plan: boolean
+  goal?: { state: string; text: string }
+  commands: { name: string; detail: string; argument: string }[]
+}
+export type Row = {
+  id: string
+  message: Message
+  role?: string
+  final: boolean
+  interruption?: string
+  time?: number
+  duration?: number
+}
+export type FileRef = { title: string; path?: string; ext?: string; data?: string; text?: string }
+type Change = {
+  path: string
+  destination?: string
+  diff: string
+  action: string
+  added: number
+  removed: number
+}
+type Question = {
+  id: string
+  header: string
+  question: string
+  secret: boolean
+  other: boolean
+  options: { label: string; detail: string }[]
+}
+export type Message =
+  | { kind: "text" | "stream" | "status" | "error" | "interruption" | "markdown"; text: string }
+  | { kind: "unsupported"; title: string; text: string }
+  | { kind: "code"; text: string; diff: boolean }
+  | { kind: "group"; items: Message[] }
+  | { kind: "activities"; rows: Row[] }
+  | { kind: "run"; command: string; summary: string; status: string; output?: string; exit?: number }
+  | { kind: "reasoning"; steps: string[]; running: boolean; start?: number; duration?: number }
+  | { kind: "edits"; batches: { changes: Change[]; output?: string; status: string }[] }
+  | { kind: "detail"; title: string; category: string; summary?: string; body?: Message }
+  | { kind: "plan"; title: string; text?: string; steps: { title: string; state: string }[] }
+  | {
+      kind: "approval"
+      title: string
+      id: string
+      revision?: string
+      command?: string
+      text?: string
+      choices: string[]
+      resolution?: string
+    }
+  | { kind: "input"; id: string; questions: Question[]; resolution?: string }
+  | ({ kind: "preview" } & FileRef)
+
+type Results = {
+  targets: { items: Target[] }
+  select: unknown
+  list: { items: Thread[]; cursor?: string; version?: string; name: string; diagnostic?: string }
+  models: { items: Model[]; error?: string }
+  profiles: { items: Profile[] }
+  send: { accepted?: boolean; section?: string }
+  preview: FileRef
+}
+export type Operation =
+  | keyof Results
+  | "open"
+  | "close"
+  | "retry"
+  | "earlier"
+  | "archive"
+  | "delete"
+  | "fold"
+  | "model"
+  | "effort"
+  | "directory"
+  | "profile"
+  | "respond"
+  | "stop"
+export type Call = <K extends Operation>(
+  op: K,
+  fields?: Record<string, unknown>,
+) => Promise<K extends keyof Results ? Results[K] : unknown>
+export type Update =
+  | { event: "state"; view: number; reset?: boolean; state: Session; at: number; remove: number; rows: Row[] }
+  | { event: "finished"; view: number; turn: string; status: string }
+export const folder = (path?: string) => path?.split(/[/\\]/).filter(Boolean).pop() || path || "Other"
+export const clock = (time: number) =>
+  new Date(time * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
+export function duration(time: number) {
+  const seconds = Math.max(0, Math.floor(time))
+  return [
+    seconds >= 3600 && Math.floor(seconds / 3600) + "h",
+    seconds >= 60 && (Math.floor(seconds / 60) % 60) + "m",
+    (seconds % 60) + "s",
+  ]
+    .filter(Boolean)
+    .join(" ")
+}
+
+export function messageText(m: Message): string {
+  switch (m.kind) {
+    case "group":
+      return m.items.map(messageText).join("\n")
+    case "activities":
+      return m.rows.map((r) => messageText(r.message)).join("\n")
+    case "detail":
+      return [m.title, m.summary, m.body && messageText(m.body)].join("\n")
+    case "run":
+      return [m.command, m.output, m.status].join("\n")
+    case "approval":
+      return [m.title, m.command, m.text].join("\n")
+    case "input":
+      return m.questions
+        .map((q) => [q.header, q.question, ...q.options.map((o) => o.label + " " + o.detail)].join("\n"))
+        .join("\n")
+    case "plan":
+      return [m.title, m.text, ...m.steps.map((s) => s.title)].join("\n")
+    case "reasoning":
+      return m.steps.join("\n")
+    case "edits":
+      return m.batches
+        .map((b) =>
+          [b.output, ...b.changes.map((c) => [c.path, c.destination, c.diff].join("\n"))].join("\n"),
+        )
+        .join("\n")
+    case "preview":
+      return m.title
+    case "unsupported":
+      return m.title + "\n" + m.text
+    default:
+      return m.text
+  }
+}
