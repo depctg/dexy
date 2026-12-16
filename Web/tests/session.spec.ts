@@ -101,11 +101,22 @@ test("first server on launch and no backend credentials or native frames", async
   expect(await p.evaluate(async () => !!(await navigator.serviceWorker.ready).active)).toBe(true)
 })
 
-test("photo attachments and structured input", async ({ page: p }) => {
+test("photo attachments and structured input", async ({ page: p, isMobile }) => {
   await p.locator("input[type=file]").setInputFiles(["public/icon-180.png", "public/icon-192.png"])
   await expect(p.locator(".attachments img")).toHaveCount(2)
   await button(p, "Send").click()
   await expect(p.locator(".final")).toContainText("received 2 images")
+  if (!isMobile) {
+    const thumbnails = p.locator("article.user img")
+    const image = p.locator(".yarl__slide_image").first()
+    for (const index of [0, 1]) {
+      await thumbnails.nth(index).click()
+      await expect
+        .poll(() => image.evaluate((el) => (el as HTMLImageElement).naturalWidth))
+        .toBe(index ? 192 : 180)
+    }
+    await button(p, "Close").click()
+  }
   await send(p, "Dexy input fixture")
   await p.getByText("Use the first fixture.").click()
   await button(p, "Submit").click()
@@ -224,4 +235,39 @@ test("composer reasoning menu and profile menu stay anchored", async ({ page: p,
   expect((await menu.boundingBox())!.y).toBeLessThan((await profile.boundingBox())!.y)
   await button(p, "Settings").click()
   await expect(p.getByText(/Ready for offline launch/)).toBeVisible()
+})
+
+test("profile and session stay on the same server if assignments reorder", async ({ page: p, isMobile }) => {
+  await p.getByLabel("Message", { exact: true }).fill("Draft before server restart")
+  let reordered = false
+  await p.routeWebSocket("**/ws", (ws) => {
+    const backend = ws.connectToServer()
+    backend.onMessage((raw) => {
+      const data = JSON.parse(String(raw))
+      if (data.result?.items?.[0]?.name === "Workspace") {
+        data.result.items.reverse()
+        reordered = true
+      }
+      ws.send(JSON.stringify(data))
+    })
+  })
+  await p.evaluate(() => window.dispatchEvent(new Event("offline")))
+  await expect.poll(() => reordered).toBe(true)
+  await expect(button(p, "Send")).toBeEnabled()
+  await expect(p.getByLabel("Message", { exact: true })).toHaveValue("Draft before server restart")
+  if (isMobile) await button(p, "Open sidebar").click()
+  await expect(p.locator(".profile")).toContainText("Workspace")
+})
+
+test("reconnecting resumes a saved chat once", async ({ page: p }) => {
+  const text = "Resume chat " + Date.now()
+  await send(p, text)
+  await expect(p.locator(".final")).toBeVisible()
+  await p.getByLabel("Message", { exact: true }).fill("Still editing")
+  await p.evaluate(() => window.dispatchEvent(new Event("offline")))
+  await expect(p.getByRole("status")).toContainText("Reconnecting")
+  await expect(button(p, "Send")).toBeEnabled()
+  await expect(p.locator("article.user")).toHaveText(new RegExp(text))
+  await expect(p.locator(".final")).toHaveCount(1)
+  await expect(p.getByLabel("Message", { exact: true })).toHaveValue("Still editing")
 })

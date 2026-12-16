@@ -50,8 +50,8 @@ function App() {
   const connection = useRef<Connection | null>(null),
     picker = useRef<HTMLInputElement>(null)
   const [targets, setTargets] = useState<Backend[]>([]),
-    [selected, setSelected] = useState("")
-  const target = targets.find((t) => t.id === selected) || targets[0]
+    [selected, setSelected] = useState<Backend>(),
+    [target, setTarget] = useState<Backend>()
   const [lost, setLost] = useState(!navigator.onLine),
     [offlineDraft, setOfflineDraft] = useState("")
   const [ready, setReady] = useState(false),
@@ -67,7 +67,6 @@ function App() {
   const latest = useRef<Session | undefined>(undefined),
     selection = useRef<Selection>({})
   const view = useRef(0),
-    currentTarget = useRef(""),
     depth = useRef(0)
   const [generation, setGeneration] = useState(0)
   const [drawer, setDrawer] = useState(!compact()),
@@ -161,6 +160,7 @@ function App() {
     let disposed = false,
       timer = 0,
       attempt = 0
+    let active = selected?.id || ""
     function connect() {
       if (disposed) return
       clearTimeout(timer)
@@ -185,7 +185,12 @@ function App() {
             return
           }
           const s = packet.state
-          if (s.id && s.connected) selection.current.thread = s.id
+          // A new thread can have an ID before its first turn has been persisted.
+          // Reopen an empty workspace as new so an unsent draft stays editable.
+          if (s.id && s.connected) {
+            if (s.turn || packet.rows.some((row) => row.role)) selection.current.thread = s.id
+            if (!selection.current.thread && s.directory) selection.current.value = s.directory
+          }
           latest.current = s
           setSession(s)
           setAlert(!!s.id && localStorage[notificationKey(active, s.id)] === "true")
@@ -220,8 +225,8 @@ function App() {
             const { items } = await client.call("targets")
             if (connection.current !== client) return
             setTargets(items)
-            const chosen = items.find((t) => t.id === (selected || currentTarget.current))
-            if (!chosen && currentTarget.current) {
+            const chosen = items.find((t) => t.id === active)
+            if (!chosen && active) {
               view.current++
               restore = 0
               depth.current = 0
@@ -236,7 +241,7 @@ function App() {
               setSheet("")
             }
             active = (chosen || items[0]).id
-            currentTarget.current = active
+            setTarget(chosen || items[0])
             if (chosen) await client.call("select", { target: chosen.id })
             if (connection.current !== client) return
             setLost(false)
@@ -260,7 +265,6 @@ function App() {
           timer = window.setTimeout(connect, Math.min(15000, 500 * 2 ** attempt++))
         },
       )
-      let active = ""
       connection.current = client
     }
     connect()
@@ -369,6 +373,7 @@ function App() {
     setSheet("")
     if (target?.id === id) return
     setHistory(emptyPage)
+    setAlert(false)
     setArchives(emptyPage)
     setSession(undefined)
     setRows([])
@@ -383,7 +388,9 @@ function App() {
     latest.current = undefined
     selection.current = {}
     setGeneration((n) => n + 1)
-    setSelected(id)
+    const next = targets.find((t) => t.id === id)
+    setTarget(next)
+    setSelected(next)
     setReady(false)
     if (compact()) setDrawer(false)
   }
@@ -790,7 +797,7 @@ function App() {
                 <div key={dir}>
                   <div className="option">
                     <strong className="grow">{dir || "Other"}</strong>
-                    {dir && !archive && (
+                    {dir && target && !archive && (
                       <>
                         <button
                           onClick={() => {

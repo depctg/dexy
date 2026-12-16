@@ -253,7 +253,7 @@ function Pane({ file, close, error }: { file: FileRef | null; close: () => void;
 }
 export default function Preview({ file, close }: { file: FileRef; close: () => void }) {
   const { call } = useContext(Actions)
-  const [loaded, setLoaded] = useState<FileRef | null>(file.path ? null : file),
+  const [loaded, setLoaded] = useState<FileRef | null>(null),
     [error, setError] = useState("")
   useEffect(() => {
     let active = true
@@ -267,5 +267,5 @@ export default function Preview({ file, close }: { file: FileRef; close: () => v
       active = false
     }
   }, [file, call])
-  return <Pane file={loaded} close={close} error={error} />
+  return <Pane file={file.path ? loaded : file} close={close} error={error} />
 }
