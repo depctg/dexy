@@ -1,6 +1,6 @@
-# Dexy Web
+# Roxy web app
 
-DexyWeb serves a React application and a WebSocket at `/ws` from the same origin. It runs the native app’s Swift session controller, transcript plugins and DexyCore connector on the host. The browser receives session state and changes to display rows. Each open browser window gets its own session.
+The DexyWeb executable serves Roxy, a React application, and a WebSocket at `/ws` from the same origin. It runs the native app’s Swift session controller, transcript plugins and DexyCore connector on the host. The browser receives session state and changes to display rows. Each open browser window gets its own session.
 
 ## Run on macOS
 
@@ -56,9 +56,11 @@ The image contains the Swift wrapper and built UI. Run the Codex app-server sepa
 
 **Protect the entire origin at your access layer.** DexyWeb has no login or user isolation. Anyone who can reach it can use every assigned backend, including reading files and approving work. For remote use, terminate HTTPS and enforce access on pages, assets and WebSocket upgrades. Preserve the original Host including any non-default port and forward the WebSocket upgrade at `/ws`. Keep the wrapper’s port private. Backend credentials stay on the Swift host.
 
-On iPhone, open the HTTPS site in Safari, choose Share → Add to Home Screen, leave **Open as Web App** enabled and tap Add. Launch Dexy from the icon while online. Settings shows **Standalone app** and **Ready for offline launch** when the service worker controls the page. See [Apple’s web app guidance](https://developer.apple.com/videos/play/wwdc2023/10120/) and [WebKit’s installation notes](https://webkit.org/blog/17333/).
+On iPhone, a browser tab shows setup instructions without connecting to a server. Open Roxy from its Home Screen icon if already installed. [Safari does not pass these links to installed web apps on iOS](https://web.dev/learn/pwa/os-integration?hl=en). Desktop browsers open chat directly.
 
-The standalone manifest, icons and safe-area layout support a separate app window. The [service worker](https://webkit.org/blog/8090/workers-at-your-service/) caches versioned public build files. Close and reopen all Dexy windows to pick up a waiting update. The browser may evict cached assets. Chat history and file responses stay out of the service worker cache. Preferences, pinned project paths and alert settings are local to the browser.
+For [first-time installation](https://support.apple.com/en-ie/guide/iphone/iphea86e5236/27/ios/27), open the HTTPS site in Safari, choose Share → Add to Home Screen, leave **Open as Web App** enabled and tap Add. Launch Roxy from the icon while online. Settings shows **Standalone app** and **Ready for offline launch** when the service worker controls the page. See [Apple’s web app guidance](https://developer.apple.com/videos/play/wwdc2023/10120/) and [WebKit’s installation notes](https://webkit.org/blog/17333/).
+
+The standalone manifest, icons and safe-area layout support a separate app window. The [service worker](https://webkit.org/blog/8090/workers-at-your-service/) caches versioned public build files. Close and reopen all Roxy windows to pick up a waiting update. The browser may evict cached assets. Chat history and file responses stay out of the service worker cache. Preferences, pinned project paths and alert settings are local to the browser.
 
 An offline launch after installation lets you write a draft. Keep the window open until it reconnects. Drafts live in memory and sending always requires a connection and a user action. Per-session alerts are off by default and can fire while the hidden window is still running. Delivery after the OS suspends or closes the page would require [Web Push](https://developer.apple.com/documentation/usernotifications/sending-web-push-notifications-in-web-apps-and-browsers).
 
@@ -66,12 +68,17 @@ An offline launch after installation lets you write a draft. Keep the window ope
 
 - Appearance follows the system by default. To override it, open the chat menu and choose Settings → Appearance. On the Duo outer display, tapping Work also opens Settings.
 - Browse session history by project, search chats or the active transcript, open archived sessions, and use chat options for archive or confirmed deletion.
-- On phones, tap the sliders in the composer to adjust reasoning. Tap the model name above the slider to open Session settings and switch models. Session settings also includes the working directory, permission profile, goal, plan, usage and account. Type `/` for the available commands.
+- On phones, the folded composer shows Add, the message field and Send or Stop. Tap the field to reveal the working directory, model, reasoning effort, weekly limit and permissions. The ring shows the percentage of the weekly limit used. A dash means the server has not supplied a quota. Tap the ring to see context usage separately, or the shield to change permissions.
+- Tap the model and effort to adjust reasoning. Tap the model name above the slider to open Session settings and switch models. Session settings also includes the working directory, permission profile, goal, plan, usage and account. Type `/` for the available commands.
 - Tap a sent message to see its time. Use the actions under a reply to copy or share it, inspect timing, or open Sources when the reply includes web links.
 - Send text or up to three photos, steer or interrupt a turn, respond to approvals and structured prompts, and follow a busy session in read-only mode. Choose whether completed activities fold in Settings.
 - Open links or the Outputs and Sources panel to inspect files. The desktop preview occupies a separate pane, with expansion and download. Narrow screens use the full window. The viewers support images with pinch zoom, PDF pages, code, Markdown, CSV/TSV, XLSX, DOCX, ZIP entry lists and browser-supported audio and video. File availability and size limits depend on the upstream backend.
 
-On the Duo outer display, the standalone app places navigation below the system indicators when WebKit exposes a wide right inset. Safari can already exclude this strip from the page, in which case the controls stay across the top. The composer follows the keyboard and keeps its controls inside the safe area. See [WebKit’s Duo viewport notes](https://webkit.org/blog/18486/) and [safe-area guidance](https://webkit.org/blog/7929/designing-websites-for-iphone-x/).
+On the Duo outer display, the standalone app places navigation below the system indicators when WebKit exposes a wide right inset. On other layouts the controls stay across the top. The composer uses the larger of the bottom safe area and its normal margin. When typing, its available height follows the visual viewport. Motion follows the system Reduce Motion preference. See [WebKit’s Duo viewport notes](https://webkit.org/blog/18486/) and [safe-area guidance](https://webkit.org/blog/7929/designing-websites-for-iphone-x/).
+
+## Icons
+
+The editable artwork lives in [icon.svg](../Web/public/icon.svg). Run `npm --prefix Web run icons` with Chrome installed to regenerate the Home Screen and manifest PNGs, including the maskable variant. Rebuild the web app to update the service worker cache.
 
 ## Test
 

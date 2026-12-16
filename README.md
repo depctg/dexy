@@ -1,6 +1,6 @@
 # Dexy
 
-Dexy has a native SwiftUI iPhone app and an [installable web app](docs/web.md) for desktop and iPhone. Both use the same Swift backend, session controller and plugins. The macOS CLI and Linux Docker image serve the web UI and its WebSocket connection.
+Dexy has a native SwiftUI iPhone app and [Roxy](docs/web.md), an installable web app for desktop and iPhone. Both use the same Swift backend, session controller and plugins. The macOS CLI and Linux Docker image serve the web UI and its WebSocket connection.
 
 In the iPhone app, add a Codex app-server in Settings, then open Recents to see the server’s sessions. Start or resume a session, load older messages, send text or images, and stop an active turn. The session displays approvals, input requests, and previews of linked server files. Bundled examples are available before you add a server. See the [design milestones](docs/design.md#implementation-milestones).
 
@@ -14,7 +14,7 @@ npm --prefix Web run build
 swift run --scratch-path .build/web DexyWeb serve
 ```
 
-Open [Dexy on localhost](http://127.0.0.1:8080). The wrapper automatically selects the first configured server. It relies on your access layer for authentication. See [Web setup](docs/web.md) for HTTPS, Docker, server assignments and offline installation.
+Open [Roxy on localhost](http://127.0.0.1:8080). The wrapper automatically selects the first configured server. It relies on your access layer for authentication. See [Web setup](docs/web.md) for HTTPS, Docker, server assignments and offline installation.
 
 ## Develop the native app
 

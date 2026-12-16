@@ -11,7 +11,9 @@ async function send(p: Page, message: string) {
   await p.getByLabel("Message", { exact: true }).fill(message)
   await button(p, "Send").click()
 }
-test.beforeEach(async ({ page }) => {
+test.beforeEach(async ({ page, isMobile }) => {
+  if (isMobile)
+    await page.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true }))
   page.on("pageerror", (e) => {
     throw e
   })
@@ -69,7 +71,7 @@ test("model, reasoning, directory, command and interruption", async ({ page: p }
   await send(p, "/model")
   await p.getByRole("combobox", { name: "Model" }).selectOption("dexy-fixture-alternate")
   await p.getByRole("combobox", { name: "Reasoning effort" }).selectOption("medium")
-  const directory = p.getByLabel("Working directory")
+  const directory = p.getByRole("textbox", { name: "Working directory" })
   const path = await directory.inputValue()
   await directory.fill(path + "/alternate")
   await button(p, "Apply").click()
@@ -82,7 +84,13 @@ test("model, reasoning, directory, command and interruption", async ({ page: p }
   await button(p, "Close").click()
   await send(p, "Dexy composer hold for stop")
   await expect(p.getByText("**Interrupted reply** with details.", { exact: true })).toBeVisible()
+  await expect(button(p, "Stop")).toBeEnabled()
+  const message = p.getByLabel("Message", { exact: true })
+  await message.fill("One more thing")
+  await expect(button(p, "Send follow-up")).toBeVisible()
+  await message.fill("")
   await button(p, "Stop").click()
+  await expect(button(p, "Send")).toBeDisabled()
   await expect(p.locator(".final strong").last()).toHaveText("Interrupted reply")
   await expect(p.getByText("You stopped this turn")).toBeVisible()
 })
@@ -105,6 +113,21 @@ test("first server on launch and no backend credentials or native frames", async
   )
   const manifest = await (await p.request.get("/manifest.webmanifest")).json()
   expect(manifest.display).toBe("standalone")
+  await expect(p).toHaveTitle("Roxy")
+  await expect(p.locator('meta[name="apple-mobile-web-app-title"]')).toHaveAttribute("content", "Roxy")
+  expect(manifest.name).toBe("Roxy")
+  expect(manifest.short_name).toBe("Roxy")
+  expect(manifest.icons.some((icon: { purpose: string }) => icon.purpose === "maskable")).toBe(true)
+  for (const { src, sizes } of manifest.icons) {
+    expect(
+      await p.evaluate(async (src) => {
+        const image = new Image()
+        image.src = src
+        await image.decode()
+        return image.naturalWidth + "x" + image.naturalHeight
+      }, src),
+    ).toBe(sizes)
+  }
   expect(await p.evaluate(async () => !!(await navigator.serviceWorker.ready).active)).toBe(true)
 })
 
@@ -234,6 +257,7 @@ test("formatted replies include math, tables, links and code", async ({ page: p,
 })
 
 test("composer reasoning menu and profile menu stay anchored", async ({ page: p, isMobile }) => {
+  if (isMobile) await p.getByLabel("Message", { exact: true }).focus()
   const model = button(p, "Model and reasoning")
   await model.click()
   const slider = p.getByRole("slider", { name: "Reasoning effort" })
@@ -249,7 +273,7 @@ test("composer reasoning menu and profile menu stay anchored", async ({ page: p,
     await expect(model).toContainText("High")
   }
   await button(p, "Session settings").click()
-  await expect(p.getByLabel("Working directory")).toBeVisible()
+  await expect(p.getByRole("textbox", { name: "Working directory" })).toBeVisible()
   await button(p, "Close").click()
   if (isMobile) await button(p, "Open sidebar").click()
   const profile = button(p, "Profile and servers")
@@ -301,10 +325,22 @@ test("phone composer stays at the bottom with a draft through keyboard and Duo p
   isMobile,
 }) => {
   test.skip(!isMobile)
+  // Suppress the fixture's startup notice so the welcome view is present.
+  await p.routeWebSocket("**/ws", (socket) => {
+    const server = socket.connectToServer()
+    server.onMessage((raw) => {
+      const packet = JSON.parse(String(raw))
+      if (packet.event === "state") packet.rows = []
+      socket.send(JSON.stringify(packet))
+    })
+  })
+  await p.reload()
+  await expect(button(p, "Add photos")).toBeEnabled()
+  await expect(p.locator(".welcome")).toBeVisible()
   // Model the CSS safe-area values observed in the installed Duo window.
   await p.addStyleTag({
     content: `
-    :root { --right:84px; --bottom:34px; --bottom-gap:max(24px,calc(var(--bottom) - 10px)) }
+    :root { --right:84px; --bottom:34px; --bottom-gap:max(var(--gutter),var(--bottom)) }
     @media(min-width:600px){:root { --right:0px }}
   `,
   })
@@ -312,21 +348,76 @@ test("phone composer stays at the bottom with a draft through keyboard and Duo p
   const box = p.locator(".composer")
   await p.setViewportSize({ width: 466, height: 678 })
   await expect(p.locator("html")).toHaveAttribute("data-side", "")
-  await expect.poll(() => box.boundingBox()).toMatchObject({ x: 24, y: 608, width: 352, height: 46 })
+  await expect.poll(() => box.boundingBox()).toMatchObject({ x: 24, y: 598, width: 334, height: 46 })
   const menu = button(p, "Open sidebar")
   expect((await menu.boundingBox())!.x).toBeGreaterThan(382)
-  await chat.fill("Keep this draft")
+  await expect(button(p, "Send")).toBeVisible()
+  await expect(button(p, "Send")).toBeDisabled()
+  await expect(p.locator(".status-controls")).toBeHidden()
+  await expect(p.locator(".tools .workspace")).toBeHidden()
+  await chat.focus()
+  await expect.poll(() => box.boundingBox()).toMatchObject({ x: 12, y: 544, width: 358, height: 100 })
+  await expect(p.locator(".tools .workspace")).toBeVisible()
+  await expect(p.locator(".tools .model-status")).toContainText("High")
+  // Newer WebKit can shrink the layout and visual viewports together.
+  await p.setViewportSize({ width: 466, height: 305 })
+  await expect.poll(() => box.boundingBox()).toMatchObject({ y: 193, height: 100 })
+  await p.setViewportSize({ width: 466, height: 678 })
+  await expect.poll(() => box.boundingBox()).toMatchObject({ y: 544, height: 100 })
   await p.evaluate(() => {
-    Object.defineProperty(visualViewport, "height", { configurable: true, value: 305 })
+    Object.defineProperties(visualViewport, {
+      height: { configurable: true, value: 699 },
+      offsetTop: { configurable: true, value: -21 },
+    })
     visualViewport!.dispatchEvent(new Event("resize"))
   })
-  await expect.poll(() => box.boundingBox()).toMatchObject({ y: 251, height: 46 })
+  await expect(p.locator("html")).toHaveAttribute("data-accessory", "")
+  await expect.poll(() => box.boundingBox()).toMatchObject({ y: 532, height: 100 })
+  await chat.fill("Keep this draft")
   await p.evaluate(() => {
     Object.defineProperty(visualViewport, "height", { configurable: true, value: -33554432 })
     visualViewport!.dispatchEvent(new Event("resize"))
   })
-  await expect.poll(() => box.boundingBox()).toMatchObject({ y: 608 })
+  await expect(p.locator("html")).toHaveAttribute("data-accessory", "")
+  await expect.poll(() => box.boundingBox()).toMatchObject({ y: 532, height: 100 })
+  await p.evaluate(() => {
+    Object.defineProperty(visualViewport, "offsetTop", { configurable: true, value: 0 })
+    Object.defineProperty(visualViewport, "height", { configurable: true, value: 305 })
+    visualViewport!.dispatchEvent(new Event("resize"))
+  })
+  await expect.poll(() => box.boundingBox()).toMatchObject({ y: 193, height: 100 })
+  await chat.fill("Long draft\n".repeat(12))
+  await p.locator("input[type=file]").setInputFiles("public/icon-180.png")
+  await expect(p.locator(".attachments img")).toHaveCount(1)
+  await expect(p.locator(".workspace")).toBeInViewport({ ratio: 1 })
+  await expect.poll(async () => (await box.boundingBox())!.y).toBeGreaterThanOrEqual(46)
+  for (const h of [305, 202]) {
+    await p.evaluate((height) => {
+      Object.defineProperty(visualViewport, "height", { configurable: true, value: height })
+      visualViewport!.dispatchEvent(new Event("resize"))
+    }, h)
+    await expect
+      .poll(async () => {
+        const send = (await button(p, "Send").boundingBox())!
+        return send.y + send.height
+      })
+      .toBeLessThanOrEqual(h)
+    expect((await chat.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  }
+  await button(p, "Remove image").click()
+  await expect(p.locator(".attachments")).toHaveCount(0)
+  await chat.fill("Keep this draft")
+  await p.evaluate(() => {
+    Object.defineProperty(visualViewport, "height", { configurable: true, value: -33554432 })
+    visualViewport!.dispatchEvent(new Event("resize"))
+  })
+  // Keep room for the input bar even when WebKit loses the visual viewport.
+  await expect.poll(() => box.boundingBox()).toMatchObject({ y: 532 })
   await chat.blur()
+  await p.evaluate(() => {
+    Reflect.deleteProperty(visualViewport!, "height")
+    Reflect.deleteProperty(visualViewport!, "offsetTop")
+  })
   for (const [width, height] of [
     [669, 951],
     [951, 669],
@@ -338,7 +429,7 @@ test("phone composer stays at the bottom with a draft through keyboard and Duo p
         const rect = (await box.boundingBox())!
         return height - rect.y - rect.height
       })
-      .toBe(24)
+      .toBe(34)
     await expect(chat).toHaveValue("Keep this draft")
     if (width > 600) expect((await menu.boundingBox())!.x).toBeLessThan(40)
   }
@@ -349,9 +440,26 @@ test("phone composer stays at the bottom with a draft through keyboard and Duo p
       const rect = (await box.boundingBox())!
       return rect.y + rect.height
     })
-    .toBe(654)
+    .toBe(644)
   await chat.fill("")
-  await expect.poll(() => box.boundingBox()).toMatchObject({ y: 608, height: 46 })
+  await chat.blur()
+  await expect(p.locator(".status-controls")).toBeHidden()
+  await expect.poll(() => box.boundingBox()).toMatchObject({ y: 598, height: 46 })
+  for (const [left, right, bottom] of [
+    [0, 0, 0],
+    [0, 76, 48],
+    [55, 55, 27],
+  ]) {
+    await p.addStyleTag({
+      content: ":root {--left:" + left + "px;--right:" + right + "px;--bottom:" + bottom + "px}",
+    })
+    await expect
+      .poll(async () => {
+        const r = (await box.boundingBox())!
+        return [r.x - left, 466 - right - r.x - r.width, 678 - r.y - r.height]
+      })
+      .toEqual([24, 24, Math.max(24, bottom)])
+  }
 })
 
 test("system appearance changes in place and explicit overrides persist", async ({ page: p }) => {
@@ -372,4 +480,60 @@ test("system appearance changes in place and explicit overrides persist", async 
   await settings(p)
   await appearance.selectOption("system")
   await expect(root).toHaveCSS("background-color", "rgb(255, 255, 255)")
+})
+
+test("composer shows the weekly quota independently of context and opens permissions", async ({
+  page: p,
+  isMobile,
+}) => {
+  await p.routeWebSocket("**/ws", (socket) => {
+    const server = socket.connectToServer()
+    server.onMessage((raw) => {
+      const packet = JSON.parse(String(raw))
+      if (packet.state)
+        Object.assign(packet.state, {
+          weekly: 0.38,
+          context: 0.83,
+          mode: "Full Access",
+          profile: "custom",
+          effort: "xhigh",
+        })
+      socket.send(JSON.stringify(packet))
+    })
+  })
+  await p.reload()
+  if (isMobile) await p.getByLabel("Message", { exact: true }).focus()
+  const weekly = button(p, "Weekly usage 38%")
+  await expect(weekly).toBeVisible()
+  await expect(p.locator(".tools")).not.toContainText("83%")
+  await weekly.click()
+  await expect(p.locator(".weekly-menu")).toContainText("38% used")
+  await p.keyboard.press("Escape")
+  if (isMobile) await p.getByLabel("Message", { exact: true }).focus()
+  const permissions = p.getByRole("button", { name: /Permissions .*Full Access/ })
+  await permissions.click()
+  await expect(p.getByRole("combobox", { name: "Permissions" })).toBeVisible()
+  await button(p, "Close").click()
+  await p.emulateMedia({ reducedMotion: "reduce" })
+  await p.getByLabel("Message", { exact: true }).fill("Test draft")
+  await expect(p.locator(".effort")).toHaveCSS("animation-name", "none")
+  for (const width of isMobile ? [320, 390, 440, 669] : [1025, 1456]) {
+    await p.setViewportSize({ width, height: 840 })
+    const controls = p.locator(".status-controls")
+    await expect(controls).toContainText("Extra high")
+    await expect(weekly).toBeVisible()
+    await expect(permissions).toBeVisible()
+    await expect(button(p, "Send")).toBeEnabled()
+    const bounds = await controls.evaluate((el) => ({
+      overflow: el.scrollWidth - el.clientWidth,
+      ringOverlap:
+        el.querySelector(".effort")!.getBoundingClientRect().right -
+        el.querySelector(".weekly svg")!.getBoundingClientRect().left,
+      overlap:
+        el.getBoundingClientRect().right - document.querySelector(".submit")!.getBoundingClientRect().left,
+    }))
+    expect(bounds.ringOverlap).toBeLessThanOrEqual(0)
+    expect(bounds.overflow).toBeLessThanOrEqual(1)
+    expect(bounds.overlap).toBeLessThanOrEqual(1)
+  }
 })
