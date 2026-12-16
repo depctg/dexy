@@ -396,7 +396,7 @@ function App() {
         !navigator.serviceWorker ||
         (await Notification.requestPermission()) !== "granted")
     ) {
-      setError("Allow notifications for this site. On iPhone, open Dexy from the Home Screen.")
+      setError("Allow notifications for this site. On iPhone, open Roxy from the Home Screen.")
       return
     }
     localStorage[notificationKey(target.id, session.id)] = String(!alert)
@@ -503,7 +503,7 @@ function App() {
               {!phone && (
                 <header>
                   <button className="brand" onClick={() => setSheet("Settings")}>
-                    Dexy <ChevronDown size={14} />
+                    <img src="/icon.svg" alt="" width="25" height="25" /> Roxy <ChevronDown size={14} />
                   </button>
                   <div className="grow" />
                   {chatSearch}
@@ -575,12 +575,12 @@ function App() {
                         {phone ? (
                           <BriefcaseBusiness size={15} fill="currentColor" />
                         ) : (
-                          target?.name.slice(0, 2).toUpperCase() || "D"
+                          target?.name.slice(0, 2).toUpperCase() || "R"
                         )}
                         {phone && health}
                       </span>
                       <span className="grow">
-                        {target?.name || "Dexy"}
+                        {target?.name || "Roxy"}
                         <small>
                           {!phone && health}
                           {availability}
@@ -642,7 +642,7 @@ function App() {
                 <Popover className="more" label="Chat menu" trigger={<Ellipsis size={23} />}>
                   {(close) => (
                     <>
-                      <div className="menu-label truncate">{displayTitle || "Dexy"}</div>
+                      <div className="menu-label truncate">{displayTitle || "Roxy"}</div>
                       <button
                         onClick={() => {
                           close()
@@ -703,7 +703,7 @@ function App() {
             <header className="top">
               {!drawer && <Icon icon={PanelLeft} label="Open sidebar" action={() => setDrawer(true)} />}
               <button className="title" onClick={() => setSheet("Settings")}>
-                <span className="truncate">{empty ? "Dexy" : displayTitle}</span>
+                <span className="truncate">{empty ? "Roxy" : displayTitle}</span>
                 <ChevronDown size={13} />
               </button>
               <div className="grow" />
@@ -733,6 +733,7 @@ function App() {
               )}
               {empty && !search ? (
                 <div className="welcome">
+                  {phone && <img src="/icon.svg" alt="Roxy" width="46" height="46" />}
                   <h1>
                     {session?.issue
                       ? "Couldn’t open chat"

@@ -186,6 +186,7 @@ nav {
   font-size: 14px;
   background: var(--bg);
 }
+.brand img, .welcome img { border-radius: 24%; }
 .brand {
   font-size: 19px;
   font-weight: 650;

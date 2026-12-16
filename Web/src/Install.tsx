@@ -44,10 +44,10 @@ export function Install() {
     <>
       <button className="install" onClick={install}>
         <Download size={18} />
-        Install Dexy
+        Install Roxy
       </button>
       {show && (
-        <Dialog title="Install Dexy" close={() => setShow(false)}>
+        <Dialog title="Install Roxy" close={() => setShow(false)}>
           {!isSecureContext && (
             <p className="error">Open this site over HTTPS to enable the app shell and notifications.</p>
           )}
@@ -63,7 +63,7 @@ export function Install() {
               Leave <b>Open as Web App</b> on and tap <b>Add</b>.
             </li>
           </ol>
-          <p>Launch Dexy from its Home Screen icon for a standalone window.</p>
+          <p>Launch Roxy from its Home Screen icon for a standalone window.</p>
           <strong>Desktop</strong>
           <p>Use Install in your browser’s address bar or Add to Dock in Safari’s File menu.</p>
         </Dialog>

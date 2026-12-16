@@ -1,5 +1,95 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#191919"/>
-  <path d="M16 19h13a13 13 0 0 1 0 26H16l13-13z" stroke="#fff" fill="none" stroke-linejoin="round" stroke-width="4"/>
-  <path d="M41 45h9" stroke="#fff" stroke-width="4" stroke-linecap="round"/>
+<svg width="1254" height="1254" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1254 1254">
+  <title>Roxy</title>
+  <defs>
+    <radialGradient id="porcelain" cy=".34" r=".76">
+      <stop stop-color="#fffbf9"/><stop offset="1" stop-color="#eee7f1"/>
+    </radialGradient>
+    <linearGradient id="velvet" x2=".88" y2=".7">
+      <stop stop-color="#786f92"/><stop offset=".36" stop-color="#484259"/>
+      <stop offset=".78" stop-color="#302c40"/><stop offset="1" stop-color="#191721"/>
+    </linearGradient>
+    <linearGradient id="brim" x1=".22" y1=".96" x2=".68" y2=".08">
+      <stop stop-color="#59516d"/><stop offset=".42" stop-color="#373346"/>
+      <stop offset="1" stop-color="#191722"/>
+    </linearGradient>
+    <linearGradient id="silk" x2="1" y2=".1">
+      <stop stop-color="#fff8ed"/><stop offset=".66" stop-color="#f2e3df"/>
+      <stop offset="1" stop-color="#c8b4bc"/>
+    </linearGradient>
+    <linearGradient id="gold" x2=".98" y2=".14">
+      <stop stop-color="#ffe096"/><stop offset=".65" stop-color="#dfa056"/>
+      <stop offset="1" stop-color="#975926"/>
+    </linearGradient>
+    <linearGradient id="metal" x2=".6" y2="1">
+      <stop stop-color="#74677f"/><stop offset=".39" stop-color="#ffefe7"/>
+      <stop offset=".74" stop-color="#b4a0aa"/><stop offset="1" stop-color="#65596d"/>
+    </linearGradient>
+    <linearGradient id="wood" x2="0" y2="1">
+      <stop stop-color="#282437"/><stop offset=".22" stop-color="#6e627c"/>
+      <stop offset=".61" stop-color="#3e394f"/><stop offset="1" stop-color="#191724"/>
+    </linearGradient>
+    <linearGradient id="ice" x2=".7" y2=".9">
+      <stop stop-color="#ffffff"/><stop offset=".46" stop-color="#69c5ff"/>
+      <stop offset="1" stop-color="#2645b0"/>
+    </linearGradient>
+    <filter id="shadow" x="-.3" y="-.3" width="1.6" height="1.8">
+      <feDropShadow dx="6" dy="39" stdDeviation="32" flood-color="#1c123d" flood-opacity=".45"/>
+    </filter>
+    <filter id="lift" x="-.2" y="-.2" width="1.4" height="1.7">
+      <feDropShadow dx="12" dy="19" stdDeviation="13" flood-color="#281b53" flood-opacity=".38"/>
+    </filter>
+    <path id="band" d="M374 440 401 384C415 462 761 511 875 415L888 482C843 586 408 571 374 440Z"/>
+    <clipPath id="inlay"><use href="#band"/></clipPath>
+    <g id="gem" stroke-linejoin="round">
+      <path d="M-55 48-21-20 55-48 21 16Z" fill="url(#ice)" stroke="#202c69" stroke-width="5"/>
+      <path d="M-55 48 0-10 55-48 21 16Z" fill="#3355b5"/>
+      <path d="M-55 48 0-10 21 16Z" fill="#1e3886"/>
+      <path d="M-55 48-21-20 55-48 0-10Z" fill="#a3e4ff" fill-opacity=".56"/>
+      <path d="M-51 42-20-18 38-40-14-15 0-10Z" fill="#fff"/>
+    </g>
+  </defs>
+  <rect width="1254" height="1254" fill="url(#porcelain)"/>
+  <g id="mark">
+    <!-- The staff runs behind the hat. Its two ivory prongs frame the floating crystal. -->
+    <g filter="url(#lift)">
+      <g transform="translate(556 785) rotate(-29)" stroke="#251e31" stroke-width="3">
+        <rect y="-28" width="1160" height="56" fill="url(#wood)"/>
+        <path fill="url(#metal)" d="M550-30Q570 0 550 30H585Q606 0 585-30ZM694-30Q713 0 694 30H754Q774 0 754-30Z"/>
+        <path d="M724-30Q743 0 724 30" fill="none" opacity=".6"/>
+      </g>
+      <g stroke="#292331" stroke-width="5" stroke-linejoin="round">
+        <path fill="url(#metal)" d="M183 869Q225 807 234 775C240 755 295 770 326 730L430 752 361 800 333 798 287 824 280 847Q233 880 252 946Z"/>
+        <path fill="url(#wood)" d="M172 1040Q243 951 285 982L302 1015 213 1091Z"/>
+        <path fill="url(#silk)" d="M110 926Q98 903 137 887L212 857Q223 854 223 870L226 911Q240 934 266 954L269 980Q239 980 211 1048L221 1098Q221 1107 204 1109L163 1118Q151 1119 150 1082Q157 1012 138 963Z"/>
+        <path fill="url(#wood)" d="M485 916 476 871 491 837 581 770 699 838 657 877 624 932 559 960Z"/>
+        <path fill="url(#metal)" d="M487 854 514 810 627 830 652 866 626 923 573 949 563 931 618 911 638 870 614 840 520 827 506 852Z"/>
+        <path fill="url(#metal)" d="M477 876C454 807 615 868 579 949L564 953C590 891 490 831 477 876Z"/>
+        <path fill="url(#silk)" d="M221 1051Q249 1007 296 993Q384 1023 464 969L488 939 487 923 517 905 548 925 545 950 515 1041Q512 1054 494 1052Q373 1051 302 1088Q267 1074 232 1084Z"/>
+      </g>
+      <path fill="#fffbf1" d="M132 892 220 860 165 928 157 1076 150 956ZM224 1047 296 995Q386 1025 463 970L493 998 298 1056Z"/>
+      <path fill="#796579" opacity=".49" d="M116 926 141 963 154 1055 164 928 122 902ZM159 1080 207 1064 217 1102 159 1115ZM228 1057 280 1049 298 1056Q380 1020 495 1000L516 929 543 947 510 1046Q393 1042 302 1085L266 1074 230 1081ZM238 915 274 788 220 864Z"/>
+      <path fill="#fff6ee" d="M233 773 279 786 230 884 222 850ZM463 971 494 944 517 930 493 996Z"/>
+      <path fill="none" stroke="url(#metal)" stroke-width="8" d="M504 847 542 805M536 857 580 818M566 891 628 848"/>
+      <use href="#gem" transform="translate(385 886)"/>
+      <use href="#gem" transform="translate(310 953) scale(.23)"/>
+      <use href="#gem" transform="translate(460 821) scale(.22)"/>
+    </g>
+    <!-- Swept brim with a raised cream edge. -->
+    <g filter="url(#shadow)">
+      <path fill="url(#silk)" stroke="#8c788a" stroke-width="3" d="M419 342C260 357 70 421 81 552 88 651 175 723 297 742 517 771 585 874 817 858 1043 844 1247 719 1104 552Q1025 446 853 389Z"/>
+      <path fill="url(#brim)" d="M421 343C231 362 95 441 112 554 121 617 193 696 316 711 551 738 601 852 855 826 1056 805 1197 689 1070 535Q985 441 847 389Z"/>
+      <path fill="#776d90" opacity=".23" d="M136 603Q121 408 394 425L271 527Q412 410 629 497L770 602 701 658 757 703 500 595Q408 617 279 703 177 675 136 603Z"/>
+      <path fill="#100e19" opacity=".48" d="M386 432C220 511 494 601 756 611L938 624 1037 665Q951 609 888 486L992 518 874 459Z"/>
+      <path fill="#fff" opacity=".08" d="M277 702Q414 609 522 596 415 628 450 675L494 753Q410 720 277 702Z"/>
+    </g>
+    <!-- Soft bent crown, with the tip tucked back to the right. -->
+    <path fill="url(#velvet)" stroke="#211d2d" stroke-width="4" d="M354 475 418 343Q461 272 516 216L546 200C649 94 625 94 831 67Q895 55 970 158C1024 212 1044 228 1061 276 1084 336 1086 354 1072 385Q1067 392 1063 383L1040 338 1007 298Q939 276 912 256L893 260 846 294C883 345 893 336 868 384L899 517C865 655 390 626 354 475Z"/>
+    <path fill="#aaa0c6" opacity=".29" d="M418 344Q470 262 520 214L546 201Q638 109 663 102 588 167 510 318L516 219Q473 285 459 339L423 375Z"/>
+    <path fill="#17151e" opacity=".54" d="M585 391Q640 320 712 269Q728 257 748 268 808 300 866 346L880 341 868 388 804 427 718 380C695 375 581 404 585 391ZM847 296Q752 178 749 140 759 136 852 201L851 116 898 210 938 205 998 239 1003 208 1070 369 1010 298 911 255 892 260Z"/>
+    <path fill="#121119" d="M847 296 786 182 843 281Q861 218 852 139L888 211 860 273 889 259 936 226 905 253 1000 246 918 257 893 258ZM716 366 848 403 825 419Z"/>
+    <path fill="url(#silk)" d="M418 344C428 424 751 485 868 383L875 414C779 516 403 465 402 377ZM369 445C387 580 843 617 891 492L899 517C865 655 390 626 354 475Z"/>
+    <use href="#band" fill="url(#gold)"/>
+    <path clip-path="url(#inlay)" fill="none" stroke="#633922" stroke-opacity=".75" stroke-width="8" d="M366 438 400 394 397 491 460 441 500 540 571 475 640 565 708 478 780 551 823 455 874 508 880 421"/>
+    <path fill="#211a2f" opacity=".18" d="M737 601Q851 491 788 424L868 385 899 517Q884 571 737 601Z"/>
+  </g>
 </svg>
