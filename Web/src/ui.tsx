@@ -42,6 +42,7 @@ export function Dialog({
   useEffect(() => {
     const el = ref.current!
     el.showModal()
+    el.focus({ preventScroll: true })
     return () => el.close()
   }, [])
   return (

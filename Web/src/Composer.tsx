@@ -1,8 +1,12 @@
 import { Popover } from "./Popover"
-import { RotateCcw, Zap, Settings2 } from "lucide-react"
 import { useState, useEffect, useRef, useContext, type RefObject } from "react"
 import {
   ArrowUp,
+  RotateCcw,
+  Zap,
+  Settings2,
+  SlidersHorizontal,
+  ChevronRight,
   Plus,
   Square,
   X,
@@ -38,7 +42,7 @@ function useModels(s: Session) {
   return { models, error, setError }
 }
 
-function Generation({ s, settings }: { s: Session; settings: () => void }) {
+function Generation({ s, settings, phone = false }: { s: Session; settings: () => void; phone?: boolean }) {
   const { models, error, setError } = useModels(s)
   const { call } = useContext(Actions)
   const model = models.find((m) => m.id === s.model)
@@ -63,40 +67,48 @@ function Generation({ s, settings }: { s: Session; settings: () => void }) {
   }
   return (
     <>
-      <div className="effort-heading">
-        <Icon
-          label="Lowest effort"
-          icon={Zap}
-          disabled={!s.idle || busy || !efforts.length}
-          action={() => choose("effort", efforts[0])}
-        />
-        <div className="grow">
-          <strong>{level(current) || "Default"}</strong>
-          <label className="select-model">
-            <span className="truncate">{model?.name || s.model || "Model"}</span>
-            <ChevronDown size={12} />
-            <select
-              aria-label="Model"
-              value={s.model || ""}
-              disabled={!s.idle || busy || !models.length}
-              onChange={(e) => choose("model", e.target.value)}
-            >
-              {!model && <option value={s.model || ""}>{s.model || "Default"}</option>}
-              {models.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name}
-                </option>
-              ))}
-            </select>
-          </label>
+      {phone ? (
+        <button className="model-name" aria-label="Session settings" onClick={settings}>
+          <span className="truncate">{model?.name || s.model || "Model"}</span>
+          <span>{level(current)}</span>
+          <ChevronRight size={17} />
+        </button>
+      ) : (
+        <div className="effort-heading">
+          <Icon
+            label="Lowest effort"
+            icon={Zap}
+            disabled={!s.idle || busy || !efforts.length}
+            action={() => choose("effort", efforts[0])}
+          />
+          <div className="grow">
+            <strong>{level(current) || "Default"}</strong>
+            <label className="select-model">
+              <span className="truncate">{model?.name || s.model || "Model"}</span>
+              <ChevronDown size={12} />
+              <select
+                aria-label="Model"
+                value={s.model || ""}
+                disabled={!s.idle || busy || !models.length}
+                onChange={(e) => choose("model", e.target.value)}
+              >
+                {!model && <option value={s.model || ""}>{s.model || "Default"}</option>}
+                {models.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <Icon
+            label="Reset reasoning effort"
+            icon={RotateCcw}
+            disabled={!s.idle || busy || !model?.defaultEffort}
+            action={() => choose("effort", model?.defaultEffort)}
+          />
         </div>
-        <Icon
-          label="Reset reasoning effort"
-          icon={RotateCcw}
-          disabled={!s.idle || busy || !model?.defaultEffort}
-          action={() => choose("effort", model?.defaultEffort)}
-        />
-      </div>
+      )}
       {efforts.length > 1 && (
         <div className="effort-scale">
           <div
@@ -133,10 +145,12 @@ function Generation({ s, settings }: { s: Session; settings: () => void }) {
         </div>
       )}
       {error && <small className="error">{error}</small>}
-      <button onClick={settings}>
-        <Settings2 size={15} />
-        Session settings
-      </button>
+      {!phone && (
+        <button onClick={settings}>
+          <Settings2 size={15} />
+          Session settings
+        </button>
+      )}
     </>
   )
 }
@@ -326,12 +340,14 @@ async function encode(file: File) {
 }
 
 export function Composer({
+  phone,
   s,
   picker,
   empty,
   online,
   initialDraft,
 }: {
+  phone: boolean
   initialDraft: string
   s: Session
   picker: RefObject<HTMLInputElement | null>
@@ -391,11 +407,15 @@ export function Composer({
   }
   useEffect(() => {
     const el = input.current
-    if (el) {
+    if (!el) return
+    const resize = () => {
       el.style.height = "auto"
       el.style.height = el.scrollHeight + "px"
     }
-  }, [draft])
+    resize()
+    window.addEventListener("resize", resize)
+    return () => window.removeEventListener("resize", resize)
+  }, [draft, s.readOnly, phone])
   return (
     <footer className={"column " + (empty ? "empty" : "")}>
       {(s.turn || s.pending) && (
@@ -460,7 +480,7 @@ export function Composer({
             ref={input}
             rows={1}
             aria-label="Message"
-            placeholder={s.turn ? "Add a follow-up" : "Ask anything"}
+            placeholder={s.turn ? "Add a follow-up" : phone ? "Message" : "Ask anything"}
             value={draft}
             onChange={(e) => {
               setShow(true)
@@ -503,63 +523,81 @@ export function Composer({
               disabled={busy || images.length >= 3 || !s.features.includes("attachments")}
               action={() => picker.current?.click()}
             />
-            <button className="workspace" onClick={() => setSection("workspace")} title={s.directory}>
-              <Folder size={15} />
-              <span className="truncate">{folder(s.directory)}</span>
-            </button>
-            <button
-              className="workspace"
-              onClick={() => setSection("workspace")}
-              title={s.profile || s.mode || "Permissions"}
-            >
-              <ShieldCheck size={16} />
-              {s.plan ? "Plan" : ""}
-            </button>
-            {s.goal && <Icon icon={Target} label="Goal" action={() => setSection("goal")} />}
-            <Popover
-              className="model-status"
-              label="Model and reasoning"
-              trigger={
-                <>
-                  {s.context != null && <small title="Context usage">◔ {percent(s.context)}</small>}
-                  {s.weekly != null && (
-                    <small title="Weekly usage">
-                      <CalendarDays size={13} /> {percent(s.weekly)}
-                    </small>
+            {phone ? (
+              <Icon
+                icon={SlidersHorizontal}
+                label="Model and reasoning"
+                action={() => setSection("picker")}
+              />
+            ) : (
+              <>
+                <button className="workspace" onClick={() => setSection("workspace")} title={s.directory}>
+                  <Folder size={15} />
+                  <span className="truncate">{folder(s.directory)}</span>
+                </button>
+                <button
+                  className="workspace"
+                  onClick={() => setSection("workspace")}
+                  title={s.profile || s.mode || "Permissions"}
+                >
+                  <ShieldCheck size={16} />
+                  {s.plan ? "Plan" : ""}
+                </button>
+                {s.goal && <Icon icon={Target} label="Goal" action={() => setSection("goal")} />}
+                <Popover
+                  className="model-status"
+                  label="Model and reasoning"
+                  trigger={
+                    <>
+                      {s.context != null && <small title="Context usage">◔ {percent(s.context)}</small>}
+                      {s.weekly != null && (
+                        <small title="Weekly usage">
+                          <CalendarDays size={13} /> {percent(s.weekly)}
+                        </small>
+                      )}
+                      <span className="truncate">{s.model || "Model"}</span>
+                      <span>{level(s.effort)}</span>
+                    </>
+                  }
+                >
+                  {(close) => (
+                    <Generation
+                      s={s}
+                      settings={() => {
+                        close()
+                        setSection("generation")
+                      }}
+                    />
                   )}
-                  <span className="truncate">{s.model || "Model"}</span>
-                  <span>{level(s.effort)}</span>
-                </>
-              }
-            >
-              {(close) => (
-                <Generation
-                  s={s}
-                  settings={() => {
-                    close()
-                    setSection("generation")
-                  }}
-                />
-              )}
-            </Popover>
-            <button
-              className="submit icon"
-              disabled={!enabled}
-              aria-label={stop ? "Stop" : s.turn ? "Send follow-up" : "Send"}
-              onClick={submit}
-            >
-              {busy || s.pending ? (
-                <LoaderCircle className="spin" size={19} />
-              ) : stop ? (
-                <Square size={15} fill="currentColor" />
-              ) : (
-                <ArrowUp size={22} />
-              )}
-            </button>
+                </Popover>
+              </>
+            )}
+            {(!phone || hasDraft || stop || busy || s.pending) && (
+              <button
+                className="submit icon"
+                disabled={!enabled}
+                aria-label={stop ? "Stop" : s.turn ? "Send follow-up" : "Send"}
+                onClick={submit}
+              >
+                {busy || s.pending ? (
+                  <LoaderCircle className="spin" size={19} />
+                ) : stop ? (
+                  <Square size={15} fill="currentColor" />
+                ) : (
+                  <ArrowUp size={22} />
+                )}
+              </button>
+            )}
           </div>
         </div>
       )}
-      {section && <Controls s={s} section={section} close={() => setSection("")} />}
+      {section === "picker" ? (
+        <Dialog title="Model and reasoning" close={() => setSection("")}>
+          <Generation s={s} phone settings={() => setSection("generation")} />
+        </Dialog>
+      ) : (
+        section && <Controls s={s} section={section} close={() => setSection("")} />
+      )}
     </footer>
   )
 }

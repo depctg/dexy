@@ -1,6 +1,10 @@
+import { references } from "./references"
 import { memo, useContext, createContext, useState, useRef, useLayoutEffect, type ReactNode } from "react"
 import {
   ArrowDown,
+  Upload,
+  Globe,
+  Ellipsis,
   Check,
   ChevronRight,
   Copy,
@@ -27,6 +31,7 @@ import {
   type Call,
   type FileRef,
 } from "./types"
+import { Popover } from "./Popover"
 import { Icon, Timer } from "./ui"
 
 export const Actions = createContext<{
@@ -365,23 +370,101 @@ function Block({ m }: { m: Message }): ReactNode {
   }
 }
 
-const Entry = memo(function Entry({ row, hit }: { row: Row; hit: boolean }) {
+function ReplyActions({ row, phone }: { row: Row; phone: boolean }) {
+  const sources = phone
+    ? [
+        ...new Set(
+          references(row.message)
+            .map((file) => file.path)
+            .filter((url): url is string => !!url && /^https:\/\//i.test(url)),
+        ),
+      ]
+    : []
+  const share = async () => {
+    const text = messageText(row.message)
+    if (navigator.share) await navigator.share({ text }).catch(() => {})
+    else await navigator.clipboard.writeText(text)
+  }
+  return (
+    <div className="reply-tools">
+      <Icon
+        icon={Copy}
+        label="Copy reply"
+        action={() => navigator.clipboard.writeText(messageText(row.message))}
+      />
+      {phone && (
+        <>
+          <Icon icon={Upload} label="Share reply" action={share} />
+          <Popover className="reply-actions" label="Reply details" trigger={<Ellipsis size={18} />}>
+            {(close) => (
+              <div>
+                {row.duration != null && <div>Worked for {duration(row.duration)}</div>}
+                {row.time && new Date(row.time * 1000).toLocaleString()}
+                <button
+                  onClick={() => {
+                    navigator.clipboard.writeText(messageText(row.message))
+                    close()
+                  }}
+                >
+                  <Copy size={16} />
+                  Copy as Markdown
+                </button>
+              </div>
+            )}
+          </Popover>
+          {sources.length > 0 && (
+            <Popover
+              className="reply-sources"
+              label="Sources"
+              trigger={
+                <>
+                  <Globe size={15} />
+                  Sources
+                </>
+              }
+            >
+              {() =>
+                sources.map((url) => (
+                  <a key={url} href={url} target="_blank" rel="noopener noreferrer">
+                    {url}
+                  </a>
+                ))
+              }
+            </Popover>
+          )}
+        </>
+      )}
+    </div>
+  )
+}
+
+const Entry = memo(function Entry({ row, hit, phone }: { row: Row; hit: boolean; phone: boolean }) {
+  const [showTime, setShowTime] = useState(false)
+  const bubble = phone && row.role === "user" && row.message.kind === "text" && row.time != null
   return (
     <article
       className={(row.role === "user" ? "user" : row.final ? "final" : "activity") + (hit ? " hit" : "")}
     >
-      <Block m={row.message} />
-      {row.final && (
-        <div className="reply-tools">
-          <Icon
-            icon={Copy}
-            label="Copy reply"
-            action={() => navigator.clipboard.writeText(messageText(row.message))}
-          />
-        </div>
+      {phone && row.final && row.duration != null && row.duration >= 1 && row.message.kind !== "group" && (
+        <Disclosure label={"Worked for " + duration(row.duration)}>
+          <small>Finished {row.time ? clock(row.time) : "this turn"}</small>
+        </Disclosure>
       )}
+      {bubble && row.message.kind === "text" ? (
+        <button
+          className="plain"
+          aria-expanded={showTime}
+          title="Show sent time"
+          onClick={() => setShowTime(!showTime)}
+        >
+          {row.message.text}
+        </button>
+      ) : (
+        <Block m={row.message} />
+      )}
+      {row.final && <ReplyActions row={row} phone={phone} />}
       {row.interruption && row.message.kind !== "interruption" && <small>{row.interruption}</small>}
-      {(row.final || row.role === "user") && (
+      {((row.final && !phone) || (row.role === "user" && (!bubble || showTime))) && (
         <div className="time">
           {row.duration != null && "Worked for " + duration(row.duration) + "  "}
           {row.time && clock(row.time)}
@@ -392,12 +475,14 @@ const Entry = memo(function Entry({ row, hit }: { row: Row; hit: boolean }) {
 })
 
 export function Transcript({
+  phone,
   rows,
   earlier,
   loading,
   search,
   close,
 }: {
+  phone: boolean
   rows: Row[]
   earlier: boolean
   loading: boolean
@@ -493,20 +578,22 @@ export function Transcript({
             </button>
           )}
           {rows.map((row, i) => (
-            <Entry key={row.id} row={row} hit={match === i} />
+            <Entry key={row.id} row={row} phone={phone} hit={match === i} />
           ))}
         </div>
       </div>
       {away && (
-        <button
-          aria-label="Jump to latest"
-          className="latest icon"
-          onClick={() => {
-            ref.current!.scrollTop = ref.current!.scrollHeight
-          }}
-        >
-          <ArrowDown size={18} />
-        </button>
+        <div className="jump">
+          <button
+            aria-label="Jump to latest"
+            className="latest icon"
+            onClick={() => {
+              ref.current!.scrollTop = ref.current!.scrollHeight
+            }}
+          >
+            <ArrowDown size={18} />
+          </button>
+        </div>
       )}
     </>
   )

@@ -16,6 +16,8 @@
   --accent: light-dark(#1665cd, #78b0ff);
   --danger: light-dark(#bc293b, #ff7783);
   --top: env(safe-area-inset-top, 0px);
+  --right: env(safe-area-inset-right, 0px);
+  --left: env(safe-area-inset-left, 0px);
   --bottom: env(safe-area-inset-bottom, 0px);
   color: var(--text);
   background: var(--bg);
@@ -60,12 +62,16 @@ button {
   text-align: left;
   transition: background 0.14s;
 }
-button:hover:not(:disabled),
 button.active,
-.option:hover,
-.selected,
-.thread:hover {
+.selected {
   background: var(--hover);
+}
+@media (hover: hover) {
+  button:hover:not(:disabled),
+  .option:hover,
+  .thread:hover {
+    background: var(--hover);
+  }
 }
 button:disabled {
   opacity: 0.48;
@@ -160,7 +166,7 @@ button.submit:hover:not(:disabled) {
   display: flex;
   height: 100dvh;
   overflow: hidden;
-  padding: var(--top) env(safe-area-inset-right) var(--bottom) env(safe-area-inset-left);
+  padding: var(--top) var(--right) var(--bottom) var(--left);
 }
 header {
   height: 52px;
@@ -826,123 +832,6 @@ dd {
     font-size: 14px;
   }
 }
-@media (max-width: 900px) {
-  nav,
-  .files,
-  .scrim {
-    position: fixed;
-    z-index: 4;
-    inset: 0 auto 0 0;
-    padding: var(--top) 0 var(--bottom);
-    width: min(360px, 88vw);
-  }
-  .files {
-    inset: 0 0 0 auto;
-    border-radius: 20px 0 0 20px;
-    margin: 0;
-    max-height: 100%;
-    padding: calc(var(--top) + 14px) 12px var(--bottom);
-  }
-  .scrim {
-    display: block;
-    inset: 0;
-    z-index: 3;
-    background: #0005;
-    width: auto;
-  }
-  .top {
-    padding: 0 12px;
-    gap: 3px;
-    height: 60px;
-  }
-  .top > .icon {
-    box-shadow: 0 2px 14px #0001;
-    border: 1px solid var(--border);
-    background: var(--box);
-    width: 39px;
-    height: 39px;
-  }
-  .top > .title {
-    font-size: 16px;
-    font-weight: 550;
-  }
-  .chat:has(+ .scrim) .column,
-  .column {
-    width: min(768px, calc(100% - 28px));
-    margin-inline: auto;
-  }
-  footer {
-    padding-bottom: 9px;
-  }
-  .thread > .icon {
-    opacity: 1;
-  }
-  nav {
-    font-size: 16px;
-  }
-  .nav-list > button,
-  .thread > button:first-child {
-    height: 44px;
-  }
-  .brand {
-    font-size: 22px;
-  }
-  input:not([type="checkbox"]),
-  select {
-    font-size: 16px;
-  }
-  .welcome h1 {
-    font-size: 25px;
-  }
-  .composer {
-    border-radius: 25px;
-  }
-  .model-status small {
-    margin-right: 1px;
-  }
-  .model-status {
-    padding-inline: 3px;
-    gap: 4px;
-  }
-}
-@media (max-width: 550px) {
-  .tools {
-    gap: 1px;
-  }
-  .tools > button[aria-label="Goal"],
-  .model-status > svg,
-  .top > button[aria-label="Share chat"] {
-    display: none;
-  }
-  .model-status {
-    font-size: 13px;
-  }
-  .model-status small {
-    font-size: 11px;
-  }
-  .model-status span.truncate {
-    max-width: 32vw;
-  }
-  .composer {
-    padding: 5px;
-  }
-  .empty {
-    margin-bottom: 0 !important;
-    padding-bottom: 10px !important;
-  }
-  .welcome {
-    margin-block: auto;
-  }
-  .transcript {
-    padding-bottom: 14px;
-  }
-  .issue {
-    flex-wrap: wrap;
-  }
-  .app {
-    height: var(--screen, 100dvh);
-  }
-}
 .workspace {
   min-height: 36px;
   white-space: nowrap;
@@ -955,17 +844,6 @@ dd {
   margin: 0 8px;
   padding: 8px;
   gap: 10px;
-}
-@media (display-mode: standalone) {
-  .app {
-    height: var(--screen, 100dvh);
-  }
-  .top {
-    padding-top: 4px;
-  }
-  footer {
-    padding-bottom: 10px;
-  }
 }
 .composer > small {
   display: block;
@@ -980,12 +858,6 @@ dd {
   display: inline-flex;
   margin-left: 6px;
 }
-@media (max-width: 900px) {
-  .app {
-    height: var(--screen, 100dvh);
-  }
-}
-
 /* Menus stay beside their controls on both Duo displays. */
 .popup {
   background: light-dark(#fff, #2b2b2bf5);
@@ -1164,7 +1036,7 @@ dd {
   inset: 0;
   width: 100%;
   z-index: 6;
-  padding: var(--top) env(safe-area-inset-right) var(--bottom) env(safe-area-inset-left);
+  padding: var(--top) var(--right) var(--bottom) var(--left);
 }
 .app:has(.preview.expanded) > :is(main, nav) {
   visibility: hidden;
@@ -1181,13 +1053,13 @@ dd {
     display: none;
   }
 }
-@media (max-width: 900px) {
+@media (max-width: 900px), (max-width: 1024px) and (pointer: coarse) {
   .preview {
     position: fixed;
     inset: 0;
     width: 100%;
     z-index: 6;
-    padding: var(--top) env(safe-area-inset-right) var(--bottom) env(safe-area-inset-left);
+    padding: var(--top) var(--right) var(--bottom) var(--left);
     border: none;
   }
   .preview header {
@@ -1205,4 +1077,8 @@ dd {
   .popup > button {
     min-height: 44px;
   }
+}
+
+.profile-controls {
+  display: contents;
 }

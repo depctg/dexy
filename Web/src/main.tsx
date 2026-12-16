@@ -4,6 +4,11 @@ import { useCallback, useEffect, useMemo, useRef, useState, lazy, Suspense } fro
 import { createRoot } from "react-dom/client"
 import {
   Archive,
+  BriefcaseBusiness,
+  ChevronRight,
+  House,
+  Moon,
+  PanelsTopLeft,
   Bell,
   BellRing,
   Check,
@@ -38,12 +43,14 @@ import {
   type FileRef,
   type Thread,
 } from "./types"
+import { mobile, useViewport } from "./viewport"
 import "./style.css"
+import "./mobile.css"
 
 const Preview = lazy(() => import("./Preview"))
 type Page = { items: Thread[]; cursor?: string }
 type Selection = { thread?: string; archived?: boolean; title?: string; value?: string }
-const compact = () => matchMedia("(max-width: 900px)").matches
+const compact = () => mobile.matches
 const notificationKey = (target: string, id: string) => "alert." + target + "." + id
 const emptyPage = { items: [] }
 function App() {
@@ -69,6 +76,7 @@ function App() {
   const view = useRef(0),
     depth = useRef(0)
   const [generation, setGeneration] = useState(0)
+  const [phone, setPhone] = useState(compact)
   const [drawer, setDrawer] = useState(!compact()),
     [files, setFiles] = useState(innerWidth >= 1160)
   const [search, setSearch] = useState(false),
@@ -327,29 +335,15 @@ function App() {
     session?.turn,
     rows.some((r) => r.role),
   ])
+  useViewport(theme)
   useEffect(() => {
-    const viewport = window.visualViewport
-    if (!viewport) return
-    function resize() {
-      if (viewport?.scale === 1)
-        document.documentElement.style.setProperty("--screen", viewport.height + "px")
-    }
-    resize()
-    viewport.addEventListener("resize", resize)
-    return () => viewport.removeEventListener("resize", resize)
-  }, [])
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme
-    localStorage.theme = theme
-  }, [theme])
-  useEffect(() => {
-    const media = matchMedia("(max-width: 900px)")
     const resize = () => {
-      setDrawer(!media.matches)
+      setPhone(mobile.matches)
+      setDrawer(!mobile.matches)
       setFiles(innerWidth >= 1160)
     }
-    media.addEventListener("change", resize)
-    return () => media.removeEventListener("change", resize)
+    mobile.addEventListener("change", resize)
+    return () => mobile.removeEventListener("change", resize)
   }, [])
   useEffect(() => {
     function keys(event: KeyboardEvent) {
@@ -484,6 +478,21 @@ function App() {
     if (navigator.share) await navigator.share({ title: session?.title, text }).catch(() => {})
     else await navigator.clipboard.writeText(text)
   }
+  function toggleFiles() {
+    setFile(undefined)
+    setFiles(file ? true : !files)
+  }
+  const availability = !ready ? "Connecting" : online === false ? "Offline" : online ? "Online" : "Checking…"
+  const health = (
+    <i className={"dot " + (!ready ? "" : online === true ? "online" : online === false ? "offline" : "")} />
+  )
+  const newChat = (
+    <button className="new-chat" aria-label="New chat" onClick={() => open()}>
+      <SquarePen size={21} />
+      <span>New chat</span>
+    </button>
+  )
+  const chatSearch = <Icon icon={Search} label="Search chats" action={() => browse("Search chats")} />
   return (
     <Actions.Provider value={actions}>
       <div className="app">
@@ -491,27 +500,35 @@ function App() {
           <>
             <div className="scrim" onClick={() => setDrawer(false)} />
             <nav>
-              <header>
-                <button className="brand" onClick={() => setSheet("Settings")}>
-                  Dexy <ChevronDown size={14} />
-                </button>
-                <div className="grow" />
-                <Icon icon={Search} label="Search chats" action={() => browse("Search chats")} />
-                <Icon icon={PanelLeft} label="Close sidebar" action={() => setDrawer(false)} />
-              </header>
+              {!phone && (
+                <header>
+                  <button className="brand" onClick={() => setSheet("Settings")}>
+                    Dexy <ChevronDown size={14} />
+                  </button>
+                  <div className="grow" />
+                  {chatSearch}
+                  <Icon icon={PanelLeft} label="Close sidebar" action={() => setDrawer(false)} />
+                </header>
+              )}
               <div className="nav-list">
-                <button onClick={() => open()}>
-                  <SquarePen size={18} />
-                  New chat
-                </button>
+                {phone ? (
+                  <button onClick={() => setDrawer(false)}>
+                    <House size={23} />
+                    Home
+                  </button>
+                ) : (
+                  newChat
+                )}
                 <button onClick={() => browse("Projects")}>
                   <FolderOpen size={18} />
                   Projects
                 </button>
-                <button onClick={() => browse("All chats")}>
-                  <History size={18} />
-                  All chats
-                </button>
+                {!phone && (
+                  <button onClick={() => browse("All chats")}>
+                    <History size={18} />
+                    All chats
+                  </button>
+                )}
                 <button onClick={() => browse("Archives")}>
                   <Archive size={18} />
                   Archives
@@ -527,7 +544,13 @@ function App() {
                     ))}
                   </>
                 )}
-                <h4>Recent</h4>
+                {phone ? (
+                  <h4>
+                    <button onClick={() => browse("All chats")}>Chats</button>
+                  </h4>
+                ) : (
+                  <h4>Recent</h4>
+                )}
                 {history.items.map((t) => threadRow(t))}
                 {history.cursor && (
                   <button disabled={listing} onClick={() => load(false, history.cursor)}>
@@ -535,92 +558,166 @@ function App() {
                   </button>
                 )}
               </div>
-              <Popover
-                className="profile"
-                label="Profile and servers"
-                trigger={
-                  <>
-                    <span aria-hidden="true" className="avatar">
-                      {target?.name.slice(0, 2).toUpperCase() || "D"}
-                    </span>
-                    <span className="grow">
-                      {target?.name || "Dexy"}
-                      <small>
-                        <i
-                          className={
-                            "dot " + (online === true ? "online" : online === false ? "offline" : "")
-                          }
-                        />
-                        {!ready
-                          ? "Connecting"
-                          : online === false
-                            ? "Offline"
-                            : online
-                              ? "Online"
-                              : "Checking…"}
-                      </small>
-                    </span>
-                  </>
-                }
-              >
-                {(close) => (
-                  <>
-                    <div className="menu-label">Servers</div>
-                    {targets.map((t) => (
+              {phone && (
+                <div className="drawer-controls">
+                  <Icon icon={X} label="Close sidebar" action={() => setDrawer(false)} />
+                  {newChat}
+                </div>
+              )}
+              <div className="profile-controls">
+                {phone && chatSearch}
+                <Popover
+                  className="profile"
+                  label="Profile and servers"
+                  trigger={
+                    <>
+                      <span aria-hidden="true" className="avatar">
+                        {phone ? (
+                          <BriefcaseBusiness size={15} fill="currentColor" />
+                        ) : (
+                          target?.name.slice(0, 2).toUpperCase() || "D"
+                        )}
+                        {phone && health}
+                      </span>
+                      <span className="grow">
+                        {target?.name || "Dexy"}
+                        <small>
+                          {!phone && health}
+                          {availability}
+                        </small>
+                      </span>
+                    </>
+                  }
+                >
+                  {(close) => (
+                    <>
+                      <div className="menu-label">Servers</div>
+                      {targets.map((t) => (
+                        <button
+                          key={t.id}
+                          onClick={() => {
+                            close()
+                            switchTo(t.id)
+                          }}
+                        >
+                          <span aria-hidden="true" className="avatar">
+                            {t.name.slice(0, 2).toUpperCase()}
+                          </span>
+                          <span className="grow truncate">{t.name}</span>
+                          {t.id === target?.id && (
+                            <>
+                              {phone && <small>{availability}</small>}
+                              <Check size={17} />
+                            </>
+                          )}
+                        </button>
+                      ))}
+                      <hr />
                       <button
-                        key={t.id}
                         onClick={() => {
                           close()
-                          switchTo(t.id)
+                          setSheet("Settings")
                         }}
                       >
-                        <span aria-hidden="true" className="avatar">
-                          {t.name.slice(0, 2).toUpperCase()}
-                        </span>
-                        <span className="grow truncate">{t.name}</span>
-                        {t.id === target?.id && <Check size={17} />}
+                        <Settings2 size={18} />
+                        Settings
                       </button>
-                    ))}
-                    <hr />
-                    <button
-                      onClick={() => {
-                        close()
-                        setSheet("Settings")
-                      }}
-                    >
-                      <Settings2 size={18} />
-                      Settings
-                    </button>
-                    <Install />
-                  </>
-                )}
-              </Popover>
+                      <Install />
+                    </>
+                  )}
+                </Popover>
+              </div>
             </nav>
           </>
         )}
-        <main>
-          <header className="top">
-            {!drawer && (
-              <Icon icon={compact() ? Menu : PanelLeft} label="Open sidebar" action={() => setDrawer(true)} />
-            )}
-            <button className="title" onClick={() => setSheet("Settings")}>
-              <span className="truncate">{empty ? "Dexy" : displayTitle}</span>
-              <ChevronDown size={13} />
-            </button>
-            <div className="grow" />
-            <Icon icon={Search} label="Find in chat" action={() => setSearch(!search)} />
-            {alertButton}
-            {!empty && <Icon icon={Upload} label="Share chat" action={share} />}
-            <Icon
-              icon={ListFilter}
-              active={files && !file}
-              label="Outputs and sources"
-              action={() => {
-                setFile(undefined)
-                setFiles(file ? true : !files)
-              }}
-            />
-          </header>
+        <main inert={phone && drawer}>
+          {phone ? (
+            <header className="top">
+              <Icon icon={Menu} label="Open sidebar" action={() => setDrawer(true)} />
+              <button className="title" onClick={() => setSheet("Settings")}>
+                Work
+              </button>
+              <div className="chat-actions">
+                <Icon icon={SquarePen} label="New chat" action={() => open()} />
+                <Popover className="more" label="Chat menu" trigger={<Ellipsis size={23} />}>
+                  {(close) => (
+                    <>
+                      <div className="menu-label truncate">{displayTitle || "Dexy"}</div>
+                      <button
+                        onClick={() => {
+                          close()
+                          setSearch(!search)
+                        }}
+                      >
+                        <Search size={18} />
+                        Find in chat
+                      </button>
+                      {!empty && (
+                        <button
+                          onClick={() => {
+                            close()
+                            toggleFiles()
+                          }}
+                        >
+                          <ListFilter size={18} />
+                          Outputs and sources
+                        </button>
+                      )}
+                      {!empty && (
+                        <button
+                          onClick={() => {
+                            close()
+                            share()
+                          }}
+                        >
+                          <Upload size={18} />
+                          Share chat
+                        </button>
+                      )}
+                      <button
+                        disabled={!session?.id || session.archived}
+                        onClick={() => {
+                          close()
+                          toggleAlert()
+                        }}
+                      >
+                        {alert ? <BellRing size={18} /> : <Bell size={18} />}
+                        {alert ? "Disable turn alert" : "Notify when finished"}
+                      </button>
+                      <hr />
+                      <button
+                        onClick={() => {
+                          close()
+                          setSheet("Settings")
+                        }}
+                      >
+                        <Settings2 size={18} />
+                        Settings
+                      </button>
+                    </>
+                  )}
+                </Popover>
+              </div>
+            </header>
+          ) : (
+            <header className="top">
+              {!drawer && <Icon icon={PanelLeft} label="Open sidebar" action={() => setDrawer(true)} />}
+              <button className="title" onClick={() => setSheet("Settings")}>
+                <span className="truncate">{empty ? "Dexy" : displayTitle}</span>
+                <ChevronDown size={13} />
+              </button>
+              <div className="grow" />
+              <Icon icon={Search} label="Find in chat" action={() => setSearch(!search)} />
+              {alertButton}
+              {!empty && <Icon icon={Upload} label="Share chat" action={share} />}
+              <Icon
+                icon={ListFilter}
+                active={files && !file}
+                label="Outputs and sources"
+                action={toggleFiles}
+              />
+            </header>
+          )}
           <div className="content">
             <div className="chat">
               {error && (
@@ -648,6 +745,7 @@ function App() {
                 </div>
               ) : (
                 <Transcript
+                  phone={phone}
                   key={generation}
                   rows={rows}
                   earlier={!!session?.earlier}
@@ -672,6 +770,7 @@ function App() {
               )}
               {session && (
                 <Composer
+                  phone={phone}
                   initialDraft={offlineDraft}
                   key={"draft" + generation}
                   s={session}
@@ -719,49 +818,68 @@ function App() {
             </>
           ) : sheet === "Settings" ? (
             <>
-              <button className="option" onClick={() => setSheet("Servers")}>
-                {target?.name}
-                <ChevronDown size={16} />
-              </button>
-              <label className="option">
-                Appearance
-                <select value={theme} onChange={(e) => setTheme(e.target.value)}>
-                  {["system", "light", "dark"].map((t) => (
-                    <option key={t}>{t}</option>
-                  ))}
-                </select>
-              </label>
-              <label className="option">
-                Fold completed turn activities
-                <input
-                  type="checkbox"
-                  checked={fold}
-                  onChange={() => {
-                    localStorage.fold = String(!fold)
-                    setFold(!fold)
-                    if (session?.id) call("fold", { fold: !fold }).catch((e) => setError(e.message))
+              <div className="setting-group">
+                <div className="option">
+                  <BriefcaseBusiness size={19} />
+                  <span className="grow">Account</span>
+                  <span className="truncate">{session?.account || target?.name}</span>
+                </div>
+                <button className="option" onClick={() => setSheet("Servers")}>
+                  <RefreshCw size={18} />
+                  <span className="grow">Switch server</span>
+                  <ChevronRight size={17} />
+                </button>
+              </div>
+              <div className="setting-group">
+                <label className="option">
+                  <Moon size={19} />
+                  <span className="grow">Appearance</span>
+                  <select value={theme} onChange={(e) => setTheme(e.target.value)}>
+                    {["system", "light", "dark"].map((t) => (
+                      <option key={t} value={t}>
+                        {t[0].toUpperCase() + t.slice(1)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="option">
+                  <PanelsTopLeft size={19} />
+                  <span className="grow">Fold completed turn activities</span>
+                  <input
+                    type="checkbox"
+                    checked={fold}
+                    onChange={() => {
+                      localStorage.fold = String(!fold)
+                      setFold(!fold)
+                      if (session?.id) call("fold", { fold: !fold }).catch((e) => setError(e.message))
+                    }}
+                  />
+                </label>
+                <button className="option" disabled={!session?.id || session.archived} onClick={toggleAlert}>
+                  {alert ? <BellRing size={19} /> : <Bell size={19} />}
+                  <span className="grow">Notifications</span>
+                  {alert ? "On" : "Off"}
+                </button>
+              </div>
+              <div className="setting-group">
+                <button
+                  className="option"
+                  onClick={() => {
+                    setSheet("")
+                    load()
+                    if (session?.id) call("retry").catch((e) => setError(e.message))
+                    else open()
                   }}
-                />
-              </label>
-              <div className="option">{alertButton}Notify when this turn finishes</div>
-              <hr />
+                >
+                  <RefreshCw size={16} />
+                  <span className="grow">Reconnect</span>
+                </button>
+              </div>
               <AppStatus />
               <br />
               <small>
                 {version} {diagnostic}
               </small>
-              <button
-                className="option"
-                onClick={() => {
-                  setSheet("")
-                  load()
-                  if (session?.id) call("retry").catch((e) => setError(e.message))
-                  else open()
-                }}
-              >
-                <RefreshCw size={16} />
-                Reconnect
-              </button>
             </>
           ) : sheet === "Chat options" && context ? (
             <>
