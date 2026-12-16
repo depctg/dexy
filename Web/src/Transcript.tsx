@@ -16,6 +16,10 @@ import {
   Globe,
   Ellipsis,
   Check,
+  CircleAlert,
+  CircleCheck,
+  CircleDashed,
+  CircleX,
   ChevronRight,
   Copy,
   File,
@@ -143,16 +147,62 @@ export const RichText = memo(function RichText({ text }: { text: string }) {
     </div>
   )
 })
-function Disclosure({ label, children }: { label: ReactNode; children: ReactNode }) {
+function Disclosure({
+  label,
+  children,
+  className,
+}: {
+  label: ReactNode
+  children: ReactNode
+  className?: string
+}) {
   const [open, setOpen] = useState(false)
   return (
-    <details onToggle={(e) => setOpen(e.currentTarget.open)}>
+    <details className={className} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>
         {label}
         <ChevronRight size={15} />
       </summary>
       {open && <div className="details">{children}</div>}
     </details>
+  )
+}
+
+const runIcons = {
+  running: CircleDashed,
+  completed: CircleCheck,
+  failed: CircleAlert,
+  declined: CircleX,
+  interrupted: CircleX,
+}
+
+function CommandRun({ run }: { run: Extract<Message, { kind: "run" }> }) {
+  const Status = runIcons[run.status] ?? CircleDashed
+  return (
+    <Disclosure
+      className="run"
+      label={
+        <>
+          <strong>
+            <SquareTerminal size={16} />
+            Run
+          </strong>
+          <small className={run.status === "failed" ? "error" : undefined}>
+            <Status size={14} />
+            {run.status}
+          </small>
+          <code className="truncate">{run.summary}</code>
+        </>
+      }
+    >
+      <Code text={run.command} lang="bash" />
+      {run.output && <pre>{run.output}</pre>}
+      {run.exit != null ? (
+        <small>Exit code {run.exit}</small>
+      ) : (
+        run.status === "completed" && !run.output && <small>No output</small>
+      )}
+    </Disclosure>
   )
 }
 
@@ -241,23 +291,7 @@ function Block({ m }: { m: Message }): ReactNode {
     case "stream":
       return <div className="plain">{m.text}</div>
     case "run":
-      return (
-        <Disclosure
-          label={
-            <>
-              <SquareTerminal size={16} />
-              <span className="truncate">
-                {m.status === "running" ? "Running" : "Ran"} <code>{m.summary}</code>
-              </span>
-              <small>{m.status}</small>
-            </>
-          }
-        >
-          <Code text={m.command} lang="bash" />
-          {m.output && <pre>{m.output}</pre>}
-          {m.exit != null && <small>Exit code {m.exit}</small>}
-        </Disclosure>
-      )
+      return <CommandRun run={m} />
     case "reasoning":
       return (
         <Disclosure

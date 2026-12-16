@@ -409,34 +409,15 @@ async function encode(file: File) {
   }
 }
 
-export function Composer({
-  phone,
+function SessionTools({
   s,
-  picker,
-  empty,
-  online,
-  initialDraft,
+  phone,
+  setSection,
 }: {
-  phone: boolean
-  initialDraft: string
   s: Session
-  picker: RefObject<HTMLInputElement | null>
-  empty: boolean
-  online: boolean
+  phone: boolean
+  setSection: (value: string) => void
 }) {
-  const { call, error } = useContext(Actions)
-  const [section, setSection] = useState("")
-  const [draft, setDraft] = useState(initialDraft),
-    [images, setImages] = useState<string[]>([])
-  const [busy, setBusy] = useState(false),
-    [show, setShow] = useState(true)
-  const input = useRef<HTMLTextAreaElement>(null)
-  const commands =
-    show && draft.startsWith("/") && !/\s/.test(draft) && !images.length
-      ? s.commands.filter((c) => c.name.startsWith(draft.toLowerCase()) && (!s.turn || c.name === "/stop"))
-      : []
-  const hasDraft = !!draft.trim() || images.length > 0
-  const stop = !!s.turn && !hasDraft
   const model = (
     <>
       <span className="truncate">{s.model || "Model"}</span>
@@ -457,14 +438,75 @@ export function Composer({
       {phone && <ChevronsUpDown size={14} />}
     </button>
   )
+  return (
+    <>
+      {directory}
+      {s.goal && !phone && <Icon icon={Target} label="Goal" action={() => setSection("goal")} />}
+      <div className="status-controls">
+        {phone ? (
+          <button
+            className="model-status"
+            aria-label="Model and reasoning"
+            onClick={() => setSection("picker")}
+          >
+            {model}
+          </button>
+        ) : (
+          <Popover className="model-status" label="Model and reasoning" trigger={model}>
+            {(close) => (
+              <Generation
+                s={s}
+                settings={() => {
+                  close()
+                  setSection("generation")
+                }}
+              />
+            )}
+          </Popover>
+        )}
+        <WeeklyUsage s={s} />
+        <Protection s={s} settings={() => setSection("permissions")} />
+      </div>
+    </>
+  )
+}
+
+export function Composer({
+  phone,
+  s,
+  picker,
+  empty,
+  online,
+  offline,
+}: {
+  phone: boolean
+  offline: boolean
+  s?: Session
+  picker: RefObject<HTMLInputElement | null>
+  empty: boolean
+  online: boolean
+}) {
+  const { call, error } = useContext(Actions)
+  const [section, setSection] = useState("")
+  const [draft, setDraft] = useState(""),
+    [images, setImages] = useState<string[]>([])
+  const [busy, setBusy] = useState(false),
+    [show, setShow] = useState(true)
+  const input = useRef<HTMLTextAreaElement>(null)
+  const commands =
+    s && show && draft.startsWith("/") && !/\s/.test(draft) && !images.length
+      ? s.commands.filter((c) => c.name.startsWith(draft.toLowerCase()) && (!s.turn || c.name === "/stop"))
+      : []
+  const hasDraft = !!draft.trim() || images.length > 0
+  const stop = !!s?.turn && !hasDraft
   const enabled =
     online &&
-    s.connected &&
+    s?.connected &&
     !s.pending &&
     !busy &&
     (stop ? s.canStop : hasDraft && (s.idle || (!!s.turn && s.features.includes("steer"))))
   async function attach(files: File[]) {
-    if (!files.length || busy) return
+    if (!files.length || busy || !s?.features.includes("attachments")) return
     if (images.length + files.length > 3) return error("Attach up to three images")
     setBusy(true)
     try {
@@ -477,7 +519,7 @@ export function Composer({
     }
   }
   async function submit() {
-    if (!enabled) return
+    if (!enabled || !s) return
     setBusy(true)
     try {
       if (stop) await call("stop", { key: s.turn })
@@ -498,21 +540,21 @@ export function Composer({
   }
   return (
     <footer className={"column " + (empty ? "empty" : "")}>
-      {(s.turn || s.pending) && (
+      {(s?.turn || s?.pending) && (
         <div className="work">
           <LoaderCircle className="spin" size={15} />
           <span>{s.turn ? "Working" : "Starting"}</span> <Timer start={s.start} />
         </div>
       )}
-      {s.issue && (
+      {s?.issue && (
         <div className="issue">
           {s.issue} {s.readOnly && "Following saved history."}{" "}
           <button onClick={() => call("retry").catch((e) => error(e.message))}>Retry</button>
         </div>
       )}
-      {s.refreshFailed && <small>Couldn’t refresh saved messages. Retrying…</small>}
-      {s.notice && <div className="issue">{s.notice}</div>}
-      {s.readOnly ? (
+      {s?.refreshFailed && <small>Couldn’t refresh saved messages. Retrying…</small>}
+      {s?.notice && <div className="issue">{s.notice}</div>}
+      {s?.readOnly ? (
         <button className="pill" onClick={() => setSection("overview")}>
           {s.archived ? "Archived" : "Read only"} · Session details
         </button>
@@ -566,8 +608,16 @@ export function Composer({
             ref={input}
             rows={1}
             className="message"
-            aria-label="Message"
-            placeholder={s.turn ? "Add a follow-up" : phone ? "Ask Roxy" : "Ask anything"}
+            aria-label={offline && !s ? "Offline draft" : "Message"}
+            placeholder={
+              offline
+                ? "Draft a message while offline"
+                : s?.turn
+                  ? "Add a follow-up"
+                  : phone
+                    ? "Ask Roxy"
+                    : "Ask anything"
+            }
             value={draft}
             onChange={(e) => {
               setShow(true)
@@ -607,43 +657,17 @@ export function Composer({
             <Icon
               label="Add photos"
               icon={Plus}
-              disabled={busy || images.length >= 3 || !s.features.includes("attachments")}
+              disabled={busy || images.length >= 3 || !s?.features.includes("attachments")}
               action={() => picker.current?.click()}
             />
-            {directory}
-            {s.goal && !phone && <Icon icon={Target} label="Goal" action={() => setSection("goal")} />}
-            <div className="status-controls">
-              {phone ? (
-                <button
-                  className="model-status"
-                  aria-label="Model and reasoning"
-                  onClick={() => setSection("picker")}
-                >
-                  {model}
-                </button>
-              ) : (
-                <Popover className="model-status" label="Model and reasoning" trigger={model}>
-                  {(close) => (
-                    <Generation
-                      s={s}
-                      settings={() => {
-                        close()
-                        setSection("generation")
-                      }}
-                    />
-                  )}
-                </Popover>
-              )}
-              <WeeklyUsage s={s} />
-              <Protection s={s} settings={() => setSection("permissions")} />
-            </div>
+            {s && <SessionTools s={s} phone={phone} setSection={setSection} />}
             <button
               className="submit icon"
               disabled={!enabled}
-              aria-label={stop ? "Stop" : s.turn ? "Send follow-up" : "Send"}
+              aria-label={stop ? "Stop" : s?.turn ? "Send follow-up" : "Send"}
               onClick={submit}
             >
-              {busy || s.pending ? (
+              {busy || s?.pending ? (
                 <LoaderCircle className="spin" size={19} />
               ) : stop ? (
                 <Square size={15} fill="currentColor" />
@@ -654,13 +678,14 @@ export function Composer({
           </div>
         </div>
       )}
-      {section === "picker" ? (
-        <Dialog className="model-picker" title="Model and reasoning" close={() => setSection("")}>
-          <Generation s={s} phone settings={() => setSection("generation")} />
-        </Dialog>
-      ) : (
-        section && <Controls s={s} section={section} close={() => setSection("")} />
-      )}
+      {s &&
+        (section === "picker" ? (
+          <Dialog className="model-picker" title="Model and reasoning" close={() => setSection("")}>
+            <Generation s={s} phone settings={() => setSection("generation")} />
+          </Dialog>
+        ) : (
+          section && <Controls s={s} section={section} close={() => setSection("")} />
+        ))}
     </footer>
   )
 }

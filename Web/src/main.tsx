@@ -58,8 +58,7 @@ function App() {
   const [targets, setTargets] = useState<Backend[]>([]),
     [selected, setSelected] = useState<Backend>(),
     [target, setTarget] = useState<Backend>()
-  const [lost, setLost] = useState(!navigator.onLine),
-    [offlineDraft, setOfflineDraft] = useState("")
+  const [lost, setLost] = useState(!navigator.onLine)
   const [ready, setReady] = useState(false),
     [version, setVersion] = useState(""),
     [diagnostic, setDiagnostic] = useState("")
@@ -178,7 +177,6 @@ function App() {
       view.current++
       depth.current = 0
       selection.current = next
-      setOfflineDraft("")
       latest.current = undefined
       setGeneration((n) => n + 1)
       setSession(undefined)
@@ -398,7 +396,6 @@ function App() {
     setOnline(undefined)
     view.current++
     depth.current = 0
-    setOfflineDraft("")
     setFile(undefined)
     setSearch(false)
     setDiagnostic("")
@@ -767,31 +764,15 @@ function App() {
                   close={() => setSearch(false)}
                 />
               )}
-              {!session && lost && (
-                <footer className="column empty">
-                  <div className="composer offline-draft">
-                    <textarea
-                      aria-label="Offline draft"
-                      placeholder="Draft a message while offline"
-                      rows={4}
-                      value={offlineDraft}
-                      onChange={(e) => setOfflineDraft(e.target.value)}
-                    />
-                    <small>Kept in this window until you reconnect. Nothing will send automatically.</small>
-                  </div>
-                </footer>
-              )}
-              {session && (
-                <Composer
-                  phone={phone}
-                  initialDraft={offlineDraft}
-                  key={"draft" + generation}
-                  s={session}
-                  picker={picker}
-                  online={ready}
-                  empty={empty && !search}
-                />
-              )}
+              <Composer
+                phone={phone}
+                key={"draft" + generation}
+                s={session}
+                picker={picker}
+                online={ready}
+                offline={lost}
+                empty={empty && !search}
+              />
             </div>
             {files && !file && !empty && (
               <>

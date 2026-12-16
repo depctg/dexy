@@ -431,6 +431,37 @@ summary:hover {
 details[open] > summary > svg:last-child {
   transform: rotate(90deg);
 }
+.run {
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--tint);
+}
+.run > summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  row-gap: 4px;
+  padding: 0;
+}
+.run > summary strong,
+.run > summary small {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  text-transform: capitalize;
+}
+.run > summary strong {
+  color: var(--accent);
+  font-weight: 600;
+}
+.run > summary code {
+  grid-area: 2 / 1 / auto / -1;
+  font-size: 0.94em;
+}
+.run > .details {
+  padding: 0;
+  border: none;
+}
 .details {
   padding-left: 14px;
   border-left: 2px solid var(--border);
@@ -886,10 +917,6 @@ dd {
   margin: 0 8px;
   padding: 8px;
   gap: 10px;
-}
-.composer > small {
-  display: block;
-  padding: 4px 12px 8px;
 }
 .reply-tools {
   display: inline-flex;

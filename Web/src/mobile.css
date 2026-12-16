@@ -1,3 +1,11 @@
+/* A registered length lets the browser recompute this comparison whenever
+   either safe inset changes, even if the viewport size stays the same. */
+@property --toolbar-shortfall {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
 /* The layout is shared by the app, portaled popovers and native dialogs. */
 @scope (:root[data-compact]) {
   :scope {
@@ -15,11 +23,11 @@
     font-size: 17px;
     -webkit-tap-highlight-color: transparent;
   }
-  @media (display-mode: standalone) {
-    :scope {
-      /* Start with the full standalone window and apply each WebKit inset once. */
-      --window: 100lvh;
-    }
+  #root {
+    container-name: viewport;
+    --toolbar-shortfall: max(0px, var(--control) + var(--left) - var(--right));
+    --side-center: calc((var(--right) + var(--compact-gutter)) / 2);
+    --side-start: clamp(174px, 32dvh, 280px);
   }
   :scope[data-accessory] {
     --bottom-gap: calc(var(--bottom) + var(--compact-gutter));
@@ -31,8 +39,8 @@
   }
   .app {
     position: fixed;
-    inset: var(--keyboard-top, 0px) 0 auto;
-    height: var(--keyboard-height, var(--window));
+    inset: var(--keyboard-top, 0px) 0 0;
+    height: var(--keyboard-height, auto);
     padding-bottom: 0;
     padding-top: 0;
   }
@@ -125,15 +133,14 @@
   }
   .transcript {
     padding-top: calc(var(--top-gap) + 60px);
-    padding-bottom: calc(100px + var(--bottom-gap));
+    padding-bottom: var(--gutter);
   }
   .find ~ .scroll .transcript,
   .banner ~ .scroll .transcript {
     padding-top: 8px;
   }
   .scroll {
-    margin-bottom: calc(-64px - var(--bottom-gap));
-    scroll-padding-block: calc(var(--top-gap) + 64px) calc(64px + var(--bottom-gap));
+    scroll-padding-block: calc(var(--top-gap) + var(--control)) var(--compact-gutter);
   }
   .chat:not(:has(.find, .banner)) .scroll {
     mask-image: linear-gradient(transparent, black calc(var(--top-gap) + 50px));
@@ -383,11 +390,7 @@
   }
   .composer:is(
     [data-draft],
-    :has(
-      textarea.message:focus,
-      .status-controls [aria-expanded="true"],
-      .status-controls :focus-visible
-    )
+    :has(textarea.message:focus, .status-controls [aria-expanded="true"], .status-controls :focus-visible)
   ) {
     margin-top: 46px;
     margin-inline: calc(-1 * var(--compact-gutter));
@@ -395,7 +398,6 @@
     padding: 1px 2px 2px;
     textarea {
       text-align: left;
-      min-height: var(--input-size);
       padding: 14px 14px 15px;
       grid-column: 1/-1;
       grid-row: 2;
@@ -431,18 +433,6 @@
   }
   [data-keyboard] .attachments {
     padding-block: 5px;
-  }
-  .composer > small,
-  .offline-draft textarea {
-    grid-column: 1/-1;
-  }
-  .offline-draft textarea {
-    grid-row: 2;
-    text-align: left;
-    padding: 10px 16px;
-  }
-  .composer > small {
-    grid-row: 3;
   }
   .suggestions {
     max-height: min(35dvh, calc(var(--keyboard-height, 100dvh) - 100% - var(--bottom-gap)));
@@ -724,101 +714,100 @@
   dialog .effort-scale input[type="range"] {
     padding: 0 4px;
   }
-}
 
-/* A standalone narrow window with a separate trailing status column.
-   The right inset reserves that column for the full conversation. */
-:root[data-side] {
-  --side-center: calc((var(--right) + var(--compact-gutter)) / 2);
-  --side-start: clamp(174px, 32lvh, 280px);
-}
-[data-side] .top {
-  left: 0;
-  right: 0;
-  justify-content: center;
-}
-[data-side] .top::before {
-  content: "";
-  position: absolute;
-  inset: calc(-1 * var(--top-gap)) 0 -14px;
-  backdrop-filter: blur(8px);
-  mask-image: linear-gradient(black 62%, transparent);
-  pointer-events: none;
-  z-index: -1;
-}
-[data-side] .top .title {
-  display: flex;
-  font-size: 17px;
-  font-weight: 500;
-}
-[data-side] .top > .icon,
-[data-side] .chat-actions,
-[data-side] .drawer-controls,
-[data-side] .profile-controls,
-[data-side] dialog.app-settings header {
-  position: fixed;
-  inset: var(--side-start) calc(var(--side-center) - var(--control) / 2) auto auto;
-  flex-direction: column;
-  gap: 12px;
-  transform: none;
-}
-[data-side] .chat-actions {
-  top: calc(var(--side-start) + var(--control) + var(--compact-gutter));
-  gap: 6px;
-}
-[data-side] .nav-actions {
-  display: contents;
-}
-[data-side] .drawer-controls {
-  display: flex;
-}
-[data-side] .drawer-controls > .icon {
-  position: static;
-}
-[data-side] .drawer-controls .new-chat {
-  width: var(--control);
-  padding: 0;
-}
-[data-side] .drawer-controls .new-chat span {
-  display: none;
-}
-[data-side] .profile-controls {
-  position: absolute;
-  height: auto;
-  top: auto;
-  bottom: var(--bottom-gap);
-  flex-direction: column-reverse;
-  gap: 6px;
-}
-[data-side] .column:not(footer) {
-  width: calc(100% - 30px);
-  margin-left: 24px;
-  margin-right: 6px;
-}
-[data-side] dialog.app-settings .sheet {
-  padding: 22px calc(var(--right) - 9px) var(--bottom-gap) 16px;
-}
-[data-side] dialog.app-settings header {
-  padding: 0;
-}
-[data-side] dialog.app-settings header strong {
-  display: none;
-}
-[data-side] dialog:not(.model-picker, .app-settings) {
-  margin-inline: 10px auto;
-  width: calc(100% - var(--right) - 12px);
-}
-[data-side] .files {
-  right: var(--right);
-  min-width: 0;
-  width: calc(100% - var(--right) - 36px);
-}
-[data-keyboard][data-side] .top {
-  display: none;
-}
-[data-keyboard][data-side] .transcript {
-  padding-top: 12px;
-}
-[data-keyboard][data-side] .chat .scroll {
-  mask-image: none;
+  /* A trailing system strip can host a control only when the right inset
+   exceeds the left by at least one control width. Symmetric insets (such
+   as a phone rotated to landscape) keep the normal horizontal toolbar. */
+  @container viewport style(--toolbar-shortfall: 0px) {
+    .top {
+      left: 0;
+      right: 0;
+      justify-content: center;
+    }
+    .top::before {
+      content: "";
+      position: absolute;
+      inset: calc(-1 * var(--top-gap)) 0 -14px;
+      backdrop-filter: blur(8px);
+      mask-image: linear-gradient(black 62%, transparent);
+      pointer-events: none;
+      z-index: -1;
+    }
+    .top .title {
+      display: flex;
+      font-size: 17px;
+      font-weight: 500;
+    }
+    .top > .icon,
+    .chat-actions,
+    .drawer-controls,
+    .profile-controls,
+    dialog.app-settings header {
+      position: fixed;
+      inset: var(--side-start) calc(var(--side-center) - var(--control) / 2) auto auto;
+      flex-direction: column;
+      gap: 12px;
+      transform: none;
+    }
+    .chat-actions {
+      top: calc(var(--side-start) + var(--control) + var(--compact-gutter));
+      gap: 6px;
+    }
+    .nav-actions {
+      display: contents;
+    }
+    .drawer-controls {
+      display: flex;
+    }
+    .drawer-controls > .icon {
+      position: static;
+    }
+    .drawer-controls .new-chat {
+      width: var(--control);
+      padding: 0;
+    }
+    .drawer-controls .new-chat span {
+      display: none;
+    }
+    .profile-controls {
+      position: absolute;
+      height: auto;
+      top: auto;
+      bottom: var(--bottom-gap);
+      flex-direction: column-reverse;
+      gap: 6px;
+    }
+    .column:not(footer) {
+      width: calc(100% - 30px);
+      margin-left: 24px;
+      margin-right: 6px;
+    }
+    dialog.app-settings .sheet {
+      padding: 22px calc(var(--right) - 9px) var(--bottom-gap) 16px;
+    }
+    dialog.app-settings header {
+      padding: 0;
+    }
+    dialog.app-settings header strong {
+      display: none;
+    }
+    dialog:not(.model-picker, .app-settings) {
+      margin-inline: 10px auto;
+      width: calc(100% - var(--right) - 12px);
+    }
+    .files {
+      right: var(--right);
+      min-width: 0;
+      width: calc(100% - var(--right) - 36px);
+    }
+    [data-keyboard] .top {
+      display: none;
+    }
+    [data-keyboard] .transcript {
+      padding-top: 12px;
+    }
+    [data-keyboard] .chat .scroll {
+      mask-image: none;
+    }
+  }
 }

@@ -71,34 +71,23 @@ export function useViewport(theme: string) {
         root.style.removeProperty("--keyboard-top")
       }
     }
-    // Measure the space WebKit actually reserves. Safari tabs may already
-    // exclude it, while a standalone window can expose it as a side inset.
-    const app = document.querySelector<HTMLElement>(".app")!
-    const observer = new ResizeObserver(() => {
-      const style = getComputedStyle(app)
-      const side = parseFloat(style.paddingRight) - parseFloat(style.paddingLeft)
-      const toolbar = app.querySelector("header.top")
-      root.toggleAttribute("data-side", !!toolbar && side >= parseFloat(getComputedStyle(toolbar).height))
-      keyboard()
-    })
-    observer.observe(app)
-    viewport?.addEventListener("resize", keyboard)
-    viewport?.addEventListener("scroll", keyboard)
-    window.addEventListener("scroll", keyboard)
-    document.addEventListener("focusin", keyboard)
-    document.addEventListener("focusout", keyboard)
+    const listeners = new AbortController()
+    const { signal } = listeners
+    viewport?.addEventListener("resize", keyboard, { signal })
+    viewport?.addEventListener("scroll", keyboard, { signal })
+    window.addEventListener("scroll", keyboard, { signal })
+    window.addEventListener("resize", keyboard, { signal })
+    window.addEventListener("pageshow", keyboard, { signal })
+    document.addEventListener("focusin", keyboard, { signal })
+    document.addEventListener("focusout", keyboard, { signal })
+    keyboard()
     return () => {
-      observer.disconnect()
-      for (const attr of ["data-compact", "data-keyboard", "data-accessory", "data-side"]) {
-        root.removeAttribute(attr)
-      }
+      listeners.abort()
+      root.removeAttribute("data-compact")
+      root.removeAttribute("data-accessory")
+      root.removeAttribute("data-keyboard")
       root.style.removeProperty("--keyboard-height")
       root.style.removeProperty("--keyboard-top")
-      viewport?.removeEventListener("resize", keyboard)
-      viewport?.removeEventListener("scroll", keyboard)
-      window.removeEventListener("scroll", keyboard)
-      document.removeEventListener("focusin", keyboard)
-      document.removeEventListener("focusout", keyboard)
     }
   }, [phone])
   return mode

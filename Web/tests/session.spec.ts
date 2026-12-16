@@ -347,10 +347,14 @@ test("phone composer stays at the bottom with a draft through keyboard and Duo p
   const chat = p.getByLabel("Message", { exact: true })
   const box = p.locator(".composer")
   await p.setViewportSize({ width: 466, height: 678 })
-  await expect(p.locator("html")).toHaveAttribute("data-side", "")
   await expect.poll(() => box.boundingBox()).toMatchObject({ x: 24, y: 598, width: 334, height: 46 })
   const menu = button(p, "Open sidebar")
-  expect((await menu.boundingBox())!.x).toBeGreaterThan(382)
+  await expect.poll(async () => (await menu.boundingBox())!.x).toBeGreaterThan(382)
+  // A pose change can move the safe area without changing the content width.
+  const symmetric = await p.addStyleTag({ content: ":root {--left:42px;--right:42px}" })
+  await expect.poll(async () => (await menu.boundingBox())!.x).toBeLessThan(100)
+  await symmetric.evaluate((el) => el.parentNode?.removeChild(el))
+  await expect.poll(async () => (await menu.boundingBox())!.x).toBeGreaterThan(382)
   await expect(button(p, "Send")).toBeVisible()
   await expect(button(p, "Send")).toBeDisabled()
   await expect(p.locator(".status-controls")).toBeHidden()
@@ -603,4 +607,99 @@ test("copy and share offer selectable text without secure browser APIs", async (
   await expect(selection).toHaveValue(/Dexy rich text fixture/)
   await p.mouse.click(3, 3)
   await expect(selection).toHaveCount(0)
+})
+
+test("a pending first connection keeps the same draft field", async ({ page: p }) => {
+  let release: (() => void) | undefined
+  await p.routeWebSocket("**/ws", (ws) => {
+    const backend = ws.connectToServer()
+    backend.onMessage((raw) => {
+      const packet = JSON.parse(String(raw))
+      if (packet.result?.items?.[0]?.name === "Workspace") release = () => ws.send(raw)
+      else ws.send(raw)
+    })
+  })
+  await p.reload()
+  const input = p.getByLabel("Message", { exact: true })
+  await expect.poll(() => !!release).toBe(true)
+  await expect(button(p, "Send")).toBeDisabled()
+  await input.fill("Keep my unsent message")
+  const field = await input.elementHandle()
+  release!()
+  await expect(button(p, "Send")).toBeEnabled()
+  await expect(input).toHaveValue("Keep my unsent message")
+  expect(await field!.evaluate((node) => node.isConnected)).toBe(true)
+  await expect(p.locator(".user")).toHaveCount(0)
+})
+
+test("long runs stay two lines and leave the composer visible", async ({ page: p, isMobile }) => {
+  const command = "example-tool " + "a-very-long-argument".repeat(24)
+  await p.routeWebSocket("**/ws", (ws) => {
+    const backend = ws.connectToServer()
+    backend.onMessage((raw) => {
+      const packet = JSON.parse(String(raw))
+      if (packet.event === "state" && packet.state.connected) {
+        packet.reset = true
+        packet.rows = ["running", "completed", "failed", "declined", "interrupted"].map((status, id) => ({
+          id: String(id),
+          final: false,
+          message: { kind: "run", command, summary: command, status, output: "Example output", exit: 0 },
+        }))
+      }
+      ws.send(JSON.stringify(packet))
+    })
+  })
+  await p.reload()
+  await p.emulateMedia({ colorScheme: "dark" })
+  const runs = p.locator("details.run")
+  await expect(runs).toHaveCount(5)
+  for (const [width, height, right] of isMobile
+    ? [
+        [466, 678, 84],
+        [669, 951, 0],
+        [951, 669, 84],
+        [382, 580, 0],
+        [466, 678, 84],
+      ]
+    : [
+        [1025, 700, 0],
+        [1456, 860, 0],
+      ]) {
+    await p.setViewportSize({ width, height })
+    await p.addStyleTag({ content: ":root {--right:" + right + "px;--bottom:34px}" })
+    await expect(button(p, "Send")).toBeInViewport({ ratio: 1 })
+    const summary = runs.nth(1).locator("summary")
+    await expect(summary.locator("small")).toHaveText("completed")
+    expect(
+      await summary.evaluate((el) => {
+        const label = el.querySelector("strong")!.getBoundingClientRect()
+        const status = el.querySelector("small")!.getBoundingClientRect()
+        const command = el.querySelector("code")!
+        return (
+          status.top < label.bottom &&
+          command.getBoundingClientRect().top >= status.bottom &&
+          status.width > status.height &&
+          command.scrollWidth > command.clientWidth &&
+          el.scrollWidth <= el.clientWidth + 1
+        )
+      }),
+    ).toBe(true)
+    expect(
+      await p
+        .locator(".scroll")
+        .evaluate(
+          (el) =>
+            el.getBoundingClientRect().bottom <=
+            document.querySelector(".composer")!.getBoundingClientRect().top + 1,
+        ),
+    ).toBe(true)
+    if (isMobile)
+      await expect
+        .poll(async () => (await button(p, "Open sidebar").boundingBox())!.x >= width - right)
+        .toBe(right > 0)
+  }
+  await runs.nth(1).locator("summary").click()
+  await expect(runs.nth(1).locator("pre code")).toHaveText(command)
+  await expect(runs.nth(1)).toContainText("Example output")
+  await expect(runs.nth(1)).toContainText("Exit code 0")
 })

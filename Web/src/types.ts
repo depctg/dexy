@@ -73,7 +73,14 @@ export type Message =
   | { kind: "code"; text: string; diff: boolean }
   | { kind: "group"; items: Message[] }
   | { kind: "activities"; rows: Row[] }
-  | { kind: "run"; command: string; summary: string; status: string; output?: string; exit?: number }
+  | {
+      kind: "run"
+      command: string
+      summary: string
+      status: "running" | "completed" | "failed" | "declined" | "interrupted"
+      output?: string
+      exit?: number
+    }
   | { kind: "reasoning"; steps: string[]; running: boolean; start?: number; duration?: number }
   | { kind: "edits"; batches: { changes: Change[]; output?: string; status: string }[] }
   | { kind: "detail"; title: string; category: string; summary?: string; body?: Message }
