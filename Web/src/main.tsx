@@ -45,6 +45,7 @@ function App() {
     targets,
     target,
     switchTo,
+    reconnect,
     ready,
     online,
     lost,
@@ -600,9 +601,7 @@ function App() {
                   className="option"
                   onClick={() => {
                     setSheet("")
-                    load()
-                    if (session?.id) call("retry").catch((e) => setError(e.message))
-                    else open()
+                    reconnect()
                   }}
                 >
                   <RefreshCw size={16} />

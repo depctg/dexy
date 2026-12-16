@@ -30,6 +30,7 @@ export function useChat() {
   const view = useRef(0),
     depth = useRef(0)
   const [generation, setGeneration] = useState(0)
+  const [reconnectAttempt, setReconnectAttempt] = useState(0)
 
   const [alert, setAlert] = useState(false)
   const resetChat = useCallback((next: Selection = {}) => {
@@ -98,6 +99,17 @@ export function useChat() {
     call("open", { view: view.current, ...next, fold: localStorage.fold === "true" }).catch((e) =>
       setError(e.message),
     )
+  }
+  function reconnect() {
+    if (!ready || !latest.current?.id) {
+      // A stalled handshake has no live session to retry. Restart the
+      // connection without changing the selected chat or its draft.
+      setReady(false)
+      setReconnectAttempt((n) => n + 1)
+      return
+    }
+    load()
+    call("retry").catch((e) => setError(e.message))
   }
   function switchTo(id: string) {
     const next = targets.find((t) => t.id === id)
@@ -240,7 +252,7 @@ export function useChat() {
       connection.current?.ws.close()
       connection.current = null
     }
-  }, [selected, call, load, resetTarget])
+  }, [selected, reconnectAttempt, call, load, resetTarget])
   useEffect(() => {
     if (!session?.connected || !session.id || !rows.some((r) => r.role) || session.archived) return
     const id = session.id
@@ -281,19 +293,23 @@ export function useChat() {
     setAlert(!alert)
   }
   async function manage(op: "archive" | "delete", thread: string) {
+    const client = connection.current
+    const token = view.current
     try {
       await call(op, { thread })
-      if (thread === session?.id) open()
+      if (client !== connection.current) return
+      if (view.current === token && thread === latest.current?.id) open()
       load()
       setArchives(emptyPage)
     } catch (e) {
-      setError((e as Error).message)
+      if (client === connection.current) setError((e as Error).message)
     }
   }
   return {
     targets,
     target,
     switchTo,
+    reconnect,
     ready,
     online,
     lost,

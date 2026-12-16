@@ -171,11 +171,11 @@ function CommandRun({ run }: { run: Extract<Message, { kind: "run" }> }) {
             <SquareTerminal size={16} />
             Run
           </strong>
+          <code className="truncate">{run.summary}</code>
           <small className={run.status === "failed" ? "error" : undefined}>
             <Status size={14} />
             {run.status}
           </small>
-          <code className="truncate">{run.summary}</code>
         </>
       }
     >

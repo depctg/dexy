@@ -438,8 +438,7 @@ details[open] > summary > svg:last-child {
 }
 .run > summary {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  row-gap: 4px;
+  grid-template-columns: max-content minmax(0, 1fr) max-content auto;
   padding: 0;
 }
 .run > summary strong,
@@ -455,7 +454,6 @@ details[open] > summary > svg:last-child {
   font-weight: 600;
 }
 .run > summary code {
-  grid-area: 2 / 1 / auto / -1;
   font-size: 0.94em;
 }
 .run > .details {

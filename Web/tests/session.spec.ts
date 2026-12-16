@@ -632,7 +632,62 @@ test("a pending first connection keeps the same draft field", async ({ page: p }
   await expect(p.locator(".user")).toHaveCount(0)
 })
 
-test("long runs stay two lines and leave the composer visible", async ({ page: p, isMobile }) => {
+test("manual reconnect during the first handshake keeps the draft", async ({ page: p }) => {
+  let attempts = 0
+  await p.routeWebSocket("**/ws", (ws) => {
+    if (++attempts > 1) ws.connectToServer()
+  })
+  await p.reload()
+  const input = p.getByLabel("Message", { exact: true })
+  await input.fill("Waiting for the server")
+  await expect(button(p, "Send")).toBeDisabled()
+  await settings(p)
+  await button(p, "Reconnect").click()
+  await expect(button(p, "Send")).toBeEnabled()
+  await expect(input).toHaveValue("Waiting for the server")
+  expect(attempts).toBe(2)
+})
+
+test("a late archive response leaves a newer chat and draft intact", async ({ page: p, isMobile }) => {
+  let release: (() => void) | undefined
+  let refreshed = false
+  await p.routeWebSocket("**/ws", (ws) => {
+    const backend = ws.connectToServer()
+    let archive: number | undefined
+    ws.onMessage((raw) => {
+      const { op, id } = JSON.parse(String(raw))
+      if (op === "archive") archive = id
+      if (op === "list" && release) refreshed = true
+      backend.send(raw)
+    })
+    backend.onMessage((raw) => {
+      const { id } = JSON.parse(String(raw))
+      if (archive && archive === id) release = () => ws.send(raw)
+      else ws.send(raw)
+    })
+  })
+  await p.reload()
+  const title = "Archive while switching " + Date.now()
+  await send(p, title)
+  await expect(p.locator(".final")).toBeVisible()
+  if (isMobile) await button(p, "Open sidebar").click()
+  await button(p, "Options for " + title).click()
+  await button(p, "Archive").click()
+  await expect.poll(() => !!release).toBe(true)
+  await button(p, "New chat").first().click()
+  const input = p.getByLabel("Message", { exact: true })
+  await input.fill("Draft in the new chat")
+  await expect(button(p, "Send")).toBeEnabled()
+  release!()
+  await expect.poll(() => refreshed).toBe(true)
+  await expect(input).toHaveValue("Draft in the new chat")
+  await expect(button(p, "Send")).toBeEnabled()
+})
+
+test("long runs keep their entire status on one line and leave the composer visible", async ({
+  page: p,
+  isMobile,
+}) => {
   const command = "example-tool " + "a-very-long-argument".repeat(24)
   await p.routeWebSocket("**/ws", (ws) => {
     const backend = ws.connectToServer()
@@ -668,22 +723,35 @@ test("long runs stay two lines and leave the composer visible", async ({ page: p
     await p.setViewportSize({ width, height })
     await p.addStyleTag({ content: ":root {--right:" + right + "px;--bottom:34px}" })
     await expect(button(p, "Send")).toBeInViewport({ ratio: 1 })
-    const summary = runs.nth(1).locator("summary")
-    await expect(summary.locator("small")).toHaveText("completed")
-    expect(
-      await summary.evaluate((el) => {
+    await expect(runs.locator("summary small")).toHaveText([
+      "running",
+      "completed",
+      "failed",
+      "declined",
+      "interrupted",
+    ])
+    const fits = await runs.locator("summary").evaluateAll((rows) =>
+      rows.every((el) => {
         const label = el.querySelector("strong")!.getBoundingClientRect()
-        const status = el.querySelector("small")!.getBoundingClientRect()
+        const status = el.querySelector("small")!
         const command = el.querySelector("code")!
+        const box = command.getBoundingClientRect()
+        const mark = status.getBoundingClientRect()
         return (
-          status.top < label.bottom &&
-          command.getBoundingClientRect().top >= status.bottom &&
-          status.width > status.height &&
+          box.left >= label.right &&
+          box.right <= mark.left &&
+          box.top < label.bottom &&
+          box.bottom > mark.top &&
+          status.scrollWidth <= status.clientWidth &&
+          mark.height < box.height * 2 &&
+          command.clientWidth > 0 &&
           command.scrollWidth > command.clientWidth &&
+          getComputedStyle(command).textOverflow === "ellipsis" &&
           el.scrollWidth <= el.clientWidth + 1
         )
       }),
-    ).toBe(true)
+    )
+    expect(fits).toBe(true)
     expect(
       await p
         .locator(".scroll")
