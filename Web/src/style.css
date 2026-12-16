@@ -1083,3 +1083,60 @@ dd {
 .profile-controls {
   display: contents;
 }
+
+.phone-install {
+  height: 100dvh;
+  overflow: auto;
+  padding: calc(var(--top) + 28px) calc(var(--right) + 24px) calc(var(--bottom) + 28px)
+    calc(var(--left) + 24px);
+}
+.phone-install section {
+  max-width: 390px;
+  margin: auto;
+  letter-spacing: -0.24px;
+}
+.phone-install img {
+  border-radius: 23%;
+  box-shadow: 0 3px 18px #170d2917;
+}
+.phone-install h1 {
+  margin: 14px 0 6px;
+  font-size: 28px;
+  letter-spacing: -0.9px;
+}
+.phone-install p {
+  margin: 0;
+  color: var(--sub);
+}
+.phone-install h2 {
+  font-size: 17px;
+  margin: 32px 0 12px;
+}
+.phone-install ol {
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+.phone-install li {
+  counter-increment: step;
+  position: relative;
+  padding: 14px 0 14px 44px;
+  border-top: 1px solid var(--border);
+}
+.phone-install li::before {
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  top: 13px;
+  width: 28px;
+  height: 28px;
+  line-height: 28px;
+  background: var(--hover);
+  text-align: center;
+  border-radius: 50%;
+  font-size: 15px;
+  font-weight: 600;
+}
+.phone-install svg {
+  vertical-align: -2px;
+}

@@ -1,5 +1,5 @@
 import { Popover } from "./Popover"
-import { AppStatus, Install } from "./Install"
+import { AppStatus, Install, needsInstallation, PhoneInstall } from "./Install"
 import { useCallback, useEffect, useMemo, useRef, useState, lazy, Suspense } from "react"
 import { createRoot } from "react-dom/client"
 import {
@@ -955,4 +955,4 @@ function App() {
     </Actions.Provider>
   )
 }
-createRoot(document.getElementById("root")!).render(<App />)
+createRoot(document.getElementById("root")!).render(needsInstallation ? <PhoneInstall /> : <App />)

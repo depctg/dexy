@@ -14,6 +14,44 @@ const standalone = () =>
   window.matchMedia("(display-mode: standalone)").matches ||
   !!(navigator as Navigator & { standalone?: boolean }).standalone
 
+// iPhone Safari cannot hand a URL to an installed Home Screen app.
+// Decide before mounting the client so no server connection is opened here.
+export const needsInstallation =
+  !standalone() && /iPhone/i.test(navigator.userAgent + " " + navigator.platform)
+
+function PhoneSteps() {
+  return (
+    <ol>
+      <li>
+        Open this page in Safari and tap <Share size={17} /> <b>Share</b> in the page menu.
+      </li>
+      <li>
+        Choose <SquarePlus size={17} /> <b>Add to Home Screen</b>. If it’s hidden, tap View More.
+      </li>
+      <li>
+        Keep <b>Open as Web App</b> on and tap <b>Add</b>.
+      </li>
+    </ol>
+  )
+}
+
+export function PhoneInstall() {
+  return (
+    <main className="phone-install">
+      <section>
+        <img src="/icon.svg" width="84" height="84" alt="" />
+        <h1>Roxy for iPhone</h1>
+        <p>Open Roxy from your Home Screen to start chatting.</p>
+        <h2>First time here?</h2>
+        <PhoneSteps />
+        {!isSecureContext && (
+          <p className="error">Use the HTTPS address for offline launch and notifications.</p>
+        )}
+      </section>
+    </main>
+  )
+}
+
 export function Install() {
   const [show, setShow] = useState(false),
     [installed, setInstalled] = useState(standalone)
@@ -52,17 +90,7 @@ export function Install() {
             <p className="error">Open this site over HTTPS to enable the app shell and notifications.</p>
           )}
           <strong>iPhone and iPhone Duo</strong>
-          <ol>
-            <li>
-              In Safari, open the page menu and tap <Share size={16} /> <b>Share</b>.
-            </li>
-            <li>
-              Choose <SquarePlus size={16} /> <b>Add to Home Screen</b>.
-            </li>
-            <li>
-              Leave <b>Open as Web App</b> on and tap <b>Add</b>.
-            </li>
-          </ol>
+          <PhoneSteps />
           <p>Launch Roxy from its Home Screen icon for a standalone window.</p>
           <strong>Desktop</strong>
           <p>Use Install in your browser’s address bar or Add to Dock in Safari’s File menu.</p>
@@ -72,7 +100,7 @@ export function Install() {
   )
 }
 
-const worker = navigator.serviceWorker
+const worker = needsInstallation ? undefined : navigator.serviceWorker
 const registration = worker?.register("/sw.js").catch(() => undefined)
 
 export function AppStatus() {
