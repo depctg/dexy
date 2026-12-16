@@ -340,7 +340,7 @@ test("phone composer stays at the bottom with a draft through keyboard and Duo p
   // Model the CSS safe-area values observed in the installed Duo window.
   await p.addStyleTag({
     content: `
-    :root { --right:84px; --bottom:34px; --bottom-gap:max(var(--gutter),var(--bottom)) }
+    :root { --right:84px; --bottom:34px; }
     @media(min-width:600px){:root { --right:0px }}
   `,
   })
@@ -536,4 +536,71 @@ test("composer shows the weekly quota independently of context and opens permiss
     expect(bounds.overflow).toBeLessThanOrEqual(1)
     expect(bounds.overlap).toBeLessThanOrEqual(1)
   }
+})
+
+test("a draft reflows across desktop and compact layouts without reconnecting", async ({ page: p }) => {
+  const chat = p.getByLabel("Message", { exact: true })
+  const files = p.locator(".files")
+  let connections = 0
+  p.on("websocket", () => connections++)
+  await p.setViewportSize({ width: 1400, height: 820 })
+  await send(p, "Show the preview fixture.")
+  await expect(p.locator(".final")).toBeVisible()
+  await expect(files).toBeVisible()
+  const draft = "Keep this message when the panes move. ".repeat(5)
+  await chat.fill(draft)
+  await p.setViewportSize({ width: 1080, height: 820 })
+  await expect(files).toBeHidden()
+  await button(p, "Outputs and sources").click()
+  await expect(files).toBeVisible()
+  await p.setViewportSize({ width: 1400, height: 820 })
+  await button(p, "Outputs and sources").click()
+  await p.setViewportSize({ width: 1080, height: 820 })
+  await p.setViewportSize({ width: 1400, height: 820 })
+  await expect(files).toBeHidden()
+  const wide = (await chat.boundingBox())!.height
+  await p.setViewportSize({ width: 320, height: 640 })
+  await expect(button(p, "Chat menu")).toBeVisible()
+  await expect.poll(async () => (await chat.boundingBox())!.height).toBeGreaterThan(wide)
+  await expect(button(p, "Send")).toBeInViewport({ ratio: 1 })
+  await button(p, "Open sidebar").click()
+  const newChat = p.locator(".new-chat")
+  const profile = button(p, "Profile and servers")
+  await expect(profile).toBeInViewport({ ratio: 1 })
+  expect((await newChat.boundingBox())!.x + (await newChat.boundingBox())!.width).toBeLessThan(
+    (await profile.boundingBox())!.x,
+  )
+  await button(p, "Close sidebar").click()
+  await p.setViewportSize({ width: 1400, height: 820 })
+  await expect(files).toBeVisible()
+  await expect(chat).toHaveValue(draft)
+  expect(connections).toBe(0)
+})
+
+test("copy and share offer selectable text without secure browser APIs", async ({ page: p, isMobile }) => {
+  await p.evaluate(() => {
+    Object.defineProperties(navigator, { clipboard: { value: undefined }, share: { value: undefined } })
+  })
+  await send(p, "Dexy rich text fixture")
+  await button(p, "Copy code").click()
+  const selection = p.getByLabel("Text to copy")
+  await expect(selection).toHaveValue("print(42)")
+  await expect
+    .poll(() =>
+      selection.evaluate((node) => {
+        const text = node as HTMLTextAreaElement
+        return text.value.slice(text.selectionStart, text.selectionEnd)
+      }),
+    )
+    .toBe("print(42)")
+  await p.keyboard.press("Escape")
+  await expect(selection).toHaveCount(0)
+  await button(p, "Copy reply").click()
+  await expect(selection).toHaveValue(/print\(42\)/)
+  await button(p, "Close").click()
+  if (isMobile) await button(p, "Chat menu").click()
+  await button(p, "Share chat").click()
+  await expect(selection).toHaveValue(/Dexy rich text fixture/)
+  await p.mouse.click(3, 3)
+  await expect(selection).toHaveCount(0)
 })

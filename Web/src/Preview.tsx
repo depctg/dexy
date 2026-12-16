@@ -218,6 +218,7 @@ function Pane({ file, close, error }: { file: FileRef | null; close: () => void;
           </div>
         )}
         <Icon
+          className="preview-size"
           icon={expanded ? Shrink : Expand}
           label={expanded ? "Restore preview" : "Expand preview"}
           action={() => setExpanded(!expanded)}

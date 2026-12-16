@@ -1,5 +1,15 @@
 import { references } from "./references"
-import { memo, useContext, createContext, useState, useRef, useLayoutEffect, type ReactNode } from "react"
+import {
+  memo,
+  useContext,
+  createContext,
+  useEffect,
+  useMemo,
+  useState,
+  useRef,
+  useLayoutEffect,
+  type ReactNode,
+} from "react"
 import {
   ArrowDown,
   Upload,
@@ -36,28 +46,30 @@ import { Icon, Timer } from "./ui"
 
 export const Actions = createContext<{
   call: Call
+  copy: (text: string) => Promise<boolean>
+  share: (text: string, title?: string) => Promise<void>
   preview: (file: FileRef) => void
   locked: boolean
   error: (message: string) => void
 }>(null!)
 export function Code({ text, lang = "" }: { text: string; lang?: string }) {
   const [copied, setCopied] = useState(false)
-  const html =
-    text.length < 100000 && hljs.getLanguage(lang) ? hljs.highlight(text, { language: lang }).value : ""
+  const { copy } = useContext(Actions)
+  useEffect(() => {
+    if (!copied) return
+    const timer = setTimeout(() => setCopied(false), 1800)
+    return () => clearTimeout(timer)
+  }, [copied])
+  const html = useMemo(
+    () =>
+      text.length < 100000 && hljs.getLanguage(lang) ? hljs.highlight(text, { language: lang }).value : "",
+    [text, lang],
+  )
   return (
     <div className="code">
       <div className="code-head">
         {lang || "Text"}
-        <Icon
-          icon={copied ? Check : Copy}
-          label="Copy code"
-          action={() => {
-            navigator.clipboard.writeText(text).then(() => {
-              setCopied(true)
-              setTimeout(() => setCopied(false), 1800)
-            })
-          }}
-        />
+        <Icon icon={copied ? Check : Copy} label="Copy code" action={() => copy(text).then(setCopied)} />
       </div>
       <pre>{html ? <code dangerouslySetInnerHTML={{ __html: html }} /> : <code>{text}</code>}</pre>
     </div>
@@ -380,21 +392,14 @@ function ReplyActions({ row, phone }: { row: Row; phone: boolean }) {
         ),
       ]
     : []
-  const share = async () => {
-    const text = messageText(row.message)
-    if (navigator.share) await navigator.share({ text }).catch(() => {})
-    else await navigator.clipboard.writeText(text)
-  }
+  const { copy, share } = useContext(Actions)
+  const copyReply = () => copy(messageText(row.message))
   return (
     <div className="reply-tools">
-      <Icon
-        icon={Copy}
-        label="Copy reply"
-        action={() => navigator.clipboard.writeText(messageText(row.message))}
-      />
+      <Icon icon={Copy} label="Copy reply" action={copyReply} />
       {phone && (
         <>
-          <Icon icon={Upload} label="Share reply" action={share} />
+          <Icon icon={Upload} label="Share reply" action={() => share(messageText(row.message))} />
           <Popover className="reply-actions" label="Reply details" trigger={<Ellipsis size={18} />}>
             {(close) => (
               <div>
@@ -402,7 +407,7 @@ function ReplyActions({ row, phone }: { row: Row; phone: boolean }) {
                 {row.time && new Date(row.time * 1000).toLocaleString()}
                 <button
                   onClick={() => {
-                    navigator.clipboard.writeText(messageText(row.message))
+                    copyReply()
                     close()
                   }}
                 >

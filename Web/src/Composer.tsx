@@ -496,19 +496,6 @@ export function Composer({
       setBusy(false)
     }
   }
-  useEffect(() => {
-    const el = input.current
-    if (!el) return
-    const resize = () => {
-      el.style.height = ""
-      if (!el.value) return
-      el.style.height = "auto"
-      el.style.height = el.scrollHeight + "px"
-    }
-    resize()
-    window.addEventListener("resize", resize)
-    return () => window.removeEventListener("resize", resize)
-  }, [draft, s.readOnly, phone])
   return (
     <footer className={"column " + (empty ? "empty" : "")}>
       {(s.turn || s.pending) && (
@@ -578,6 +565,7 @@ export function Composer({
           <textarea
             ref={input}
             rows={1}
+            className="message"
             aria-label="Message"
             placeholder={s.turn ? "Add a follow-up" : phone ? "Ask Roxy" : "Ask anything"}
             value={draft}
@@ -667,7 +655,7 @@ export function Composer({
         </div>
       )}
       {section === "picker" ? (
-        <Dialog title="Model and reasoning" close={() => setSection("")}>
+        <Dialog className="model-picker" title="Model and reasoning" close={() => setSection("")}>
           <Generation s={s} phone settings={() => setSection("generation")} />
         </Dialog>
       ) : (

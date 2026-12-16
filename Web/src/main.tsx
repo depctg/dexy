@@ -1,6 +1,6 @@
 import { Popover } from "./Popover"
 import { AppStatus, Install, needsInstallation, PhoneInstall } from "./Install"
-import { useCallback, useEffect, useMemo, useRef, useState, lazy, Suspense } from "react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, lazy, Suspense } from "react"
 import { createRoot } from "react-dom/client"
 import {
   Archive,
@@ -43,14 +43,13 @@ import {
   type FileRef,
   type Thread,
 } from "./types"
-import { mobile, useViewport } from "./viewport"
+import { useViewport } from "./viewport"
 import "./style.css"
 import "./mobile.css"
 
 const Preview = lazy(() => import("./Preview"))
 type Page = { items: Thread[]; cursor?: string }
 type Selection = { thread?: string; archived?: boolean; title?: string; value?: string }
-const compact = () => mobile.matches
 const notificationKey = (target: string, id: string) => "alert." + target + "." + id
 const emptyPage = { items: [] }
 function App() {
@@ -66,6 +65,7 @@ function App() {
     [diagnostic, setDiagnostic] = useState("")
   const [online, setOnline] = useState<boolean>(),
     [error, setError] = useState("")
+  const [copyText, setCopyText] = useState<string>()
   const [history, setHistory] = useState<Page>(emptyPage),
     [archives, setArchives] = useState<Page>(emptyPage)
   const [listing, setListing] = useState(false)
@@ -76,9 +76,8 @@ function App() {
   const view = useRef(0),
     depth = useRef(0)
   const [generation, setGeneration] = useState(0)
-  const [phone, setPhone] = useState(compact)
-  const [drawer, setDrawer] = useState(!compact()),
-    [files, setFiles] = useState(innerWidth >= 1160)
+  const [drawerOverride, setDrawer] = useState<boolean>()
+  const [filesOverride, setFiles] = useState<boolean>()
   const [search, setSearch] = useState(false),
     [q, setQ] = useState("")
   const [sheet, setSheet] = useState(""),
@@ -87,6 +86,14 @@ function App() {
   const [fold, setFold] = useState(localStorage.fold === "true")
   const [alert, setAlert] = useState(false)
   const [theme, setTheme] = useState(localStorage.theme || "system")
+  const layout = useViewport(theme)
+  const phone = layout === "compact"
+  const drawer = drawerOverride ?? !phone
+  const files = filesOverride ?? layout === "wide"
+  useLayoutEffect(() => {
+    setDrawer(undefined)
+    setFiles(undefined)
+  }, [phone])
   const [pins, setPins] = useState<string[]>(JSON.parse(localStorage.pins || "[]"))
   const call = useCallback<Call>((op, fields) => {
     const client = connection.current
@@ -104,16 +111,42 @@ function App() {
   }, [])
   const closePreview = useCallback(() => {
     setFile(undefined)
-    if (compact()) setFiles(false)
+    if (phone) setFiles(false)
+  }, [phone])
+  const copy = useCallback(async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text)
+      return true
+    } catch {
+      // Clipboard access may be denied, or unavailable on an HTTP LAN.
+      setCopyText(text)
+      return false
+    }
   }, [])
+  const share = useCallback(
+    async (text: string, title?: string) => {
+      if (navigator.share) {
+        try {
+          await navigator.share({ title, text })
+          return
+        } catch (e) {
+          if (e instanceof DOMException && e.name === "AbortError") return
+        }
+      }
+      await copy(text)
+    },
+    [copy],
+  )
   const actions = useMemo(
     () => ({
       call,
+      copy,
+      share,
       preview: setFile,
       error: setError,
       locked: !ready || !session?.connected || session.readOnly,
     }),
-    [call, ready, session?.connected, session?.readOnly],
+    [call, copy, share, ready, session?.connected, session?.readOnly],
   )
   const load = useCallback(async (archived = false, cursor?: string) => {
     const client = connection.current
@@ -154,7 +187,7 @@ function App() {
       setSheet("")
       setFile(undefined)
       setSearch(false)
-      if (compact()) {
+      if (phone) {
         setDrawer(false)
         setFiles(false)
       }
@@ -162,7 +195,7 @@ function App() {
         setError(e.message),
       )
     },
-    [call],
+    [call, phone],
   )
   useEffect(() => {
     let disposed = false,
@@ -335,16 +368,6 @@ function App() {
     session?.turn,
     rows.some((r) => r.role),
   ])
-  useViewport(theme)
-  useEffect(() => {
-    const resize = () => {
-      setPhone(mobile.matches)
-      setDrawer(!mobile.matches)
-      setFiles(innerWidth >= 1160)
-    }
-    mobile.addEventListener("change", resize)
-    return () => mobile.removeEventListener("change", resize)
-  }, [])
   useEffect(() => {
     function keys(event: KeyboardEvent) {
       if ((event.metaKey || event.ctrlKey) && event.key === "k") {
@@ -354,7 +377,7 @@ function App() {
       }
       if (event.key === "Escape" && !document.querySelector("dialog[open],.popup,.preview")) {
         setSearch(false)
-        if (compact()) {
+        if (phone) {
           setDrawer(false)
           setFiles(false)
         }
@@ -362,11 +385,12 @@ function App() {
     }
     window.addEventListener("keydown", keys)
     return () => window.removeEventListener("keydown", keys)
-  }, [])
+  }, [phone])
   function switchTo(id: string) {
     setSheet("")
     if (target?.id === id) return
     setHistory(emptyPage)
+    setCopyText(undefined)
     setAlert(false)
     setArchives(emptyPage)
     setSession(undefined)
@@ -386,7 +410,7 @@ function App() {
     setTarget(next)
     setSelected(next)
     setReady(false)
-    if (compact()) setDrawer(false)
+    if (phone) setDrawer(false)
   }
   async function toggleAlert() {
     if (!session?.id || !target) return
@@ -461,35 +485,100 @@ function App() {
     session?.title === "New Session"
       ? history.items.find((t) => t.id === session.id)?.title || session.title
       : session?.title
-  const alertButton = (
-    <Icon
-      icon={alert ? BellRing : Bell}
-      label={alert ? "Disable turn alert" : "Notify when finished"}
-      action={toggleAlert}
-      active={alert}
-      disabled={!session?.id || session.archived}
-    />
-  )
-  const share = async () => {
+  function shareChat() {
     const text = rows
       .filter((r) => r.role === "user" || r.final)
       .map((r) => messageText(r.message))
       .join("\n\n")
-    if (navigator.share) await navigator.share({ title: session?.title, text }).catch(() => {})
-    else await navigator.clipboard.writeText(text)
+    return share(text, session?.title)
   }
   function toggleFiles() {
     setFile(undefined)
-    setFiles(file ? true : !files)
+    setFiles(!!file || !files)
+  }
+  const alertDisabled = !session?.id || session.archived
+  function chatActions(close?: () => void) {
+    const tools = [
+      { icon: Search, label: "Find in chat", action: () => setSearch(!search) },
+      {
+        icon: alert ? BellRing : Bell,
+        label: alert ? "Disable turn alert" : "Notify when finished",
+        action: toggleAlert,
+        active: alert,
+        disabled: alertDisabled,
+      },
+      { icon: Upload, label: "Share chat", action: shareChat, hidden: empty },
+      {
+        icon: ListFilter,
+        label: "Outputs and sources",
+        className: "toggle-files",
+        active: files && !file,
+        action: toggleFiles,
+        hidden: empty && phone,
+      },
+    ]
+    return tools.map(({ hidden, icon: Glyph, label, ...tool }) => {
+      if (hidden) return null
+      if (!close) return <Icon key={label} icon={Glyph} label={label} {...tool} />
+      return (
+        <button
+          key={label}
+          disabled={tool.disabled}
+          onClick={() => {
+            close()
+            tool.action()
+          }}
+        >
+          <Glyph size={18} />
+          {label}
+        </button>
+      )
+    })
   }
   const availability = !ready ? "Connecting" : online === false ? "Offline" : online ? "Online" : "Checking…"
   const health = (
     <i className={"dot " + (!ready ? "" : online === true ? "online" : online === false ? "offline" : "")} />
   )
+  function settingsButton(close?: () => void) {
+    return (
+      <button
+        className="option"
+        onClick={() => {
+          close?.()
+          setSheet("Settings")
+        }}
+      >
+        <Settings2 size={18} /> Settings
+      </button>
+    )
+  }
+  function serverOptions(close?: () => void) {
+    return targets.map((t) => (
+      <button
+        className="option"
+        key={t.id}
+        onClick={() => {
+          close?.()
+          switchTo(t.id)
+        }}
+      >
+        <span aria-hidden="true" className="avatar">
+          {t.name.slice(0, 2).toUpperCase()}
+        </span>
+        <span className="grow truncate">{t.name}</span>
+        {t.id === target?.id && (
+          <>
+            {phone && close && <small>{availability}</small>}
+            <Check size={17} />
+          </>
+        )}
+      </button>
+    ))
+  }
   const newChat = (
     <button className="new-chat" aria-label="New chat" onClick={() => open()}>
       <SquarePen size={21} />
-      <span>New chat</span>
+      <span className="truncate">New chat</span>
     </button>
   )
   const chatSearch = <Icon icon={Search} label="Search chats" action={() => browse("Search chats")} />
@@ -558,166 +647,89 @@ function App() {
                   </button>
                 )}
               </div>
-              {phone && (
-                <div className="drawer-controls">
-                  <Icon icon={X} label="Close sidebar" action={() => setDrawer(false)} />
-                  {newChat}
-                </div>
-              )}
-              <div className="profile-controls">
-                {phone && chatSearch}
-                <Popover
-                  className="profile"
-                  label="Profile and servers"
-                  trigger={
-                    <>
-                      <span aria-hidden="true" className="avatar">
-                        {phone ? (
-                          <BriefcaseBusiness size={15} fill="currentColor" />
-                        ) : (
-                          target?.name.slice(0, 2).toUpperCase() || "R"
-                        )}
-                        {phone && health}
-                      </span>
-                      <span className="grow">
-                        {target?.name || "Roxy"}
-                        <small>
-                          {!phone && health}
-                          {availability}
-                        </small>
-                      </span>
-                    </>
-                  }
-                >
-                  {(close) => (
-                    <>
-                      <div className="menu-label">Servers</div>
-                      {targets.map((t) => (
-                        <button
-                          key={t.id}
-                          onClick={() => {
-                            close()
-                            switchTo(t.id)
-                          }}
-                        >
-                          <span aria-hidden="true" className="avatar">
-                            {t.name.slice(0, 2).toUpperCase()}
-                          </span>
-                          <span className="grow truncate">{t.name}</span>
-                          {t.id === target?.id && (
-                            <>
-                              {phone && <small>{availability}</small>}
-                              <Check size={17} />
-                            </>
+              <div className="nav-actions">
+                {phone && (
+                  <div className="drawer-controls">
+                    <Icon icon={X} label="Close sidebar" action={() => setDrawer(false)} />
+                    {newChat}
+                  </div>
+                )}
+                <div className="profile-controls">
+                  {phone && chatSearch}
+                  <Popover
+                    className="profile"
+                    label="Profile and servers"
+                    trigger={
+                      <>
+                        <span aria-hidden="true" className="avatar">
+                          {phone ? (
+                            <BriefcaseBusiness size={15} fill="currentColor" />
+                          ) : (
+                            target?.name.slice(0, 2).toUpperCase() || "R"
                           )}
-                        </button>
-                      ))}
-                      <hr />
-                      <button
-                        onClick={() => {
-                          close()
-                          setSheet("Settings")
-                        }}
-                      >
-                        <Settings2 size={18} />
-                        Settings
-                      </button>
-                      <Install />
-                    </>
-                  )}
-                </Popover>
+                          {phone && health}
+                        </span>
+                        <span className="grow">
+                          {target?.name || "Roxy"}
+                          <small>
+                            {!phone && health}
+                            {availability}
+                          </small>
+                        </span>
+                      </>
+                    }
+                  >
+                    {(close) => (
+                      <>
+                        <div className="menu-label">Servers</div>
+                        {serverOptions(close)}
+                        <hr />
+                        {settingsButton(close)}
+                        <Install />
+                      </>
+                    )}
+                  </Popover>
+                </div>
               </div>
             </nav>
           </>
         )}
         <main inert={phone && drawer}>
-          {phone ? (
-            <header className="top">
-              <Icon icon={Menu} label="Open sidebar" action={() => setDrawer(true)} />
-              <button className="title" onClick={() => setSheet("Settings")}>
-                Work
-              </button>
+          <header className="top">
+            {(phone || !drawer) && (
+              <Icon icon={phone ? Menu : PanelLeft} label="Open sidebar" action={() => setDrawer(true)} />
+            )}
+            <button className="title" onClick={() => setSheet("Settings")}>
+              {phone ? (
+                "Work"
+              ) : (
+                <>
+                  <span className="truncate">{empty ? "Roxy" : displayTitle}</span>
+                  <ChevronDown size={13} />
+                </>
+              )}
+            </button>
+            {phone ? (
               <div className="chat-actions">
                 <Icon icon={SquarePen} label="New chat" action={() => open()} />
                 <Popover className="more" label="Chat menu" trigger={<Ellipsis size={23} />}>
                   {(close) => (
                     <>
                       <div className="menu-label truncate">{displayTitle || "Roxy"}</div>
-                      <button
-                        onClick={() => {
-                          close()
-                          setSearch(!search)
-                        }}
-                      >
-                        <Search size={18} />
-                        Find in chat
-                      </button>
-                      {!empty && (
-                        <button
-                          onClick={() => {
-                            close()
-                            toggleFiles()
-                          }}
-                        >
-                          <ListFilter size={18} />
-                          Outputs and sources
-                        </button>
-                      )}
-                      {!empty && (
-                        <button
-                          onClick={() => {
-                            close()
-                            share()
-                          }}
-                        >
-                          <Upload size={18} />
-                          Share chat
-                        </button>
-                      )}
-                      <button
-                        disabled={!session?.id || session.archived}
-                        onClick={() => {
-                          close()
-                          toggleAlert()
-                        }}
-                      >
-                        {alert ? <BellRing size={18} /> : <Bell size={18} />}
-                        {alert ? "Disable turn alert" : "Notify when finished"}
-                      </button>
+                      {chatActions(close)}
                       <hr />
-                      <button
-                        onClick={() => {
-                          close()
-                          setSheet("Settings")
-                        }}
-                      >
-                        <Settings2 size={18} />
-                        Settings
-                      </button>
+                      {settingsButton(close)}
                     </>
                   )}
                 </Popover>
               </div>
-            </header>
-          ) : (
-            <header className="top">
-              {!drawer && <Icon icon={PanelLeft} label="Open sidebar" action={() => setDrawer(true)} />}
-              <button className="title" onClick={() => setSheet("Settings")}>
-                <span className="truncate">{empty ? "Roxy" : displayTitle}</span>
-                <ChevronDown size={13} />
-              </button>
-              <div className="grow" />
-              <Icon icon={Search} label="Find in chat" action={() => setSearch(!search)} />
-              {alertButton}
-              {!empty && <Icon icon={Upload} label="Share chat" action={share} />}
-              <Icon
-                icon={ListFilter}
-                active={files && !file}
-                label="Outputs and sources"
-                action={toggleFiles}
-              />
-            </header>
-          )}
+            ) : (
+              <>
+                <div className="grow" />
+                {chatActions()}
+              </>
+            )}
+          </header>
           <div className="content">
             <div className="chat">
               {error && (
@@ -757,7 +769,7 @@ function App() {
               )}
               {!session && lost && (
                 <footer className="column empty">
-                  <div className="composer">
+                  <div className="composer offline-draft">
                     <textarea
                       aria-label="Offline draft"
                       placeholder="Draft a message while offline"
@@ -787,7 +799,7 @@ function App() {
                 <Files
                   rows={rows}
                   attach={() => {
-                    if (compact()) setFiles(false)
+                    if (phone) setFiles(false)
                     picker.current?.click()
                   }}
                 />
@@ -807,21 +819,32 @@ function App() {
           </Suspense>
         )}
       </div>
+      {copyText !== undefined && (
+        <Dialog title="Copy text" close={() => setCopyText(undefined)}>
+          <p>Copy the selected text using your device’s Copy command.</p>
+          <textarea
+            aria-label="Text to copy"
+            rows={8}
+            readOnly
+            value={copyText}
+            onFocus={(event) => event.currentTarget.select()}
+            ref={(el) => {
+              el?.select()
+            }}
+          />
+        </Dialog>
+      )}
       {sheet && (
-        <Dialog title={sheet} close={() => setSheet("")}>
+        <Dialog
+          className={sheet === "Settings" ? "app-settings" : undefined}
+          title={sheet}
+          close={() => setSheet("")}
+        >
           {sheet === "Servers" ? (
             <>
-              {targets.map((t) => (
-                <button className="option" key={t.id} onClick={() => switchTo(t.id)}>
-                  {t.name}
-                  {target?.id === t.id && <Check size={18} />}
-                </button>
-              ))}
+              {serverOptions()}
               <hr />
-              <button className="option" onClick={() => setSheet("Settings")}>
-                <Settings2 size={18} />
-                Settings
-              </button>
+              {settingsButton()}
             </>
           ) : sheet === "Settings" ? (
             <>

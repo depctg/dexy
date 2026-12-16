@@ -6,6 +6,7 @@ import {
   FloatingPortal,
   offset,
   shift,
+  size,
   useClick,
   useDismiss,
   useFloating,
@@ -30,7 +31,20 @@ export function Popover({
     onOpenChange: setOpen,
     placement: "top",
     whileElementsMounted: autoUpdate,
-    middleware: [offset(6), flip(), shift({ padding: 8 })],
+    middleware: [
+      offset(6),
+      flip({ padding: 8 }),
+      shift({ padding: 8 }),
+      size({
+        padding: 8,
+        apply({ availableHeight, availableWidth, elements }) {
+          Object.assign(elements.floating.style, {
+            maxHeight: Math.max(0, availableHeight) + "px",
+            maxWidth: Math.max(0, availableWidth) + "px",
+          })
+        },
+      }),
+    ],
   })
   const { getReferenceProps, getFloatingProps } = useInteractions([
     useClick(context),
