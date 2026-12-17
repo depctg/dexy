@@ -835,7 +835,10 @@ test("a pending first connection keeps the same draft field", async ({ page: p }
   await expect(p.locator(".user")).toHaveCount(0)
 })
 
-test("manual reconnect during the first handshake keeps the draft", async ({ page: p }) => {
+test("manual reconnect keeps the draft and ignores another tab's server switch", async ({
+  page: p,
+  isMobile,
+}) => {
   let attempts = 0
   await p.routeWebSocket("**/ws", (ws) => {
     if (++attempts > 1) ws.connectToServer()
@@ -844,6 +847,16 @@ test("manual reconnect during the first handshake keeps the draft", async ({ pag
   const input = p.getByLabel("Message", { exact: true })
   await input.fill("Waiting for the server")
   await expect(button(p, "Send")).toBeDisabled()
+  const other = await p.context().newPage()
+  if (isMobile)
+    await other.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true }))
+  await other.goto("/")
+  await expect(button(other, "Add photos")).toBeEnabled()
+  if (isMobile) await button(other, "Open sidebar").click()
+  await button(other, "Profile and servers").click()
+  await button(other, "Offline").click()
+  await expect(other.getByText(/couldn.t connect to the server/i)).toBeVisible()
+  await other.close()
   await settings(p)
   await p.getByRole("button", { name: /^Reconnect\b/ }).click()
   await expect(button(p, "Send")).toBeEnabled()

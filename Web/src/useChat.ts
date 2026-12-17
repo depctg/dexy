@@ -11,13 +11,15 @@ const preferredServer = "roxy.lastServer"
 // Only an update resumes this window's chat, including its original server.
 const resumeUpdate = window.history.state?.roxyUpdate
 if (resumeUpdate) window.history.replaceState(null, "")
+// Other tabs may change the preference while this window has an unsent draft.
+const initialServer: string = resumeUpdate?.target || localStorage.getItem(preferredServer) || ""
 
 // Both layouts own one logical chat. Only a deliberate change of chat or
 // backend resets the draft. Reconnecting restores the same selection.
 export function useChat() {
   const connection = useRef<Connection | null>(null)
+  const activeServer = useRef(initialServer)
   const [targets, setTargets] = useState<Target[]>([]),
-    [selected, setSelected] = useState<Target>(),
     [target, setTarget] = useState<Target>()
   const [lost, setLost] = useState(!navigator.onLine)
   const [ready, setReady] = useState(false),
@@ -134,14 +136,14 @@ export function useChat() {
     localStorage.setItem(preferredServer, next.id)
     if (target?.id === id) return
     resetTarget()
+    activeServer.current = next.id
     setTarget(next)
-    setSelected(next)
+    setReconnectAttempt((n) => n + 1)
   }
   useEffect(() => {
     let disposed = false,
       timer = 0,
       attempt = 0
-    let active = selected?.id || resumeUpdate?.target || localStorage.getItem(preferredServer) || ""
     function connect() {
       if (disposed) return
       clearTimeout(timer)
@@ -155,7 +157,7 @@ export function useChat() {
               prev?.turn === packet.turn &&
               prev.id &&
               document.hidden &&
-              localStorage[notificationKey(active, prev.id)] === "true" &&
+              localStorage[notificationKey(activeServer.current, prev.id)] === "true" &&
               "Notification" in window &&
               Notification.permission === "granted"
             ) {
@@ -175,7 +177,7 @@ export function useChat() {
           }
           latest.current = s
           setSession(s)
-          setAlert(!!s.id && localStorage[notificationKey(active, s.id)] === "true")
+          setAlert(!!s.id && localStorage[notificationKey(activeServer.current, s.id)] === "true")
           if (packet.reset || packet.remove || packet.rows.length) {
             const replace = packet.reset
             setRows((prev) => {
@@ -207,14 +209,16 @@ export function useChat() {
             const { items } = await client.call("targets")
             if (connection.current !== client) return
             setTargets(items)
+            const active = activeServer.current
             const chosen = items.find((t) => t.id === active)
             if (!chosen && active) {
               if (localStorage.getItem(preferredServer) === active) localStorage.removeItem(preferredServer)
               resetTarget()
               restore = 0
             }
-            active = (chosen || items[0]).id
-            setTarget(chosen || items[0])
+            const next = chosen || items[0]
+            activeServer.current = next.id
+            setTarget(next)
             if (chosen) await client.call("select", { target: chosen.id })
             if (connection.current !== client) return
             setLost(false)
@@ -273,7 +277,7 @@ export function useChat() {
       connection.current?.ws.close()
       connection.current = null
     }
-  }, [selected, reconnectAttempt, call, load, resetTarget])
+  }, [reconnectAttempt, call, load, resetTarget])
   const userRow = rows.findLast((row) => row.role === "user")?.id
   useEffect(() => {
     if (!session?.connected || !session.id || !userRow || session.archived) return
