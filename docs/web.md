@@ -17,7 +17,7 @@ Open [localhost](http://127.0.0.1:8080). To run the binary from another director
 
 ## Assign servers
 
-Every launch selects the first server automatically. Open the profile button in the sidebar to switch for this window. On phones, look for the briefcase beside Search. Its dot shows connection status. Reconnecting within the same window keeps the selection. The browser cannot edit endpoints or credentials.
+Roxy connects to the first assigned server on first launch. Use the profile button in the sidebar to switch. On phones, look for the briefcase beside Search. Its dot shows connection status. The browser or installed app saves the chosen server ID locally. Existing windows keep their own connections. If the assignment disappears, Roxy clears the preference and connects to the first server. An assigned server that is temporarily offline stays selected.
 
 For one server, set `DEXY_NAME` and `DEXY_ENDPOINT` if the defaults of `Local` and `ws://127.0.0.1:4500` do not apply. Optional upstream credentials come from `DEXY_BEARER`, `DEXY_ACCESS_ID` and `DEXY_ACCESS_SECRET`.
 
@@ -25,14 +25,16 @@ For multiple servers, set `DEXY_SERVERS` to the path of a private JSON file. Thi
 
 ```json
 [
-  { "name": "Workspace", "endpoint": "ws://127.0.0.1:4500", "defaultModel": "gpt-6.3-astra", "defaultEffort": "medium" },
+  { "name": "Workspace", "endpoint": "ws://127.0.0.1:4500", "bearerTokenFile": "/run/secrets/workspace", "defaultModel": "gpt-6.3-astra", "defaultEffort": "medium" },
   { "name": "Studio", "endpoint": "wss://codex.example.com", "defaultModel": "" }
 ]
 ```
 
 New chats start with Astra 6.3 at medium effort when the server offers it. Each entry can override `defaultModel` and `defaultEffort`. Omitted fields inherit `DEXY_DEFAULT_MODEL` and `DEXY_DEFAULT_EFFORT`, which can be set at image build time or overridden at runtime. An empty model or an unavailable model keeps the server’s selection. Resumed chats retain their existing settings.
 
-Server entries also accept `bearerToken`, `accessClientID`, `accessClientSecret` and a `proxy` object with `kind`, `host` and `port`. Linux supports HTTP CONNECT. Explicit SOCKS5 is available on Apple hosts. Keep configuration outside the checkout and the public directory. `DEXY_DATA` holds recoverable interrupted replies and defaults to `.dexy-web` on macOS. Treat this directory as private chat history.
+For bearer authentication use either `bearerToken` or `bearerTokenFile`. The wrapper reads token files at startup, trims surrounding whitespace and rejects empty files. The path must be readable by the wrapper and outside its public directory. Each server ID comes from its name, so renaming a server resets the saved choice. The client receives only names and IDs in the server list.
+
+Server entries also accept `accessClientID`, `accessClientSecret` and a `proxy` object with `kind`, `host` and `port`. Linux supports HTTP CONNECT. Explicit SOCKS5 is available on Apple hosts. Keep configuration outside the checkout and the public directory. `DEXY_DATA` holds recoverable interrupted replies and defaults to `.dexy-web` on macOS. Treat this directory as private chat history.
 
 ## Linux Docker
 
@@ -53,6 +55,28 @@ docker run --rm --network host --entrypoint dexy-web \
 ```
 
 The image contains the Swift wrapper and built UI. Run the Codex app-server separately.
+
+### Compose with local Codex servers
+
+The [Compose file](../compose.yaml) uses Linux host networking and binds Roxy to loopback. Build the image above, copy the Compose file to a private deployment directory and set `ROXY_SERVERS_FILE` and `ROXY_DATA_DIR` in its local `.env`. Use absolute paths to the server list and a writable data directory. Override `ROXY_IMAGE`, `ROXY_PORT` or `ROXY_USER` (UID:GID) as needed.
+
+For a server using `"bearerTokenFile": "/run/secrets/workspace"`, set `WORKSPACE_TOKEN_FILE` to the host token file path. Add a local `compose.override.yaml` alongside the Compose file and run `docker compose up -d`.
+
+```yaml
+services:
+  roxy:
+    secrets: [workspace]
+secrets:
+  workspace:
+    file: "${WORKSPACE_TOKEN_FILE:?}"
+```
+
+Each additional Codex process can use its own home, working directory, loopback port and token. For example, run the following from the desired workspace in a separate terminal or tmux session.
+
+```sh
+CODEX_HOME="$PWD/.codex" codex app-server --listen ws://127.0.0.1:4500 \
+  --ws-auth capability-token --ws-token-file "$WORKSPACE_TOKEN_FILE"
+```
 
 ## Access and installation
 

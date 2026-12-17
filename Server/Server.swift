@@ -10,11 +10,7 @@ enum DexyWeb {
             print("Build the client with npm --prefix Web run build or set DEXY_PUBLIC.")
             exit(1)
         }
-        for path in [env["DEXY_DATA"] ?? ".dexy-web", env["DEXY_SERVERS"]].compactMap({ $0 }) {
-            let privatePath = URL(fileURLWithPath: path).resolvingSymlinksInPath().pathComponents
-            guard !privatePath.starts(with: root.pathComponents) else { throw Abort(.badRequest) }
-        }
-        let stores = try AssignedBackend.load(env)
+        let stores = try AssignedBackend.load(env, publicDirectory: root)
         let app = try await Application.make(.production)
         app.middleware.use(WebHeaders())
         app.middleware.use(FileMiddleware(publicDirectory: root.path, defaultFile: "index.html"))

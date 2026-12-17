@@ -29,6 +29,7 @@ final class AssignedBackend: SessionEnvironment {
         let name: String
         let endpoint: String
         var bearerToken: String?
+        var bearerTokenFile: String?
         var accessClientID: String?
         var accessClientSecret: String?
         var proxy: TargetProxy?
@@ -36,17 +37,30 @@ final class AssignedBackend: SessionEnvironment {
         var defaultEffort: String?
     }
 
-    static func load(_ env: [String: String]) throws -> [AssignedBackend] {
+    static func load(_ env: [String: String], publicDirectory: URL) throws -> [AssignedBackend] {
+        func privateURL(_ path: String) throws -> URL {
+            let url = URL(fileURLWithPath: path).resolvingSymlinksInPath()
+            guard !url.pathComponents.starts(with: publicDirectory.pathComponents) else { throw WebError.invalid }
+            return url
+        }
         let configs: [Configuration]
         if let path = env["DEXY_SERVERS"] {
-            configs = try JSONDecoder().decode([Configuration].self, from: Data(contentsOf: URL(fileURLWithPath: path)))
+            configs = try JSONDecoder().decode([Configuration].self, from: Data(contentsOf: privateURL(path)))
         } else {
             configs = [.init(name: env["DEXY_NAME"] ?? "Local", endpoint: env["DEXY_ENDPOINT"] ?? "ws://127.0.0.1:4500",
                              bearerToken: env["DEXY_BEARER"], accessClientID: env["DEXY_ACCESS_ID"],
                              accessClientSecret: env["DEXY_ACCESS_SECRET"])]
         }
-        let directory = URL(fileURLWithPath: env["DEXY_DATA"] ?? ".dexy-web")
+        let directory = try privateURL(env["DEXY_DATA"] ?? ".dexy-web")
         let stores = try configs.map { config in
+            var config = config
+            if let path = config.bearerTokenFile {
+                guard config.bearerToken == nil else { throw WebError.invalid }
+                let token = try String(contentsOf: privateURL(path), encoding: .utf8)
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !token.isEmpty else { throw WebError.invalid }
+                config.bearerToken = token
+            }
             let model = config.defaultModel ?? env["DEXY_DEFAULT_MODEL"] ?? "gpt-6.3-astra"
             let effort = config.defaultEffort ?? env["DEXY_DEFAULT_EFFORT"] ?? "medium"
             return try AssignedBackend(config: config, directory: directory,

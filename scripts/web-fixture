@@ -29,7 +29,7 @@ for _ in {1..600}; do
   sleep 0.1
 done
 test -n "$endpoint"
-printf '[{"name":"Workspace","endpoint":"%s","bearerToken":"%s"},{"name":"Offline","endpoint":"ws://127.0.0.1:1"}]' "$endpoint" "$(cat "$root/token")" >"$root/servers.json"
+printf '[{"name":"Workspace","endpoint":"%s","bearerTokenFile":"%s"},{"name":"Offline","endpoint":"ws://127.0.0.1:1"}]' "$endpoint" "$root/token" >"$root/servers.json"
 export DEXY_SERVERS="$root/servers.json" DEXY_DATA="$root/data"
 "${DEXY_BINARY:-$(swift build --scratch-path .build/web --show-bin-path)/DexyWeb}" serve --port "${DEXY_WEB_PORT:-8371}" &
 wrapper=$!
