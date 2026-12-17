@@ -27,8 +27,23 @@ test("file previews and folding preserve the chat", async ({ page: p, isMobile }
   await expect(p.getByText("Dexy fetched this text from the server.")).toBeVisible()
   await button(p, "Close").click()
   await button(p, "fixture PDF").click()
-  await expect(p.locator("canvas.pdf")).toHaveAttribute("width", /^[1-9]\d{2,}$/)
-  await expect(p.locator("canvas.pdf")).not.toHaveAttribute("width", "300")
+  const canvas = p.locator("canvas.pdf")
+  const resolution = () =>
+    canvas.evaluate((e) =>
+      Math.abs(
+        (e as HTMLCanvasElement).width - Math.round(e.getBoundingClientRect().width * devicePixelRatio),
+      ),
+    )
+  await expect.poll(resolution).toBeLessThanOrEqual(1)
+  const initialWidth = (await canvas.boundingBox())!.width
+  const viewport = p.viewportSize()!
+  if (isMobile) await p.setViewportSize({ width: 669, height: 951 })
+  else await button(p, "Expand preview").click()
+  await expect.poll(async () => (await canvas.boundingBox())!.width).toBeGreaterThan(initialWidth)
+  await expect.poll(resolution).toBeLessThanOrEqual(1)
+  if (isMobile) await p.setViewportSize(viewport)
+  else await button(p, "Restore preview").click()
+  await expect.poll(resolution).toBeLessThanOrEqual(1)
   await button(p, "Close").click()
   await p.getByLabel("Message", { exact: true }).fill("Draft")
   await button(p, "fixture image").click()

@@ -880,7 +880,7 @@ dd {
   color: var(--muted);
 }
 .pdf {
-  max-width: 100%;
+  width: 100%;
   display: block;
   margin: 10px auto;
 }
@@ -1062,6 +1062,9 @@ dd {
   overflow-wrap: anywhere;
   padding: 12px;
   overscroll-behavior: contain;
+}
+.preview-body:has(.pdf) {
+  scrollbar-gutter: stable;
 }
 .preview-body.picture {
   overflow: hidden;

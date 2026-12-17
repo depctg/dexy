@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useMemo, useContext } from "react"
 import Lightbox from "yet-another-react-lightbox"
 import Zoom from "yet-another-react-lightbox/plugins/zoom"
 import Inline from "yet-another-react-lightbox/plugins/inline"
+import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFPageProxy, RenderTask } from "pdfjs-dist"
 import type { ZoomRef } from "yet-another-react-lightbox"
 import { Download, Expand, Shrink, X, ZoomIn, ZoomOut, RotateCcw } from "lucide-react"
 import "yet-another-react-lightbox/styles.css"
@@ -13,51 +14,86 @@ import type { FileRef } from "./types"
 
 function PDF({ blob }: { blob: Blob }) {
   const canvas = useRef<HTMLCanvasElement>(null)
-  const [page, setPage] = useState(1),
-    [count, setCount] = useState(0),
-    [error, setError] = useState(false)
+  const [page, setPage] = useState(1)
+  const [doc, setDocument] = useState<PDFDocumentProxy>()
+  const [error, setError] = useState(false)
   useEffect(() => {
-    let disposed = false,
-      dispose: (() => void) | undefined
-    async function render() {
-      const [pdf, worker] = await Promise.all([
+    let disposed = false
+    let task: PDFDocumentLoadingTask | undefined
+    async function load() {
+      const [pdf, worker, data] = await Promise.all([
         import("pdfjs-dist"),
         import("pdfjs-dist/build/pdf.worker.min.mjs?url"),
+        blob.arrayBuffer(),
       ])
+      if (disposed) return
       pdf.GlobalWorkerOptions.workerSrc = worker.default
-      const data = await blob.arrayBuffer()
-      if (disposed) return
-      const task = pdf.getDocument({ data })
-      dispose = () => void task.destroy()
-      const doc = await task.promise
-      const item = await doc.getPage(page)
-      if (disposed) return
-      setCount(doc.numPages)
-      const size = item.getViewport({ scale: 1 })
-      const viewport = item.getViewport({ scale: Math.min(1800 / size.width, 3000 / size.height) })
-      const target = canvas.current!
-      target.width = viewport.width
-      target.height = viewport.height
-      await item.render({ canvas: target, viewport }).promise
+      task = pdf.getDocument({ data })
+      const document = await task.promise
+      if (!disposed) setDocument(document)
     }
-    render().catch(() => {
+    load().catch(() => {
       if (!disposed) setError(true)
     })
     return () => {
       disposed = true
-      dispose?.()
+      void task?.destroy()
     }
-  }, [blob, page])
-  return error ? (
-    <p>Couldn’t display this PDF.</p>
-  ) : (
+  }, [blob])
+
+  useEffect(() => {
+    const target = canvas.current
+    const pane = target?.parentElement
+    if (!doc || !target || !pane) return
+    let disposed = false
+    let loadedPage: PDFPageProxy | undefined
+    let render: RenderTask | undefined
+    let observer: ResizeObserver | undefined
+    doc
+      .getPage(page)
+      .then((item) => {
+        if (disposed) return
+        loadedPage = item
+        const size = item.getViewport({ scale: 1 })
+        // Bound raster memory even for exceptionally tall or wide documents.
+        const maxScale = Math.sqrt((5 * 1024 * 1024) / (size.width * size.height))
+        let width = 0
+        observer = new ResizeObserver(([entry]) => {
+          const pixels = Math.round(entry.contentRect.width * window.devicePixelRatio)
+          if (!pixels || pixels === width) return
+          width = pixels
+          render?.cancel()
+          const viewport = item.getViewport({ scale: Math.min(width / size.width, maxScale) })
+          target.width = Math.ceil(viewport.width)
+          target.height = Math.ceil(viewport.height)
+          const current = item.render({ canvas: target, viewport })
+          render = current
+          current.promise.catch(() => {
+            if (!disposed && current === render) setError(true)
+          })
+        })
+        // The pane allocates the available width. Rendering changes the canvas height.
+        observer.observe(pane)
+      })
+      .catch(() => {
+        if (!disposed) setError(true)
+      })
+    return () => {
+      disposed = true
+      observer?.disconnect()
+      render?.cancel()
+      loadedPage?.cleanup()
+    }
+  }, [doc, page])
+  if (error) return <p>Couldn’t display this PDF.</p>
+  return (
     <>
       <div className="buttons">
         <button disabled={page === 1} onClick={() => setPage(page - 1)}>
           Previous
         </button>
-        {count ? page + " / " + count : "Opening…"}
-        <button disabled={page >= count} onClick={() => setPage(page + 1)}>
+        {doc ? page + " / " + doc.numPages : "Opening…"}
+        <button disabled={!doc || page >= doc.numPages} onClick={() => setPage(page + 1)}>
           Next
         </button>
       </div>
@@ -264,7 +300,9 @@ export default function Preview({ file, close }: { file: FileRef; close: () => v
         .then((f) => {
           if (active) setLoaded(f)
         })
-        .catch((e) => setError(e.message))
+        .catch((e) => {
+          if (active) setError(e.message)
+        })
     return () => {
       active = false
     }
