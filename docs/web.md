@@ -82,7 +82,7 @@ CODEX_HOME="$PWD/.codex" codex app-server --listen ws://127.0.0.1:4500 \
 
 For a remote daemon that accepts WebSockets on a Unix socket, copy [ssh-tunnel/compose.yaml](../ssh-tunnel/compose.yaml) into the same relative location in the private deployment directory. It runs only the SSH client from a pinned [LinuxServer.io image](https://hub.docker.com/r/linuxserver/openssh-server). Each tunnel has its own service and restart policy.
 
-Set `ROXY_USER` to the numeric UID:GID of the account that owns the SSH key. As that account, create the single user entry OpenSSH needs in the container.
+The tunnel defaults to Roxy's UID:GID. If a different account owns the SSH key, override `user` on just `codex-ssh-gpu` with that account's numeric UID:GID. Leave `ROXY_USER` unchanged. As the key owner, create the user entry OpenSSH needs in the container. For multiple owners, include one line per UID in this file.
 
 ```sh
 printf 'tunnel:x:%s:%s:SSH client:/nonexistent:/sbin/nologin\n' "$(id -u)" "$(id -g)" > ssh-tunnel/passwd
