@@ -262,6 +262,29 @@ test("approval and completed activity folding", async ({ page: p }) => {
   await expect(p.locator(".final")).toBeVisible()
 })
 
+test("sidebar return and chat taps preserve the current draft", async ({ page: p, isMobile }) => {
+  test.skip(!isMobile)
+  const title = "Sidebar test " + Date.now()
+  const menu = button(p, "Open sidebar")
+  const item = (name: string) => p.locator("nav").getByRole("button", { name, exact: true })
+  const message = p.getByLabel("Message", { exact: true })
+  await send(p, title)
+  await expect(p.locator(".final")).toBeVisible()
+  await button(p, "New chat").tap()
+  await expect(p.locator(".welcome")).toBeVisible()
+  await menu.tap()
+  await item(title).tap()
+  await expect(p.locator("article.user")).toContainText(title)
+  await message.fill("Unsent draft")
+  await message.blur()
+  for (const target of ["Close sidebar", "Home", title]) {
+    await menu.tap()
+    await item(target).tap()
+    await expect(p.locator("nav")).toBeHidden()
+    await expect(message).toHaveValue("Unsent draft")
+  }
+})
+
 test("history, search, archive and confirmed deletion", async ({ page: p, isMobile }) => {
   const title = "A test chat " + Date.now()
   await send(p, title)

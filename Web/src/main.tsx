@@ -82,8 +82,11 @@ function App() {
   const phone = layout === "compact"
   const drawer = drawerOverride ?? (!phone && (!file || layout === "wide"))
   const files = filesOverride ?? layout === "wide"
-  const swipe = useSwipe(phone && !file && !files && !sheet && (drawer ? "left" : "right"), () =>
-    setDrawer(!drawer),
+  const openSidebar = () => setDrawer(true)
+  const closeSidebar = () => setDrawer(false)
+  const swipe = useSwipe(
+    phone && !file && !files && !sheet && (drawer ? "left" : "right"),
+    drawer ? closeSidebar : openSidebar,
   )
   useLayoutEffect(() => {
     setDrawer(undefined)
@@ -91,16 +94,17 @@ function App() {
   }, [phone])
   const [pins, setPins] = useState<string[]>(() => JSON.parse(localStorage.pins || "[]"))
 
-  useLayoutEffect(() => {
+  function showChat() {
     setCopyText(undefined)
     setSheet("")
     setFile(undefined)
     setSearch(false)
     if (phone) {
-      setDrawer(false)
+      closeSidebar()
       setFiles(false)
     }
-  }, [generation])
+  }
+  useLayoutEffect(showChat, [generation])
   const closePreview = useCallback(() => {
     setFile(undefined)
     if (phone) setFiles(false)
@@ -150,7 +154,7 @@ function App() {
       if (event.key === "Escape" && !document.querySelector("dialog[open],.popup,.preview")) {
         setSearch(false)
         if (phone) {
-          setDrawer(false)
+          closeSidebar()
           setFiles(false)
         }
       }
@@ -158,13 +162,14 @@ function App() {
     window.addEventListener("keydown", keys)
     return () => window.removeEventListener("keydown", keys)
   }, [phone])
+  function selectThread(t: Thread) {
+    if (session?.id === t.id && session.connected && session.archived === !!t.archived) showChat()
+    else open({ thread: t.id, title: t.title, archived: t.archived })
+  }
   function threadRow(t: Thread, detail = false) {
     return (
       <div key={t.id} className={"thread " + (session?.id === t.id ? "selected" : "")}>
-        <button
-          onClick={() => open({ thread: t.id, title: t.title, archived: t.archived })}
-          title={t.title + " · " + t.directory}
-        >
+        <button onClick={() => selectThread(t)} title={t.title + " · " + t.directory}>
           {t.status === "running" && <i className="dot online" />}
           <span className="truncate">
             {t.title}
@@ -208,10 +213,7 @@ function App() {
     !session?.readOnly &&
     !session?.earlier &&
     !session?.turn &&
-    rows.every(
-      ({ message, role }) =>
-        !role && (message.kind === "status" || message.kind === "unsupported" || message.kind === "detail"),
-    )
+    rows.every(({ message, role }) => !role && message.kind === "unsupported")
   const displayTitle =
     session?.title === "New Session"
       ? history.items.find((t) => t.id === session.id)?.title || session.title
@@ -331,7 +333,7 @@ function App() {
       <div className="app" {...swipe}>
         {(phone || drawer) && (
           <>
-            {drawer && <div className="scrim" onClick={() => setDrawer(false)} />}
+            {drawer && <div className="scrim" onClick={closeSidebar} />}
             <nav hidden={!drawer} inert={!drawer}>
               {!phone && (
                 <header>
@@ -340,12 +342,12 @@ function App() {
                   </button>
                   <div className="grow" />
                   {chatSearch}
-                  <Icon icon={PanelLeft} label="Close sidebar" action={() => setDrawer(false)} />
+                  <Icon icon={PanelLeft} label="Close sidebar" action={closeSidebar} />
                 </header>
               )}
               <div className="nav-list">
                 {phone ? (
-                  <button onClick={() => setDrawer(false)}>
+                  <button onClick={closeSidebar}>
                     <House size={23} />
                     Home
                   </button>
@@ -382,7 +384,7 @@ function App() {
               <div className="nav-actions">
                 {phone && (
                   <div className="drawer-controls">
-                    <Icon icon={X} label="Close sidebar" action={() => setDrawer(false)} />
+                    <Icon icon={X} label="Close sidebar" action={closeSidebar} />
                     {newChat}
                   </div>
                 )}
@@ -430,14 +432,14 @@ function App() {
           <header className="top">
             {phone ? (
               <div className="chat-toolbar">
-                <Icon icon={Menu} label="Open sidebar" action={() => setDrawer(true)} />
+                <Icon icon={Menu} label="Open sidebar" action={openSidebar} />
                 <div className="chat-actions">
                   <Icon icon={SquarePen} label="New chat" action={() => open()} />
                   {moreActions}
                 </div>
               </div>
             ) : (
-              !drawer && <Icon icon={PanelLeft} label="Open sidebar" action={() => setDrawer(true)} />
+              !drawer && <Icon icon={PanelLeft} label="Open sidebar" action={openSidebar} />
             )}
             <button className={empty ? "title" : "title titled"} onClick={() => setSheet("Settings")}>
               <span className="truncate">{empty ? "Roxy" : displayTitle}</span>

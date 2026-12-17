@@ -320,7 +320,7 @@ struct CodexTranscript: SessionPlugin {
                 return
             }
         case let .notice(text):
-            let setup = text.hasPrefix("Under-development features enabled:") || text.localizedCaseInsensitiveContains("linux")
+            let setup = received.turnID == nil && text.hasPrefix("Under-development features enabled:")
             append(.status(text), isSetupNotice: setup)
             return
         case .native:
@@ -342,9 +342,8 @@ struct CodexTranscript: SessionPlugin {
         if message.type == "item/fileChange/patchUpdated", received.sessionID != sessionID { return }
         if let params = message.params, let rendered = plugin.noticePresentation(message.type, params) {
             if receiveActivity(message.type, params: params, frame: received, itemID: id, rendered: rendered) { return }
-            let setup = message.type == "configWarning" && ["summary", "details"].contains {
-                params.string($0)?.localizedCaseInsensitiveContains("linux") == true
-            }
+            let setup = message.type == "configWarning" && received.turnID == nil
+                && params.string("summary")?.contains("Linux sandbox uses bubblewrap") == true
             append(rendered, turnID: received.turnID, isSetupNotice: setup)
         } else {
             append(plugin.interpret(message), turnID: received.turnID)

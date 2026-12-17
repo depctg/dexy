@@ -29,6 +29,18 @@ struct CodexSessionPluginTests {
         ])
     }
 
+    @Test func distinguishesRoutineSetupFromStartupFailuresAndTurnWarnings() throws {
+        let frames = [
+            #"{"method":"configWarning","params":{"summary":"Codex’s Linux sandbox uses bubblewrap and needs access to create user namespaces."}}"#,
+            #"{"method":"configWarning","params":{"summary":"Linux configuration is invalid"}}"#,
+            #"{"method":"warning","params":{"turnId":"turn","message":"Linux sandbox failed"}}"#,
+            #"{"method":"mcpServer/startupStatus/updated","params":{"name":"codex_apps","status":"failed","error":"Offline"}}"#
+        ]
+        var transcript = CodexTranscript()
+        for frame in frames { transcript.receive(try decode(frame).backendMessage(), sessionID: "session") }
+        #expect(transcript.entries.map(\.isSetupNotice) == [true, false, false, false])
+    }
+
     @Test func retainsEarlierMessagesBesideNewLiveMessagesWhenARefreshFails() throws {
         let user = #"{"method":"item/completed","params":{"threadId":"session","turnId":"old","item":{"id":"question","type":"userMessage","content":[{"type":"text","text":"Earlier prompt"}]}}}"#
         let reply = #"{"method":"item/agentMessage/delta","params":{"threadId":"session","turnId":"new","itemId":"answer","delta":"Current answer"}}"#
