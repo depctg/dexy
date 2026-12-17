@@ -360,46 +360,62 @@ test("phone composer stays at the bottom with a draft through keyboard and Duo p
   await expect(p.locator(".status-controls")).toBeHidden()
   await expect(p.locator(".tools .workspace")).toBeHidden()
   await chat.focus()
-  await expect.poll(() => box.boundingBox()).toMatchObject({ x: 12, y: 544, width: 358, height: 100 })
+  await expect(p.locator(".top")).toBeHidden()
+  await expect(p.locator(".welcome")).toBeHidden()
+  const focusedBox = { x: 12, y: 566, width: 358, height: 100 }
+  await expect.poll(() => box.boundingBox()).toMatchObject(focusedBox)
   await expect(p.locator(".tools .workspace")).toBeVisible()
   await expect(p.locator(".tools .model-status")).toContainText("High")
-  // Newer WebKit can shrink the layout and visual viewports together.
-  await p.setViewportSize({ width: 466, height: 305 })
-  await expect.poll(() => box.boundingBox()).toMatchObject({ y: 193, height: 100 })
-  await p.setViewportSize({ width: 466, height: 678 })
-  await expect.poll(() => box.boundingBox()).toMatchObject({ y: 544, height: 100 })
-  await p.evaluate(() => {
-    Object.defineProperties(visualViewport, {
-      height: { configurable: true, value: 699 },
-      offsetTop: { configurable: true, value: -21 },
-    })
-    visualViewport!.dispatchEvent(new Event("resize"))
-  })
-  await expect(p.locator("html")).toHaveAttribute("data-accessory", "")
-  await expect.poll(() => box.boundingBox()).toMatchObject({ y: 532, height: 100 })
   await chat.fill("Keep this draft")
+  // Safari can pan the visual viewport independently of the layout viewport.
+  const setVisible = (height: number, top: number) =>
+    p.evaluate(
+      ({ height, top }) => {
+        Object.defineProperties(visualViewport, {
+          height: { configurable: true, value: height },
+          offsetTop: { configurable: true, value: top },
+        })
+        visualViewport!.dispatchEvent(new Event("resize"))
+        visualViewport!.dispatchEvent(new Event("scroll"))
+      },
+      { height, top },
+    )
+  await setVisible(305, 100)
+  await expect.poll(() => box.boundingBox()).toMatchObject({ y: 100 + 305 - 12 - 100 })
+  await setVisible(0, 0)
+  await expect.poll(() => box.boundingBox()).toMatchObject(focusedBox)
   await p.evaluate(() => {
-    Object.defineProperty(visualViewport, "height", { configurable: true, value: -33554432 })
+    Reflect.deleteProperty(visualViewport!, "height")
+    Reflect.deleteProperty(visualViewport!, "offsetTop")
     visualViewport!.dispatchEvent(new Event("resize"))
   })
-  await expect(p.locator("html")).toHaveAttribute("data-accessory", "")
-  await expect.poll(() => box.boundingBox()).toMatchObject({ y: 532, height: 100 })
-  await p.evaluate(() => {
-    Object.defineProperty(visualViewport, "offsetTop", { configurable: true, value: 0 })
-    Object.defineProperty(visualViewport, "height", { configurable: true, value: 305 })
-    visualViewport!.dispatchEvent(new Event("resize"))
-  })
-  await expect.poll(() => box.boundingBox()).toMatchObject({ y: 193, height: 100 })
+  // Fold and rotate without dismissing the keyboard.
+  for (const [width, height] of [
+    [466, 305],
+    [951, 337],
+    [678, 168],
+    [669, 450],
+    [466, 305],
+  ]) {
+    await p.setViewportSize({ width, height })
+    await expect(chat).toBeFocused()
+    await expect(chat).toBeInViewport({ ratio: 1 })
+    await expect(chat).toHaveValue("Keep this draft")
+    await expect(button(p, "Send")).toBeInViewport({ ratio: 1 })
+    await expect
+      .poll(async () => {
+        const rect = (await box.boundingBox())!
+        return height - rect.y - rect.height
+      })
+      .toBe(12)
+  }
   await chat.fill("Long draft\n".repeat(12))
   await p.locator("input[type=file]").setInputFiles("public/icon-180.png")
   await expect(p.locator(".attachments img")).toHaveCount(1)
   await expect(p.locator(".workspace")).toBeInViewport({ ratio: 1 })
   await expect.poll(async () => (await box.boundingBox())!.y).toBeGreaterThanOrEqual(46)
   for (const h of [305, 202]) {
-    await p.evaluate((height) => {
-      Object.defineProperty(visualViewport, "height", { configurable: true, value: height })
-      visualViewport!.dispatchEvent(new Event("resize"))
-    }, h)
+    await p.setViewportSize({ width: 466, height: h })
     await expect
       .poll(async () => {
         const send = (await button(p, "Send").boundingBox())!
@@ -411,17 +427,7 @@ test("phone composer stays at the bottom with a draft through keyboard and Duo p
   await button(p, "Remove image").click()
   await expect(p.locator(".attachments")).toHaveCount(0)
   await chat.fill("Keep this draft")
-  await p.evaluate(() => {
-    Object.defineProperty(visualViewport, "height", { configurable: true, value: -33554432 })
-    visualViewport!.dispatchEvent(new Event("resize"))
-  })
-  // Keep room for the input bar even when WebKit loses the visual viewport.
-  await expect.poll(() => box.boundingBox()).toMatchObject({ y: 532 })
   await chat.blur()
-  await p.evaluate(() => {
-    Reflect.deleteProperty(visualViewport!, "height")
-    Reflect.deleteProperty(visualViewport!, "offsetTop")
-  })
   for (const [width, height] of [
     [669, 951],
     [951, 669],
@@ -444,7 +450,7 @@ test("phone composer stays at the bottom with a draft through keyboard and Duo p
       const rect = (await box.boundingBox())!
       return rect.y + rect.height
     })
-    .toBe(644)
+    .toBe(666)
   await chat.fill("")
   await chat.blur()
   await expect(p.locator(".status-controls")).toBeHidden()

@@ -19,7 +19,6 @@
     --compact-gutter: calc(var(--gutter) / 2);
     --top-gap: max(20px, var(--top));
     --bottom-gap: max(var(--gutter), var(--bottom));
-    --window: 100dvh;
     font-size: 17px;
     -webkit-tap-highlight-color: transparent;
   }
@@ -29,20 +28,19 @@
     --side-center: calc((var(--right) + var(--compact-gutter)) / 2);
     --side-start: clamp(174px, 32dvh, 280px);
   }
-  :scope[data-accessory] {
-    --bottom-gap: calc(var(--bottom) + var(--compact-gutter));
-  }
-  :scope[data-keyboard] {
-    /* The visual viewport already ends at the keyboard. */
-    --bottom-gap: var(--compact-gutter);
-    --top-gap: max(8px, var(--top));
-  }
   .app {
     position: fixed;
-    inset: var(--keyboard-top, 0px) 0 0;
-    height: var(--keyboard-height, auto);
-    padding-bottom: 0;
-    padding-top: 0;
+    inset: 0;
+    height: auto;
+    padding-block: 0;
+  }
+  /* Keep the chat and composer in one flex column as Safari pans or resizes
+     the visible area during text entry. The transcript takes the free space. */
+  .app:has(textarea:focus, input:focus) {
+    /* The visual viewport already ends at the keyboard. */
+    --bottom-gap: var(--compact-gutter);
+    top: var(--visible-top, 0px);
+    height: var(--visible-height, auto);
   }
   input:not([type="checkbox"]),
   textarea,
@@ -219,7 +217,7 @@
     min-height: 0;
     overflow: hidden;
   }
-  [data-keyboard] .welcome {
+  .app:has(.message:focus) .welcome {
     height: 0;
     visibility: hidden;
   }
@@ -253,7 +251,7 @@
     position: relative;
     margin-bottom: 0;
     padding-bottom: var(--bottom-gap);
-    max-height: calc(100% - var(--top-gap));
+    max-height: calc(100% - var(--top));
   }
   footer .issue,
   footer .work,
@@ -427,15 +425,15 @@
   }
   .attachments img {
     display: block;
-    width: clamp(32px, calc(var(--keyboard-height, 100dvh) * 0.15), 60px);
+    width: clamp(32px, 15dvh, 60px);
     height: auto;
     aspect-ratio: 1;
   }
-  [data-keyboard] .attachments {
+  .app:has(.message:focus) .attachments {
     padding-block: 5px;
   }
   .suggestions {
-    max-height: min(35dvh, calc(var(--keyboard-height, 100dvh) - 100% - var(--bottom-gap)));
+    max-height: min(35dvh, calc(100dvh - 100% - var(--bottom-gap)));
   }
   .suggestions button {
     min-height: 44px;
@@ -467,7 +465,7 @@
     background: transparent;
   }
   nav {
-    height: var(--window);
+    height: 100dvh;
     border: none;
     background: linear-gradient(115deg, light-dark(#fafafaee, #292929ed), light-dark(#ffffff9c, #0009) 80%);
     color: var(--text);
@@ -595,7 +593,7 @@
   dialog.app-settings {
     width: calc(100% - 16px);
     max-width: none;
-    height: calc(var(--window) - max(var(--top), 8px));
+    height: calc(100dvh - max(var(--top), 8px));
     max-height: none;
     inset: max(8px, var(--top)) 8px auto;
     margin: 0;
@@ -800,13 +798,13 @@
       min-width: 0;
       width: calc(100% - var(--right) - 36px);
     }
-    [data-keyboard] .top {
+    .app:has(.message:focus) .top {
       display: none;
     }
-    [data-keyboard] .transcript {
+    .app:has(.message:focus) .transcript {
       padding-top: 12px;
     }
-    [data-keyboard] .chat .scroll {
+    .app:has(.message:focus) .chat .scroll {
       mask-image: none;
     }
   }

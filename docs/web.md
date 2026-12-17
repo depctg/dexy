@@ -62,7 +62,9 @@ For [first-time installation](https://support.apple.com/en-ie/guide/iphone/iphea
 
 The standalone manifest, icons and safe-area layout support a separate app window. The [service worker](https://webkit.org/blog/8090/workers-at-your-service/) caches versioned public build files. Close and reopen all Roxy windows to pick up a waiting update. The browser may evict cached assets. Chat history and file responses stay out of the service worker cache. Preferences, pinned project paths and alert settings are local to the browser.
 
-An offline launch after installation lets you write a draft. Keep the window open until it reconnects. Drafts live in memory and sending always requires a connection and a user action. Per-session alerts are off by default and can fire while the hidden window is still running. Delivery after the OS suspends or closes the page would require [Web Push](https://developer.apple.com/documentation/usernotifications/sending-web-push-notifications-in-web-apps-and-browsers).
+On an HTTP LAN address, the Home Screen window needs a connection at launch. If the clipboard or share sheet is unavailable, Copy and Share offer selectable text.
+
+When the service worker is active, an offline launch after installation lets you write a draft. Keep the window open until it reconnects. Drafts live in memory and sending always requires a connection and a user action. Per-session alerts are off by default and can fire while the hidden window is still running. Delivery after the OS suspends or closes the page would require [Web Push](https://developer.apple.com/documentation/usernotifications/sending-web-push-notifications-in-web-apps-and-browsers).
 
 ## Chat and work
 
@@ -71,10 +73,19 @@ An offline launch after installation lets you write a draft. Keep the window ope
 - On phones, the folded composer shows Add, the message field and Send or Stop. Tap the field to reveal the working directory, model, reasoning effort, weekly limit and permissions. The ring shows the percentage of the weekly limit used. A dash means the server has not supplied a quota. Tap the ring to see context usage separately, or the shield to change permissions.
 - Tap the model and effort to adjust reasoning. Tap the model name above the slider to open Session settings and switch models. Session settings also includes the working directory, permission profile, goal, plan, usage and account. Type `/` for the available commands.
 - Tap a sent message to see its time. Use the actions under a reply to copy or share it, inspect timing, or open Sources when the reply includes web links.
+- A collapsed command keeps its status visible on one line. Expand it to read the full command, output and exit code.
 - Send text or up to three photos, steer or interrupt a turn, respond to approvals and structured prompts, and follow a busy session in read-only mode. Choose whether completed activities fold in Settings.
 - Open links or the Outputs and Sources panel to inspect files. The desktop preview occupies a separate pane, with expansion and download. Narrow screens use the full window. The viewers support images with pinch zoom, PDF pages, code, Markdown, CSV/TSV, XLSX, DOCX, ZIP entry lists and browser-supported audio and video. File availability and size limits depend on the upstream backend.
 
-On the Duo outer display, the standalone app places navigation below the system indicators when WebKit exposes a wide right inset. On other layouts the controls stay across the top. The composer uses the larger of the bottom safe area and its normal margin. When typing, its available height follows the visual viewport. Motion follows the system Reduce Motion preference. See [WebKit’s Duo viewport notes](https://webkit.org/blog/18486/) and [safe-area guidance](https://webkit.org/blog/7929/designing-websites-for-iphone-x/).
+### iPhone layout
+
+Roxy uses the [default standalone status bar](https://developer.apple.com/library/archive/documentation/AppleApplications/Reference/SafariHTMLRef/Articles/MetaTags.html). The system places the web view below the status bar. The app uses [Safari’s CSS safe-area variables](https://developer.apple.com/videos/play/wwdc2021/10029/?time=919) to position controls inside that view. At rest, the composer uses the larger of its normal margin and the bottom inset. Motion follows Reduce Motion.
+
+Following [Apple’s Duo layout guidance](https://developer.apple.com/design/human-interface-guidelines/designing-for-iphone-duo), navigation moves below the system indicators when the right inset has room for a control. This includes outer portrait and inner landscape. Inner portrait keeps the controls across the top. This is a responsive web layout. No device identifier or experimental posture API is required.
+
+For text entry, Roxy uses [Safari’s `interactive-widget=resizes-visual` setting](https://developer.apple.com/documentation/safari-release-notes/safari-27_3-release-notes) and reads the [Visual Viewport API](https://developer.apple.com/documentation/safari-release-notes/safari-13-release-notes). Safari provides the visible height and vertical offset. The composer uses a compact margin above the keyboard. The transcript flexes to fill the space above the composer. There are no keyboard height estimates or fold-specific offsets.
+
+On the iOS 27.3 Duo simulator, a new Home Screen install with the default status bar eliminated the extra gap below the composer in inner portrait. An existing icon retained the previous status bar behavior after reload. If the gap persists, save any draft, add the updated page from Safari again, and check the new icon before removing the old one.
 
 ## Icons
 

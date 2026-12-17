@@ -36,58 +36,22 @@ export function useViewport(theme: string) {
     const root = document.documentElement
     root.toggleAttribute("data-compact", true)
     const viewport = window.visualViewport
-    let layoutWidth = innerWidth
-    let restingHeight = innerHeight
-    let accessory = false
-    function keyboard() {
-      const editing = document.activeElement?.matches("textarea,input,[contenteditable=true]")
-      if (!editing || innerWidth !== layoutWidth) {
-        layoutWidth = innerWidth
-        restingHeight = innerHeight
-        accessory = false
-      }
-      // Some WebKit versions resize both viewports for the keyboard. Others
-      // shrink only the visual viewport. Ignore pinch zoom and pose transients.
-      const focused = editing && viewport?.scale === 1
-      const keyboardOpen =
-        focused && viewport.height > 0 && Math.round(viewport.height) < Math.max(innerHeight, restingHeight)
-      // On a Duo with a hardware keyboard, the floating input bar can shift
-      // the viewport past the layout bounds without reducing its height.
-      if (keyboardOpen) accessory = false
-      else if (focused && (viewport.height <= 0 || viewport.offsetTop < 0)) accessory = true
-      // Folding while typing can scroll the document beyond the visual
-      // viewport, separating the caret from the text. Chat scrolls separately.
-      if (focused && (scrollY < 0 || scrollY > viewport.offsetTop)) window.scrollTo(0, 0)
-      root.toggleAttribute("data-keyboard", !!keyboardOpen)
-      root.toggleAttribute("data-accessory", !!(focused && accessory))
-      if (focused && (keyboardOpen || accessory)) {
-        // The layout viewport stays valid even if the Duo returns a negative
-        // visual viewport height after folding with the input bar open.
-        const height = accessory ? root.clientHeight : Math.min(root.clientHeight, viewport.height)
-        root.style.setProperty("--keyboard-height", height + "px")
-        root.style.setProperty("--keyboard-top", (accessory ? 0 : Math.max(0, viewport.offsetTop)) + "px")
-      } else {
-        root.style.removeProperty("--keyboard-height")
-        root.style.removeProperty("--keyboard-top")
-      }
+    // Safari can pan as well as resize the visible rectangle. Leave pinch
+    // zoom to the browser and fall back to CSS during invalid measurements.
+    function update() {
+      const visible = viewport?.scale === 1 && viewport.height > 0
+      root.style.setProperty("--visible-height", visible ? viewport.height + "px" : "")
+      root.style.setProperty("--visible-top", visible ? viewport.offsetTop + "px" : "")
     }
-    const listeners = new AbortController()
-    const { signal } = listeners
-    viewport?.addEventListener("resize", keyboard, { signal })
-    viewport?.addEventListener("scroll", keyboard, { signal })
-    window.addEventListener("scroll", keyboard, { signal })
-    window.addEventListener("resize", keyboard, { signal })
-    window.addEventListener("pageshow", keyboard, { signal })
-    document.addEventListener("focusin", keyboard, { signal })
-    document.addEventListener("focusout", keyboard, { signal })
-    keyboard()
+    viewport?.addEventListener("resize", update)
+    viewport?.addEventListener("scroll", update)
+    update()
     return () => {
-      listeners.abort()
+      viewport?.removeEventListener("resize", update)
+      viewport?.removeEventListener("scroll", update)
       root.removeAttribute("data-compact")
-      root.removeAttribute("data-accessory")
-      root.removeAttribute("data-keyboard")
-      root.style.removeProperty("--keyboard-height")
-      root.style.removeProperty("--keyboard-top")
+      root.style.removeProperty("--visible-height")
+      root.style.removeProperty("--visible-top")
     }
   }, [phone])
   return mode

@@ -3,8 +3,8 @@
 | Area | Current support |
 | --- | --- |
 | Web host | macOS 15+ with Swift 6.2+, Linux Docker on arm64. Same Swift session implementation as iOS. Operator-assigned targets, first on launch, switchable from the profile menu. External access control required |
-| Roxy web UI | Chrome desktop and mobile WebKit. Composer model, reasoning, weekly limit and permissions. Project history, search, archive and delete, session controls, approvals, goals, text and photo input, transcript plugins, optional activity folding, rich Markdown and a file viewer. See [web support and limits](web.md) |
-| Roxy PWA | Safari installation guide, Home Screen launch and draft input on iPhone 17 Pro Max (iOS 27.3) and Duo (iOS 27.1) simulators. Duo outer → inner → outer transition at standard size. WebKit coverage includes offline launch, reconnect, system appearance and keyboard layout. No physical phone verification |
+| Roxy web UI | Chrome desktop and mobile WebKit. Composer model, reasoning, weekly limit and permissions. Draft retention through reconnects, single-line command summaries and manual copy on HTTP. Project history, search, archive and delete, session controls, approvals, goals, text and photo input, transcript plugins, optional activity folding, rich Markdown and a file viewer. See [web support and limits](web.md) |
+| Roxy PWA | Safari installation guide, Home Screen launch and draft input on iPhone 17 Pro Max (iOS 27.3) and Duo (iOS 27.1 and 27.3) simulators. On 27.3, checked the installed app on a LAN through unfolding, rotation to inner portrait and refolding at standard size. WebKit coverage includes offline launch, reconnect, system appearance and keyboard layout. No physical phone verification |
 | App target | iPhone, iOS 26.0 or later |
 | Development | Shared Xcode scheme, Xcode 27.1 or later |
 | Codex app-server | WebSocket handshake, paginated thread listing, create, resume, archive, delete, persisted history, text input, active-turn follow-ups, and interrupt. Verified with CLI 0.172.0 |
