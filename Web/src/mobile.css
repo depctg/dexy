@@ -18,19 +18,19 @@
     --gutter: clamp(16px, 6vw, 24px);
     --compact-gutter: calc(var(--gutter) / 2);
     --top-gap: max(20px, var(--top));
-    --header-space: calc(var(--top-gap) + var(--control) + var(--compact-gutter));
     --bottom-gap: max(var(--gutter), var(--bottom));
     font-size: 17px;
     -webkit-tap-highlight-color: transparent;
   }
   #root {
-    container-name: viewport;
+    container: viewport / size;
     --toolbar-shortfall: max(0px, var(--control) + var(--left) - var(--right));
     --side-gap: calc((var(--right) - var(--control)) / 2);
     position: fixed;
     inset: 0 var(--right) 0 var(--left);
   }
   .app {
+    --header-space: calc(var(--top-gap) + var(--control) + var(--compact-gutter));
     height: 100%;
     padding: 0;
   }
@@ -750,6 +750,24 @@
     background: var(--glass);
     box-shadow: var(--shine);
   }
+  /* Safari already reserves the status bar in a wide portrait Home Screen
+     window. Start both chat and navigation at the first tappable row. */
+  @media (display-mode: standalone) {
+    @container viewport (orientation: portrait) and (width > 28rem) {
+      .app {
+        --top-gap: var(--top);
+      }
+      .nav-list {
+        padding-block-start: 0;
+      }
+      .chat-actions {
+        position: static;
+        transform: none;
+        margin-inline-start: auto;
+      }
+    }
+  }
+
   /* A trailing system strip can host a control only when the right inset
    exceeds the left by at least one control width. Symmetric insets (such
    as a phone rotated to landscape) keep the normal horizontal toolbar. */
