@@ -95,7 +95,9 @@ struct SessionStatusView<ModelControls: View, WorkspaceControls: View>: View {
                         }
                     }
                 }
-                .task { if section != .overview { reader.scrollTo(section, anchor: .top) } }
+                .task {
+                    if section != .overview { reader.scrollTo(section == .permissions ? .workspace : section, anchor: .top) }
+                }
             }
             .navigationTitle("Session Status")
             .navigationBarTitleDisplayMode(.inline)

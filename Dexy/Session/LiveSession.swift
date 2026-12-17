@@ -18,6 +18,7 @@ final class LiveSession {
     private let initialThreadID: String?
     private let initialTitle: String
     private let initialDirectory: String?
+    private let newChatOptions: BackendTurnOptions?
     private(set) var thread: BackendSession?
     private(set) var entries: [TranscriptEntry] = []
     private(set) var hasEntries = false
@@ -76,12 +77,14 @@ final class LiveSession {
     #endif
     @ObservationIgnored private var submittingTurn = false
 
-    init(target: TargetServer, threadID: String?, title: String, archived: Bool, directory: String? = nil) {
+    init(target: TargetServer, threadID: String?, title: String, archived: Bool, directory: String? = nil,
+         newChatOptions: BackendTurnOptions? = nil) {
         self.target = target
         self.archived = archived
         initialThreadID = threadID
         initialTitle = title
         initialDirectory = directory
+        self.newChatOptions = newChatOptions
         transcript = target.backend.makeSessionPlugin()
     }
 
@@ -458,7 +461,7 @@ final class LiveSession {
         let section: SessionStatusSection? = switch command.operation {
         case .status: .overview
         case .model: .generation
-        case .permissions: .workspace
+        case .permissions: .permissions
         case .changeDirectory where argument == nil: .workspace
         case .goal where argument == nil: .goal
         default: nil
@@ -626,6 +629,11 @@ final class LiveSession {
             let initialTurns = await externalTimings
             if let initialTurns, isCurrent(id) { stagedTranscript?.loadTurnTimings(initialTurns) }
             let restoredReplies = await savedReplies
+            // Resolve operator preferences only for a new thread. Reuse the catalog in the picker.
+            var initialModels: [BackendModel] = []
+            if previousID == nil, newChatOptions?.model != nil, backend.capabilities.contains(.modelSelection) {
+                initialModels = (try? await backend.listModels(for: thread)) ?? []
+            }
             guard isCurrent(id), !eventStreamEnded, let initial = stagedTranscript else { return }
             if transcript.status.modelProvider != initial.status.modelProvider { pendingOptions = nil }
             self.thread = thread
@@ -640,6 +648,14 @@ final class LiveSession {
             slashCommands = backend.slashCommands
             connected = true
             connecting = false
+            if let options = newChatOptions, !initialModels.isEmpty,
+               initial.status.modelProvider == thread.modelProvider {
+                models = initialModels
+                if models.contains(where: { $0.id == options.model }) {
+                    selectModel(options.model)
+                    selectEffort(options.reasoningEffort)
+                }
+            }
             if savedHistoryOnly {
                 savedUpdates = Task {
                     await followSavedHistory(backend, session: thread, generation: id,

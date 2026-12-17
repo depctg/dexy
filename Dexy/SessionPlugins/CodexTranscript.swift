@@ -320,7 +320,8 @@ struct CodexTranscript: SessionPlugin {
                 return
             }
         case let .notice(text):
-            append(.status(text))
+            let setup = text.hasPrefix("Under-development features enabled:") || text.localizedCaseInsensitiveContains("linux")
+            append(.status(text), isSetupNotice: setup)
             return
         case .native:
             break
@@ -341,7 +342,10 @@ struct CodexTranscript: SessionPlugin {
         if message.type == "item/fileChange/patchUpdated", received.sessionID != sessionID { return }
         if let params = message.params, let rendered = plugin.noticePresentation(message.type, params) {
             if receiveActivity(message.type, params: params, frame: received, itemID: id, rendered: rendered) { return }
-            append(rendered, turnID: received.turnID)
+            let setup = message.type == "configWarning" && ["summary", "details"].contains {
+                params.string($0)?.localizedCaseInsensitiveContains("linux") == true
+            }
+            append(rendered, turnID: received.turnID, isSetupNotice: setup)
         } else {
             append(plugin.interpret(message), turnID: received.turnID)
         }
@@ -385,7 +389,9 @@ struct CodexTranscript: SessionPlugin {
         case "mcpServer/startupStatus/updated":
             guard let name = params.string("name") else { return false }
             let key = [frame.sessionID ?? "", params.string("environmentId") ?? "", name]
-            upsert(.init(id: lifecycleID("tool-startup", key), message: rendered))
+            let setup = name == "codex_apps" && params.string("error") == nil
+                && ["starting", "ready"].contains(params.string("status") ?? "")
+            upsert(.init(id: lifecycleID("tool-startup", key), message: rendered, isSetupNotice: setup))
         case "modelProvider/authRecoveryStarted", "modelProvider/authRecoveryCompleted":
             guard let turn = frame.turnID, let provider = params.string("provider") else { return false }
             upsert(.init(id: lifecycleID("provider-auth", [turn, provider]), message: rendered), turnID: turn)
@@ -587,7 +593,7 @@ struct CodexTranscript: SessionPlugin {
         for id in ids { resolve(id, status: "Closed") }
     }
 
-    private mutating func append(_ message: AppMessage, turnID: String? = nil) {
-        upsert(TranscriptEntry(id: UUID().uuidString, message: message), turnID: turnID)
+    private mutating func append(_ message: AppMessage, turnID: String? = nil, isSetupNotice: Bool = false) {
+        upsert(TranscriptEntry(id: UUID().uuidString, message: message, isSetupNotice: isSetupNotice), turnID: turnID)
     }
 }

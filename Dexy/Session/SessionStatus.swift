@@ -29,7 +29,7 @@ struct SessionStatus: Equatable {
 }
 
 enum SessionStatusSection: String, Identifiable {
-    case overview, generation, workspace, goal
+    case overview, generation, workspace, permissions, goal
     var id: Self { self }
 }
 

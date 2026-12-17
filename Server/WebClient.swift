@@ -115,12 +115,11 @@ final class WebClient {
     // retaining the unchanged prefix and suffix on both sides of the connection.
     private func publish(_ token: UUID, reset: Bool = false) {
         guard token == generation, let live else { return }
-        let (state, entries) = withObservationTracking {
-            (live.web, live.entries)
+        let (state, visible) = withObservationTracking {
+            (live.web, live.webEntries(fold: fold))
         } onChange: { [weak self] in
             Task { @MainActor in self?.publish(token) }
         }
-        let visible = fold ? TranscriptEntry.foldingActivities(in: entries) : entries
         let shared = min(rows.count, visible.count)
         var first = 0
         while first < shared, rows[first] == visible[first] { first += 1 }
@@ -161,7 +160,8 @@ final class WebClient {
             view = action.view ?? 0
             fold = action.fold == true
             start(LiveSession(target: store.server, threadID: action.thread, title: action.title ?? "New chat",
-                              archived: action.archived == true, directory: action.value))
+                              archived: action.archived == true, directory: action.value,
+                              newChatOptions: store.newChatOptions))
         case "close": close()
         case "retry":
             guard let live, action.thread == live.sessionID else { throw WebError.stale }
@@ -178,7 +178,7 @@ final class WebClient {
         switch action.op {
         case "fold":
             fold = action.fold == true
-            let visible = fold ? TranscriptEntry.foldingActivities(in: live.entries) : live.entries
+            let visible = live.webEntries(fold: fold)
             send(["event": "state", "view": view, "state": live.web, "at": 0, "remove": rows.count, "rows": visible.map(\.web)])
             rows = visible
         case "earlier": await live.loadEarlier()

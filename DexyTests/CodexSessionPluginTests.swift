@@ -20,6 +20,7 @@ struct CodexSessionPluginTests {
         let ids = transcript.entries.map(\.id)
         for frame in frames.dropFirst(4) { transcript.receive(try decode(frame).backendMessage(), sessionID: "session") }
         #expect(transcript.entries.map(\.id) == ids)
+        #expect(transcript.entries.map(\.isSetupNotice) == [true, true, false, false])
         #expect(transcript.entries.map(\.message) == [
             .detail(.init(kind: .tool, title: "Codex Apps", summary: "Ready")),
             .detail(.init(kind: .tool, title: "Codex Apps", summary: "Starting")),

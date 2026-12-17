@@ -20,6 +20,7 @@ func safeError(_ error: Error) -> String {
 @MainActor
 final class AssignedBackend: SessionEnvironment {
     let server: TargetServer
+    let newChatOptions: BackendTurnOptions?
     let interruptedReplies: InterruptedReplyStore
     private let credentials: TargetCredentials
     private(set) var diagnostic: String?
@@ -31,6 +32,8 @@ final class AssignedBackend: SessionEnvironment {
         var accessClientID: String?
         var accessClientSecret: String?
         var proxy: TargetProxy?
+        var defaultModel: String?
+        var defaultEffort: String?
     }
 
     static func load(_ env: [String: String]) throws -> [AssignedBackend] {
@@ -43,12 +46,18 @@ final class AssignedBackend: SessionEnvironment {
                              accessClientSecret: env["DEXY_ACCESS_SECRET"])]
         }
         let directory = URL(fileURLWithPath: env["DEXY_DATA"] ?? ".dexy-web")
-        let stores = try configs.map { try AssignedBackend(config: $0, directory: directory) }
+        let stores = try configs.map { config in
+            let model = config.defaultModel ?? env["DEXY_DEFAULT_MODEL"] ?? "gpt-6.3-astra"
+            let effort = config.defaultEffort ?? env["DEXY_DEFAULT_EFFORT"] ?? "medium"
+            return try AssignedBackend(config: config, directory: directory,
+                                       newChatOptions: model.isEmpty ? nil : .init(model: model, reasoningEffort: effort))
+        }
         guard !stores.isEmpty, Set(stores.map { $0.server.id }).count == stores.count else { throw WebError.invalid }
         return stores
     }
 
-    private init(config: Configuration, directory: URL) throws {
+    private init(config: Configuration, directory: URL, newChatOptions: BackendTurnOptions?) throws {
+        self.newChatOptions = newChatOptions
         interruptedReplies = InterruptedReplyStore(directory: directory.appendingPathComponent("replies"))
         let name = config.name.trimmingCharacters(in: .whitespacesAndNewlines)
         let digest = Array(SHA256.hash(data: Data(name.utf8)))

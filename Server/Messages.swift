@@ -89,6 +89,11 @@ extension AppMessage {
 }
 
 extension LiveSession {
+    func webEntries(fold: Bool) -> [TranscriptEntry] {
+        let visible = entries.filter { !$0.isSetupNotice }
+        return fold ? TranscriptEntry.foldingActivities(in: visible) : visible
+    }
+
     var web: Object {
         let info = displayStatus
         let flags: [(String, BackendCapabilities)] = [

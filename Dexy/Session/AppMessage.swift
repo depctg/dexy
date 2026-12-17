@@ -110,6 +110,7 @@ struct TranscriptEntry: Identifiable, Equatable, Sendable {
     let id: String
     var message: AppMessage
     var role: Role? = nil
+    var isSetupNotice = false
     var endsTurn = false
     var interruption: TurnInterruption? = nil
     var completedTurnID: String? = nil

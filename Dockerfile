@@ -26,6 +26,8 @@ COPY --from=swift-build /usr/local/bin/dexy-web /usr/local/bin/
 COPY --from=ui /src/dist Web/dist
 RUN mkdir /data && chown 10001:10001 /data
 USER 10001:10001
-ENV DEXY_DATA=/data
+ARG DEXY_DEFAULT_MODEL=gpt-6.3-astra
+ARG DEXY_DEFAULT_EFFORT=medium
+ENV DEXY_DATA=/data DEXY_DEFAULT_MODEL=${DEXY_DEFAULT_MODEL} DEXY_DEFAULT_EFFORT=${DEXY_DEFAULT_EFFORT}
 EXPOSE 8080
 ENTRYPOINT ["dexy-web", "serve", "--hostname", "0.0.0.0"]
