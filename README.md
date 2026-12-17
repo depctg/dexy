@@ -14,7 +14,7 @@ npm --prefix Web run build
 swift run --scratch-path .build/web DexyWeb serve
 ```
 
-Open [Roxy on localhost](http://127.0.0.1:8080). The wrapper automatically selects the first configured server. It relies on your access layer for authentication. See [Web setup](docs/web.md) for HTTPS, Docker, server assignments and offline installation.
+Open [Roxy on localhost](http://127.0.0.1:8080). Roxy starts on the first configured server and remembers your choice when you switch. It relies on your access layer for authentication. See [Web setup](docs/web.md) for HTTPS, Docker, server assignments and offline installation.
 
 ## Develop the native app
 

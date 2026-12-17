@@ -6,8 +6,9 @@ type Page = { items: Thread[]; cursor?: string }
 type Selection = { thread?: string; archived?: boolean; title?: string; value?: string }
 const notificationKey = (target: string, id: string) => "alert." + target + "." + id
 const emptyPage = { items: [] }
+const preferredServer = "roxy.lastServer"
 
-// Only a reload initiated by an update continues the current window's selection.
+// Only an update resumes this window's chat, including its original server.
 const resumeUpdate = window.history.state?.roxyUpdate
 if (resumeUpdate) window.history.replaceState(null, "")
 
@@ -129,7 +130,9 @@ export function useChat() {
   }
   function switchTo(id: string) {
     const next = targets.find((t) => t.id === id)
-    if (!next || target?.id === id) return
+    if (!next) return
+    localStorage.setItem(preferredServer, next.id)
+    if (target?.id === id) return
     resetTarget()
     setTarget(next)
     setSelected(next)
@@ -138,7 +141,7 @@ export function useChat() {
     let disposed = false,
       timer = 0,
       attempt = 0
-    let active = selected?.id || resumeUpdate?.target || ""
+    let active = selected?.id || resumeUpdate?.target || localStorage.getItem(preferredServer) || ""
     function connect() {
       if (disposed) return
       clearTimeout(timer)
@@ -206,6 +209,7 @@ export function useChat() {
             setTargets(items)
             const chosen = items.find((t) => t.id === active)
             if (!chosen && active) {
+              if (localStorage.getItem(preferredServer) === active) localStorage.removeItem(preferredServer)
               resetTarget()
               restore = 0
             }

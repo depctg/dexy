@@ -124,7 +124,7 @@ Backend implementations should not contain Cloudflare- or proxy-specific logic.
 
 Compile the same UI-free session code and plugins into the native app and a macOS and Linux command-line executable. Serve the built frontend and a same-origin WebSocket. Send session state, transcript changes and user actions across this boundary. Keep provider protocols, authentication material and server configuration in Swift.
 
-The operator controls access to the site and assigns an ordered list of servers. Always connect to the first on launch. Allow switching through the profile menu without editing server configuration. Preserve the selected server during transient reconnects.
+The operator controls access to the site and assigns an ordered list of servers. Connect to the first server on first launch. Allow switching through the profile menu without editing server configuration. Remember the selected server ID locally for future launches. If the assignment disappears, clear the preference and use the first available assignment. Keep the active chat on its own server during reconnects and app updates.
 
 Follow the Chat and Work layouts on desktop and phone. Keep chat visible beside desktop file previews. Keep drafts and open previews through Duo layout changes. On iPhone, show installation guidance in a browser and connect only in the standalone app. Use WebKit safe areas and the visible viewport for the composer. Support offline launch and automatic reconnection. Cache only public build assets. See [Web setup](web.md).
 

@@ -197,7 +197,41 @@ test("model, reasoning, directory, command and interruption", async ({ page: p }
   await expect(p.getByText("You stopped this turn")).toBeVisible()
 })
 
-test("first server on launch and no backend credentials or native frames", async ({ page: p, isMobile }) => {
+test("remember the selected server while it is assigned", async ({ page: p, isMobile }) => {
+  if (isMobile) await button(p, "Open sidebar").click()
+  const profile = button(p, "Profile and servers")
+  await expect(profile).toContainText("Workspace")
+  await profile.click()
+  await button(p, "Offline").click()
+  const unavailable = p.getByText(/couldn.t connect to the server/i)
+  await expect(unavailable).toBeVisible()
+  await p.reload()
+  await expect(unavailable).toBeVisible()
+  if (isMobile) await button(p, "Open sidebar").click()
+  await expect(profile).toContainText("Offline")
+
+  // Removing the saved server clears the preference, even if it returns later.
+  let removed = true
+  await p.routeWebSocket("**/ws", (ws) => {
+    const backend = ws.connectToServer()
+    backend.onMessage((raw) => {
+      const data = JSON.parse(String(raw))
+      if (removed && data.result?.items?.[0]?.name === "Workspace") data.result.items.pop()
+      ws.send(JSON.stringify(data))
+    })
+  })
+  await p.reload()
+  await expect(button(p, "Add photos")).toBeEnabled()
+  removed = false
+  await p.reload()
+  await expect(button(p, "Add photos")).toBeEnabled()
+  if (isMobile) await button(p, "Open sidebar").click()
+  await expect(profile).toContainText("Workspace")
+  await profile.click()
+  await expect(button(p, "Offline")).toBeVisible()
+})
+
+test("web app manifest and no backend credentials or native frames", async ({ page: p, isMobile }) => {
   const wire: string[] = []
   p.on("websocket", (ws) => ws.on("framereceived", ({ payload }) => wire.push(String(payload))))
   await p.reload()
@@ -206,10 +240,6 @@ test("first server on launch and no backend credentials or native frames", async
   await p.locator(".profile").click()
   await button(p, "Offline").click()
   await expect(p.getByText(/couldn.t connect to the server/i)).toBeVisible()
-  await p.reload()
-  await expect(button(p, "Add photos")).toBeEnabled()
-  if (isMobile) await button(p, "Open sidebar").click()
-  await expect(p.locator(".profile")).toContainText("Workspace")
   expect(wire.join("")).not.toMatch(
     /bearerToken|accessClientSecret|ws:\/\/127|thread\/start|item\/completed|jsonrpc/,
   )
@@ -349,7 +379,7 @@ test("retry replaces rows and retains the active draft", async ({ page: p }) => 
   await expect(p.locator(".final")).toBeVisible()
   await p.locator("textarea").fill("Not sent")
   await settings(p)
-  await button(p, "Reconnect").click()
+  await p.getByRole("button", { name: /^Reconnect\b/ }).click()
   await expect(button(p, "Send")).toBeEnabled()
   await expect(p.locator("article.user")).toHaveCount(1)
   await expect(p.locator(".final")).toHaveCount(1)
@@ -815,7 +845,7 @@ test("manual reconnect during the first handshake keeps the draft", async ({ pag
   await input.fill("Waiting for the server")
   await expect(button(p, "Send")).toBeDisabled()
   await settings(p)
-  await button(p, "Reconnect").click()
+  await p.getByRole("button", { name: /^Reconnect\b/ }).click()
   await expect(button(p, "Send")).toBeEnabled()
   await expect(input).toHaveValue("Waiting for the server")
   expect(attempts).toBe(2)
