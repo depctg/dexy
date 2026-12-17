@@ -287,9 +287,6 @@
     min-height: 0;
     grid-template-rows: auto minmax(0, 1fr) auto;
   }
-  footer:not(:has(.composer[data-draft], .composer textarea:focus)) .work:has(~ .composer) {
-    display: none;
-  }
   .composer .tools {
     display: contents;
   }
@@ -329,11 +326,11 @@
     background: var(--blue);
     color: white;
   }
-  .tools .workspace {
-    position: absolute;
-    bottom: calc(100% + 2px);
-    left: 0;
-    height: 44px;
+  footer > .workspace {
+    align-self: start;
+    min-height: 44px;
+    margin-block-end: 2px;
+    margin-inline-start: calc(-1 * var(--compact-gutter));
     background: var(--bg);
     border-radius: 22px;
     display: none;
@@ -386,23 +383,32 @@
       display: block;
     }
   }
-  .composer:is(
-    [data-draft],
-    :has(textarea.message:focus, .status-controls [aria-expanded="true"], .status-controls :focus-visible)
-  ) {
-    margin-top: 46px;
-    margin-inline: calc(-1 * var(--compact-gutter));
-    border-radius: 26px;
-    padding: 1px 2px 2px;
-    textarea {
-      text-align: left;
-      padding: 14px 14px 15px;
-      grid-column: 1/-1;
-      grid-row: 2;
+  footer:has(.composer) {
+    .work {
+      display: none;
     }
-    .workspace,
-    .status-controls {
-      display: flex;
+    &:has(
+      .composer[data-draft],
+      .message:focus,
+      .status-controls [aria-expanded="true"],
+      .status-controls :focus-visible
+    ) {
+      .work,
+      .workspace,
+      .status-controls {
+        display: flex;
+      }
+      .composer {
+        margin-inline: calc(-1 * var(--compact-gutter));
+        border-radius: 26px;
+        padding: 1px 2px 2px;
+      }
+      textarea {
+        text-align: left;
+        padding: 14px 14px 15px;
+        grid-column: 1/-1;
+        grid-row: 2;
+      }
     }
   }
   @media (prefers-reduced-motion: no-preference) {

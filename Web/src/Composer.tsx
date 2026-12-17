@@ -1,6 +1,6 @@
 import { useState, useRef, useContext, type RefObject } from "react"
-import { ArrowUp, Plus, Square, X, LoaderCircle } from "lucide-react"
-import type { Session } from "./types"
+import { ArrowUp, Plus, Square, X, LoaderCircle, ChevronsUpDown, LaptopMinimal, Folder } from "lucide-react"
+import { folder, type Session } from "./types"
 import { Icon, Timer } from "./ui"
 import { Actions } from "./actions"
 import { SessionDialog, SessionTools } from "./SessionSettings"
@@ -93,8 +93,27 @@ export function Composer({
       setBusy(false)
     }
   }
+  const workspace = s && (
+    <button
+      className="workspace"
+      onClick={() => setSection("workspace")}
+      title={s.directory}
+      aria-label={"Working directory · " + (s.directory || "Default")}
+    >
+      {phone ? <LaptopMinimal size={19} /> : <Folder size={15} />}
+      <span className="truncate">{s.directory ? folder(s.directory) : "Default environment"}</span>
+      {phone && <ChevronsUpDown size={14} />}
+    </button>
+  )
   return (
-    <footer className={"column " + (empty ? "empty" : "")}>
+    <footer
+      className={"column " + (empty ? "empty" : "")}
+      onMouseDown={(event) => {
+        // Dismissing the keyboard on press can move a control before the tap completes.
+        const button = (event.target as Element).closest("button")
+        if (phone && button && document.activeElement === input.current) event.preventDefault()
+      }}
+    >
       {(s?.turn || s?.pending) && (
         <div className="work">
           <LoaderCircle className="spin" size={15} />
@@ -109,6 +128,7 @@ export function Composer({
       )}
       {s?.refreshFailed && <small>Couldn’t refresh saved messages. Retrying…</small>}
       {s?.notice && <div className="issue">{s.notice}</div>}
+      {phone && !s?.readOnly && workspace}
       {s?.readOnly ? (
         <button className="pill" onClick={() => setSection("overview")}>
           {s.archived ? "Archived" : "Read only"} · Session details
@@ -117,11 +137,6 @@ export function Composer({
         <div
           className="composer"
           data-draft={hasDraft || undefined}
-          onMouseDown={(event) => {
-            // Dismissing the keyboard on press can move a control before the tap completes.
-            const button = (event.target as Element).closest("button")
-            if (phone && button && document.activeElement === input.current) event.preventDefault()
-          }}
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => {
             e.preventDefault()
@@ -215,6 +230,7 @@ export function Composer({
               disabled={busy || images.length >= 3 || !s?.features.includes("attachments")}
               action={() => picker.current?.click()}
             />
+            {!phone && workspace}
             {s && <SessionTools s={s} phone={phone} setSection={setSection} />}
             <button
               className="submit icon"

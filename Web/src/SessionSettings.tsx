@@ -4,10 +4,7 @@ import {
   RotateCcw,
   Zap,
   Settings2,
-  ChevronsUpDown,
-  LaptopMinimal,
   ChevronRight,
-  Folder,
   ShieldCheck,
   Shield,
   ShieldAlert,
@@ -15,7 +12,7 @@ import {
   Target,
   ChevronDown,
 } from "lucide-react"
-import { type Model, type Profile, type Session, folder } from "./types"
+import { type Model, type Profile, type Session } from "./types"
 import { Icon, Dialog } from "./ui"
 import { Actions } from "./actions"
 
@@ -395,21 +392,8 @@ export function SessionTools({
       </span>
     </>
   )
-  const directory = (
-    <button
-      className="workspace"
-      onClick={() => setSection("workspace")}
-      title={s.directory}
-      aria-label={"Working directory · " + (s.directory || "Default")}
-    >
-      {phone ? <LaptopMinimal size={19} /> : <Folder size={15} />}
-      <span className="truncate">{s.directory ? folder(s.directory) : "Default environment"}</span>
-      {phone && <ChevronsUpDown size={14} />}
-    </button>
-  )
   return (
     <>
-      {directory}
       {s.goal && !phone && <Icon icon={Target} label="Goal" action={() => setSection("goal")} />}
       <div className="status-controls">
         {phone ? (
