@@ -447,9 +447,8 @@ summary::-webkit-details-marker {
   text-align: left;
   justify-content: start;
 }
-.image-activity > svg:last-child,
-.run-status {
-  margin-inline-start: auto;
+.activity-label {
+  flex: 1;
 }
 summary:hover,
 .image-activity:hover {
@@ -837,6 +836,10 @@ dialog {
   max-height: calc(100dvh - var(--dialog-top) - var(--dialog-bottom) - 2 * var(--dialog-gutter));
   border-radius: 22px;
   box-shadow: 0 8px 35px #0002;
+}
+dialog > section:focus,
+.popup:focus {
+  outline: none;
 }
 dialog::backdrop {
   background: #0005;

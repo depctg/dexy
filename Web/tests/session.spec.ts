@@ -125,6 +125,10 @@ test("menus and sheets follow changing safe areas and the visible viewport", asy
     await expect(button(p, name)).toBeInViewport({ ratio: 1 })
     expect((await button(p, name).boundingBox())!.x).toBeGreaterThanOrEqual(side)
   }
+  await p.getByLabel("Message", { exact: true }).focus()
+  await p.getByRole("button", { name: /Permissions / }).click()
+  await expect.poll(() => rightEdge("dialog.choice-sheet")).toBeLessThanOrEqual(side)
+  await button(p, "Close").click()
   await button(p, "Chat menu").click()
   await expect.poll(() => rightEdge(".more-menu")).toBeLessThanOrEqual(side)
   await button(p, "Settings").click()
@@ -285,6 +289,31 @@ test("sidebar return and chat taps preserve the current draft", async ({ page: p
   }
 })
 
+test("reading a chat preserves Recents until a new user message", async ({ page: p, isMobile }) => {
+  const first = "Older " + Date.now()
+  const second = "Newer " + Date.now()
+  const recent = p.locator("nav .thread button:first-child .truncate")
+  async function checkOrder(a: string, b: string) {
+    if (isMobile) await button(p, "Open sidebar").click()
+    await expect(recent.nth(0)).toHaveText(a)
+    await expect(recent.nth(1)).toHaveText(b)
+  }
+  await send(p, first)
+  await expect(p.locator(".final")).toBeVisible()
+  await button(p, "New chat").click()
+  await expect(p.locator(".welcome")).toBeVisible()
+  await send(p, second)
+  await expect(p.locator(".final")).toBeVisible()
+  await checkOrder(second, first)
+  await recent.nth(1).click()
+  await expect(p.locator("article.user")).toContainText(first)
+  await checkOrder(second, first)
+  if (isMobile) await button(p, "Close sidebar").click()
+  await send(p, "Follow up")
+  await expect(p.locator(".final")).toHaveCount(2)
+  await checkOrder(first, second)
+})
+
 test("history, search, archive and confirmed deletion", async ({ page: p, isMobile }) => {
   const title = "A test chat " + Date.now()
   await send(p, title)
@@ -386,6 +415,7 @@ test("composer reasoning menu and profile menu stay anchored", async ({ page: p,
   const model = button(p, "Model and reasoning")
   await model.click()
   const slider = p.getByRole("slider", { name: "Reasoning effort" })
+  if (isMobile) await expect(p.locator("dialog > section")).toBeFocused()
   await expect(slider).toHaveAttribute("aria-valuetext", "High")
   await slider.press("ArrowLeft")
   if (isMobile) {
@@ -657,6 +687,7 @@ test("composer shows the weekly quota independently of context and opens permiss
   const permissions = p.getByRole("button", { name: /Permissions .*Full Access/ })
   await permissions.click()
   const sheet = p.getByRole("dialog", { name: "Permissions" })
+  await expect(sheet.locator("section")).toBeFocused()
   await expect(sheet.getByRole("button", { name: /Full Access/ })).toBeVisible()
   await expect(sheet.getByRole("combobox", { name: "Model" })).toHaveCount(0)
   await button(p, "Close").click()
@@ -840,7 +871,14 @@ test("long runs keep their entire status on one line and leave the composer visi
         packet.rows = ["running", "completed", "failed", "declined", "interrupted"].map((status, id) => ({
           id: String(id),
           final: false,
-          message: { kind: "run", command, summary: command, status, output: "Example output", exit: 0 },
+          message: {
+            kind: "run",
+            command,
+            summary: status === "interrupted" ? "pwd" : command,
+            status,
+            output: "Example output",
+            exit: 0,
+          },
         }))
         packet.rows.push({
           id: "image",
@@ -903,7 +941,7 @@ test("long runs keep their entire status on one line and leave the composer visi
           status.scrollWidth <= status.clientWidth &&
           mark.height < box.height * 2 &&
           command.clientWidth > 0 &&
-          command.scrollWidth > command.clientWidth &&
+          (status.textContent === "interrupted" || command.scrollWidth > command.clientWidth) &&
           getComputedStyle(command).textOverflow === "ellipsis" &&
           el.scrollWidth <= el.clientWidth + 1
         )
@@ -923,6 +961,14 @@ test("long runs keep their entire status on one line and leave the composer visi
       await expect
         .poll(async () => (await button(p, "Open sidebar").boundingBox())!.x >= width - right)
         .toBe(right > 0)
+  }
+  for (const row of [runs.last().locator("summary"), p.locator(".image-activity")]) {
+    const aligned = await row.evaluate((el) => {
+      const right = el.getBoundingClientRect().right
+      const arrow = el.lastElementChild!.getBoundingClientRect()
+      return Math.abs(arrow.right - right) < 1
+    })
+    expect(aligned).toBe(true)
   }
   const image = p.getByRole("button", { name: /Viewed image/ })
   await expect(image.locator(".truncate")).toHaveCSS("text-overflow", "ellipsis")

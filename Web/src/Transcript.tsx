@@ -221,7 +221,7 @@ function ImageActivity({ file, title }: { file: FileRef; title: string }) {
   return (
     <button className="image-activity" onClick={() => preview(file)}>
       <ImageIcon size={16} />
-      <span className="truncate">
+      <span className="activity-label truncate">
         {title} <code>{file.title}</code>
       </span>
       <ChevronRight size={15} />
@@ -244,7 +244,7 @@ function Block({ m }: { m: Message }): ReactNode {
           label={
             <>
               <SquareTerminal size={16} />
-              <span className="truncate">
+              <span className="activity-label truncate">
                 {m.status === "running" ? "Running" : "Ran"} <code>{m.summary}</code>
               </span>
               <small className="run-status">{m.status}</small>

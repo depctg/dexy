@@ -217,7 +217,8 @@
     padding-inline: 0;
   }
   .final summary,
-  .activity summary {
+  .activity summary,
+  .image-activity {
     font-size: 16px;
   }
   .welcome {
@@ -659,10 +660,7 @@
   dialog.choice-sheet {
     margin-block: auto var(--dialog-gutter);
     border-radius: 2.6rem;
-    max-width: calc(100dvw - 2 * var(--dialog-gutter));
     width: 36rem;
-    inset-inline: 0;
-    padding-inline: var(--left) var(--right);
     background: light-dark(#f6f6f8ed, #202020ed);
     backdrop-filter: blur(24px) saturate(155%);
     box-shadow: var(--shine);

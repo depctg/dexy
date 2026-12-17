@@ -35,6 +35,7 @@ export function useChat() {
     depth = useRef(0)
   // New thread settings are only durable once a turn has started.
   const unsentSettings = useRef(false)
+  const lastUser = useRef<{ thread: string; row: string } | undefined>(undefined)
   const [generation, setGeneration] = useState(0)
   const [reconnectAttempt, setReconnectAttempt] = useState(0)
 
@@ -44,6 +45,7 @@ export function useChat() {
     setGeneration(view.current)
     depth.current = 0
     selection.current = next
+    lastUser.current = undefined
     unsentSettings.current = !!next.value
     latest.current = undefined
     setSession(undefined)
@@ -268,11 +270,17 @@ export function useChat() {
       connection.current = null
     }
   }, [selected, reconnectAttempt, call, load, resetTarget])
+  const userRow = rows.findLast((row) => row.role === "user")?.id
   useEffect(() => {
-    if (!session?.connected || !session.id || !rows.some((r) => r.role) || session.archived) return
+    if (!session?.connected || !session.id || !userRow || session.archived) return
     const id = session.id
+    // Opening a transcript establishes its last message. Only a subsequent
+    // user message moves an existing chat ahead of other recent chats.
+    const sent = lastUser.current?.thread === id && lastUser.current.row !== userRow
+    lastUser.current = { thread: id, row: userRow }
     setHistory((prev) => {
-      const old = prev.items.find((t) => t.id === id)
+      const index = prev.items.findIndex((t) => t.id === id)
+      const old = prev.items[index]
       const first = rows.find((r) => r.role === "user")?.message
       const title =
         session.title === "New Session" && first?.kind === "text" ? first.text.split("\n")[0] : session.title
@@ -280,9 +288,10 @@ export function useChat() {
         id,
         title,
         directory: session.directory,
-        time: old?.time || Date.now() / 1000,
+        time: old && !sent ? old.time : Date.now() / 1000,
         status: session.turn ? "running" : "idle",
       }
+      if (old && !sent) return { ...prev, items: prev.items.with(index, next) }
       return { ...prev, items: [next, ...prev.items.filter((t) => t.id !== id)] }
     })
   }, [
@@ -291,7 +300,8 @@ export function useChat() {
     session?.title,
     session?.directory,
     session?.turn,
-    rows.some((r) => r.role),
+    userRow,
+    session?.archived,
   ])
   async function toggleAlert() {
     if (!session?.id || !target) return

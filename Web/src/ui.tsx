@@ -54,7 +54,7 @@ export function Dialog({
   }, [])
   return (
     <dialog aria-label={title} ref={ref} onCancel={close} closedby="any" className={className}>
-      <section>
+      <section tabIndex={-1}>
         <header {...swipe}>
           <strong>{title}</strong>
           <div className="sheet-actions">

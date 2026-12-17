@@ -62,7 +62,7 @@ export function Popover({
       </button>
       {open && (
         <FloatingPortal>
-          <FloatingFocusManager context={context} modal={false}>
+          <FloatingFocusManager context={context} initialFocus={refs.floating} modal={false}>
             <div
               ref={refs.setFloating}
               style={floatingStyles}
