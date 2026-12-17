@@ -1,4 +1,4 @@
-import { useState, useRef, useContext, type RefObject } from "react"
+import { useState, useRef, useContext, useEffect, type RefObject } from "react"
 import { ArrowUp, Plus, Square, X, LoaderCircle, ChevronsUpDown, LaptopMinimal, Folder } from "lucide-react"
 import { folder, type Session } from "./types"
 import { Icon, Timer } from "./ui"
@@ -33,7 +33,9 @@ export function Composer({
   empty,
   online,
   offline,
+  update,
 }: {
+  update?: () => void
   phone: boolean
   offline: boolean
   s?: Session
@@ -53,6 +55,10 @@ export function Composer({
       ? s.commands.filter((c) => c.name.startsWith(draft.toLowerCase()) && (!s.turn || c.name === "/stop"))
       : []
   const hasDraft = !!draft.trim() || images.length > 0
+  useEffect(() => {
+    if (update && s?.connected && !s.turn && !s.pending && !busy && !section && !draft && !images.length)
+      update()
+  }, [update, s, busy, section, draft, images])
   const stop = !!s?.turn && !hasDraft
   const enabled =
     online &&

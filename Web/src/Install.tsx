@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
+import { useRegisterSW } from "virtual:pwa-register/react"
 import { Download, Share, SquarePlus } from "lucide-react"
 import { Dialog } from "./ui"
 
@@ -100,33 +101,64 @@ export function Install() {
   )
 }
 
-const worker = needsInstallation ? undefined : navigator.serviceWorker
-const registration = worker?.register("/sw.js").catch(() => undefined)
+export function useAppUpdate(connected: boolean) {
+  const [pending, setPending] = useState(false)
+  const [visible, setVisible] = useState(!document.hidden)
+  const [failed, setFailed] = useState(false)
+  const registration = useRef<ServiceWorkerRegistration | undefined>(undefined)
+  const etag = useRef<string | null>(null)
+  const {
+    offlineReady: [cached],
+  } = useRegisterSW({
+    onRegisteredSW: (_, value) => {
+      registration.current = value
+    },
+    onRegisterError: () => setFailed(true),
+    onNeedReload: () => setPending(true),
+  })
 
-export function AppStatus() {
-  const [status, setStatus] = useState(
-    worker ? "Preparing offline launch…" : "Offline launch requires service workers and HTTPS",
-  )
   useEffect(() => {
-    if (!worker) return
-    let disposed = false
-    function ready() {
-      if (!disposed) setStatus("Ready for offline launch")
+    function visibility() {
+      setVisible(!document.hidden)
     }
-    worker.addEventListener("controllerchange", ready)
-    registration?.then((r) => {
-      if (disposed) return
-      if (!r) setStatus("Offline launch unavailable. Reload to try again.")
-      else if (worker.controller) ready()
-    })
-    return () => {
-      disposed = true
-      worker.removeEventListener("controllerchange", ready)
-    }
+    document.addEventListener("visibilitychange", visibility)
+    return () => document.removeEventListener("visibilitychange", visibility)
   }, [])
-  return (
-    <small>
-      {standalone() ? "Standalone app" : "Browser"} · {status}
-    </small>
-  )
+
+  useEffect(() => {
+    if (!connected || !visible || pending) return
+    const abort = new AbortController()
+    async function check() {
+      if (navigator.serviceWorker) {
+        await registration.current?.update()
+        return
+      }
+      // Plain HTTP has no service worker. Revalidate the HTML that references
+      // Vite's fingerprinted JS and CSS without downloading the page again.
+      const response = await fetch("/", { method: "HEAD", cache: "no-cache", signal: abort.signal })
+      const tag = response.headers.get("ETag")
+      if (!response.ok || response.redirected || !tag) return
+      if (etag.current && etag.current !== tag) setPending(true)
+      etag.current = tag
+    }
+    // Failed checks retry on the next foreground or WebSocket reconnect.
+    check().catch(() => {})
+    return () => abort.abort()
+  }, [connected, visible, pending])
+
+  const status = !navigator.serviceWorker
+    ? "Offline launch requires service workers and HTTPS"
+    : failed
+      ? "Offline launch unavailable. Reload to try again."
+      : cached || navigator.serviceWorker.controller
+        ? "Ready for offline launch"
+        : "Preparing offline launch…"
+  return {
+    updateReady: pending && visible && connected,
+    appStatus: (
+      <small>
+        {standalone() ? "Standalone app" : "Browser"} · {status}
+      </small>
+    ),
+  }
 }

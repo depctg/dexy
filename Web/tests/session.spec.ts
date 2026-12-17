@@ -432,6 +432,31 @@ test("profile and session stay on the same server if assignments reorder", async
   await expect(p.locator(".profile")).toContainText("Workspace")
 })
 
+test("a LAN update waits for the draft and resumes the chat", async ({ page: p }) => {
+  // Loopback is a secure context. Model a plain HTTP host without service workers.
+  await p.addInitScript(() => Reflect.deleteProperty(Navigator.prototype, "serviceWorker"))
+  let revision = 1
+  await p.route("**/", (route) =>
+    route.request().method() === "HEAD"
+      ? route.fulfill({ headers: { ETag: `"release-${revision}"` } })
+      : route.continue(),
+  )
+  const checked = () => p.waitForResponse((response) => response.request().method() === "HEAD")
+  await Promise.all([checked(), p.reload()])
+  const title = "Update test " + Date.now()
+  await send(p, title)
+  await expect(p.locator(".final")).toBeVisible()
+  const draft = p.getByLabel("Message", { exact: true })
+  await draft.fill("Unsent")
+  revision++
+  await Promise.all([checked(), p.evaluate(() => window.dispatchEvent(new Event("offline")))])
+  await expect(button(p, "Send")).toBeEnabled()
+  await expect(draft).toHaveValue("Unsent")
+  await Promise.all([p.waitForEvent("load"), draft.fill("")])
+  await expect(p.locator("article.user")).toContainText(title)
+  await expect(p.locator(".final")).toHaveCount(1)
+})
+
 test("reconnecting resumes a saved chat once", async ({ page: p }) => {
   const text = "Resume chat " + Date.now()
   await send(p, text)

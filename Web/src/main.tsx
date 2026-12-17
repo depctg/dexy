@@ -1,5 +1,5 @@
 import { Popover } from "./Popover"
-import { AppStatus, Install, needsInstallation, PhoneInstall } from "./Install"
+import { Install, needsInstallation, PhoneInstall, useAppUpdate } from "./Install"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, lazy, Suspense } from "react"
 import { createRoot } from "react-dom/client"
 import {
@@ -46,6 +46,7 @@ function App() {
     targets,
     target,
     switchTo,
+    reloadForUpdate,
     reconnect,
     ready,
     online,
@@ -67,6 +68,7 @@ function App() {
     load,
     manage,
   } = useChat()
+  const { updateReady, appStatus } = useAppUpdate(ready)
   const picker = useRef<HTMLInputElement>(null)
   const [copyText, setCopyText] = useState<string>()
   const [drawerOverride, setDrawer] = useState<boolean>()
@@ -497,6 +499,11 @@ function App() {
                 picker={picker}
                 online={ready}
                 offline={lost}
+                update={
+                  updateReady && !file && !sheet && !search && !copyText && !(phone && (drawer || files))
+                    ? reloadForUpdate
+                    : undefined
+                }
                 empty={empty && !search}
               />
             </div>
@@ -651,7 +658,7 @@ function App() {
                   </span>
                 </button>
               </div>
-              <AppStatus />
+              {appStatus}
             </>
           ) : sheet === "Chat options" && context ? (
             <>

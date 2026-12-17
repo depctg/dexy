@@ -7,6 +7,10 @@ type Selection = { thread?: string; archived?: boolean; title?: string; value?: 
 const notificationKey = (target: string, id: string) => "alert." + target + "." + id
 const emptyPage = { items: [] }
 
+// Only a reload initiated by an update continues the current window's selection.
+const resumeUpdate = window.history.state?.roxyUpdate
+if (resumeUpdate) window.history.replaceState(null, "")
+
 // Both layouts own one logical chat. Only a deliberate change of chat or
 // backend resets the draft. Reconnecting restores the same selection.
 export function useChat() {
@@ -26,7 +30,7 @@ export function useChat() {
   const [session, setSession] = useState<Session>(),
     [rows, setRows] = useState<Row[]>([])
   const latest = useRef<Session | undefined>(undefined),
-    selection = useRef<Selection>({})
+    selection = useRef<Selection>(resumeUpdate?.selection ?? {})
   const view = useRef(0),
     depth = useRef(0)
   const [generation, setGeneration] = useState(0)
@@ -100,6 +104,12 @@ export function useChat() {
       setError(e.message),
     )
   }
+  function reloadForUpdate() {
+    if (!target) return
+    const { thread, archived } = selection.current
+    window.history.replaceState({ roxyUpdate: { target: target.id, selection: { thread, archived } } }, "")
+    window.location.reload()
+  }
   function reconnect() {
     if (!ready || !latest.current?.id) {
       // A stalled handshake has no live session to retry. Restart the
@@ -122,7 +132,7 @@ export function useChat() {
     let disposed = false,
       timer = 0,
       attempt = 0
-    let active = selected?.id || ""
+    let active = selected?.id || resumeUpdate?.target || ""
     function connect() {
       if (disposed) return
       clearTimeout(timer)
@@ -309,6 +319,7 @@ export function useChat() {
     targets,
     target,
     switchTo,
+    reloadForUpdate,
     reconnect,
     ready,
     online,
