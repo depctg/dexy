@@ -35,7 +35,7 @@ export function useChat() {
     depth = useRef(0)
   // New thread settings are only durable once a turn has started.
   const unsentSettings = useRef(false)
-  const lastUser = useRef<{ thread: string; row: string } | undefined>(undefined)
+  const lastUser = useRef<{ thread?: string; row?: string }>({ thread: selection.current.thread })
   const [generation, setGeneration] = useState(0)
   const [reconnectAttempt, setReconnectAttempt] = useState(0)
 
@@ -45,7 +45,7 @@ export function useChat() {
     setGeneration(view.current)
     depth.current = 0
     selection.current = next
-    lastUser.current = undefined
+    lastUser.current = { thread: next.thread }
     unsentSettings.current = !!next.value
     latest.current = undefined
     setSession(undefined)
@@ -276,11 +276,14 @@ export function useChat() {
     const id = session.id
     // Opening a transcript establishes its last message. Only a subsequent
     // user message moves an existing chat ahead of other recent chats.
-    const sent = lastUser.current?.thread === id && lastUser.current.row !== userRow
+    const { thread, row } = lastUser.current
+    const sent = !thread || (thread === id && row !== undefined && row !== userRow)
     lastUser.current = { thread: id, row: userRow }
     setHistory((prev) => {
       const index = prev.items.findIndex((t) => t.id === id)
       const old = prev.items[index]
+      // Reconnection reloads the first page and may leave this chat off it.
+      if (!old && !sent) return prev
       const first = rows.find((r) => r.role === "user")?.message
       const title =
         session.title === "New Session" && first?.kind === "text" ? first.text.split("\n")[0] : session.title
