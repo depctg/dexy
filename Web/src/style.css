@@ -773,8 +773,9 @@ textarea::placeholder {
   height: 24px;
 }
 .suggestions {
+  --menu-gap: 8px;
   position: absolute;
-  bottom: calc(100% + 8px);
+  bottom: calc(100% + var(--menu-gap));
   left: 0;
   right: 0;
   max-height: 40dvh;

@@ -382,6 +382,12 @@ test("phone composer stays at the bottom with a draft through keyboard and Duo p
     )
   await setVisible(305, 100)
   await expect.poll(() => box.boundingBox()).toMatchObject({ y: 100 + 305 - 12 - 100 })
+  await setVisible(212, 0)
+  await chat.fill("/")
+  const suggestions = p.locator(".suggestions")
+  await expect(suggestions).toBeInViewport({ ratio: 1 })
+  await expect(suggestions.locator("button").first()).toBeInViewport({ ratio: 1 })
+  await chat.fill("Keep this draft")
   await setVisible(0, 0)
   await expect.poll(() => box.boundingBox()).toMatchObject(focusedBox)
   await p.evaluate(() => {

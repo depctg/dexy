@@ -433,7 +433,7 @@
     padding-block: 5px;
   }
   .suggestions {
-    max-height: min(35dvh, calc(100dvh - 100% - var(--bottom-gap)));
+    max-height: min(35dvh, var(--visible-height, 100dvh) - 100% - var(--bottom-gap) - var(--menu-gap));
   }
   .suggestions button {
     min-height: 44px;
