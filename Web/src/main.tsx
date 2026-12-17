@@ -7,6 +7,7 @@ import {
   BriefcaseBusiness,
   ChevronRight,
   House,
+  Info,
   Moon,
   PanelsTopLeft,
   Bell,
@@ -16,7 +17,6 @@ import {
   Ellipsis,
   Folder,
   FolderOpen,
-  History,
   ListFilter,
   Menu,
   PanelLeft,
@@ -36,6 +36,7 @@ import { Composer } from "./Composer"
 import { Dialog, Icon } from "./ui"
 import { messageText, folder, type FileRef, type Thread } from "./types"
 import { useViewport } from "./viewport"
+import { useSwipe } from "./useSwipe"
 import "./style.css"
 import "./mobile.css"
 
@@ -81,6 +82,9 @@ function App() {
   const phone = layout === "compact"
   const drawer = drawerOverride ?? (!phone && (!file || layout === "wide"))
   const files = filesOverride ?? layout === "wide"
+  const swipe = useSwipe(phone && !file && !files && !sheet && (drawer ? "left" : "right"), () =>
+    setDrawer(!drawer),
+  )
   useLayoutEffect(() => {
     setDrawer(undefined)
     setFiles(undefined)
@@ -200,7 +204,14 @@ function App() {
       (t) => t.directory || "",
     )
   }, [page.items, q])
-  const empty = !rows.length && !session?.readOnly
+  const empty =
+    !session?.readOnly &&
+    !session?.earlier &&
+    !session?.turn &&
+    rows.every(
+      ({ message, role }) =>
+        !role && (message.kind === "status" || message.kind === "unsupported" || message.kind === "detail"),
+    )
   const displayTitle =
     session?.title === "New Session"
       ? history.items.find((t) => t.id === session.id)?.title || session.title
@@ -317,11 +328,11 @@ function App() {
   const chatSearch = <Icon icon={Search} label="Search chats" action={() => browse("Search chats")} />
   return (
     <Actions.Provider value={actions}>
-      <div className="app">
-        {drawer && (
+      <div className="app" {...swipe}>
+        {(phone || drawer) && (
           <>
-            <div className="scrim" onClick={() => setDrawer(false)} />
-            <nav>
+            {drawer && <div className="scrim" onClick={() => setDrawer(false)} />}
+            <nav hidden={!drawer} inert={!drawer}>
               {!phone && (
                 <header>
                   <button className="brand" onClick={() => setSheet("Settings")}>
@@ -345,12 +356,6 @@ function App() {
                   <FolderOpen size={18} />
                   Projects
                 </button>
-                {!phone && (
-                  <button onClick={() => browse("All chats")}>
-                    <History size={18} />
-                    All chats
-                  </button>
-                )}
                 <button onClick={() => browse("Archives")}>
                   <Archive size={18} />
                   Archives
@@ -366,13 +371,7 @@ function App() {
                     ))}
                   </>
                 )}
-                {phone ? (
-                  <h4>
-                    <button onClick={() => browse("All chats")}>Chats</button>
-                  </h4>
-                ) : (
-                  <h4>Recent</h4>
-                )}
+                <h4>{phone ? "Chats" : "Recent"}</h4>
                 {history.items.map((t) => threadRow(t))}
                 {history.cursor && (
                   <button disabled={listing} onClick={() => load(false, history.cursor)}>
@@ -440,15 +439,9 @@ function App() {
             ) : (
               !drawer && <Icon icon={PanelLeft} label="Open sidebar" action={() => setDrawer(true)} />
             )}
-            <button className="title" onClick={() => setSheet("Settings")}>
-              {phone ? (
-                "Work"
-              ) : (
-                <>
-                  <span className="truncate">{empty ? "Roxy" : displayTitle}</span>
-                  <ChevronDown size={13} />
-                </>
-              )}
+            <button className={empty ? "title" : "title titled"} onClick={() => setSheet("Settings")}>
+              <span className="truncate">{empty ? "Roxy" : displayTitle}</span>
+              {!phone && <ChevronDown size={13} />}
             </button>
             {!phone && (
               <>
@@ -551,6 +544,11 @@ function App() {
         <Dialog
           className={sheet === "Settings" ? "app-settings" : undefined}
           title={sheet}
+          actions={
+            sheet === "Settings" && (
+              <Icon icon={Info} label="App information" action={() => setSheet("App information")} />
+            )
+          }
           close={() => setSheet("")}
         >
           {sheet === "Servers" ? (
@@ -559,14 +557,40 @@ function App() {
               <hr />
               {settingsButton()}
             </>
+          ) : sheet === "App information" ? (
+            <>
+              <dl>
+                <div>
+                  <dt>Server</dt>
+                  <dd>
+                    {target?.name} · {availability}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Version</dt>
+                  <dd>{version || "—"}</dd>
+                </div>
+                <div>
+                  <dt>Account</dt>
+                  <dd>{session?.account || "—"}</dd>
+                </div>
+                <div>
+                  <dt>Provider</dt>
+                  <dd>{session?.provider || "—"}</dd>
+                </div>
+              </dl>
+              {diagnostic && <p>{diagnostic}</p>}
+              {settingsButton()}
+            </>
           ) : sheet === "Settings" ? (
             <>
               <div className="setting-group">
-                <div className="option">
+                <button className="option" onClick={() => setSheet("App information")}>
                   <BriefcaseBusiness size={19} />
                   <span className="grow">Account</span>
                   <span className="truncate">{session?.account || target?.name}</span>
-                </div>
+                  <ChevronRight size={17} />
+                </button>
                 <button className="option" onClick={() => setSheet("Servers")}>
                   <RefreshCw size={18} />
                   <span className="grow">Switch server</span>
@@ -585,6 +609,8 @@ function App() {
                     ))}
                   </select>
                 </label>
+              </div>
+              <div className="setting-group">
                 <label className="option">
                   <PanelsTopLeft size={19} />
                   <span className="grow">Fold completed turn activities</span>
@@ -600,8 +626,10 @@ function App() {
                 </label>
                 <button className="option" disabled={!session?.id || session.archived} onClick={toggleAlert}>
                   {alert ? <BellRing size={19} /> : <Bell size={19} />}
-                  <span className="grow">Notifications</span>
-                  {alert ? "On" : "Off"}
+                  <span className="grow">
+                    Notifications<small>When this chat finishes a turn</small>
+                  </span>
+                  <span className="truncate">{alert ? "On" : "Off"}</span>
                 </button>
               </div>
               <div className="setting-group">
@@ -613,14 +641,15 @@ function App() {
                   }}
                 >
                   <RefreshCw size={16} />
-                  <span className="grow">Reconnect</span>
+                  <span className="grow">
+                    Reconnect
+                    <small>
+                      {target?.name} · {availability}
+                    </small>
+                  </span>
                 </button>
               </div>
               <AppStatus />
-              <br />
-              <small>
-                {version} {diagnostic}
-              </small>
             </>
           ) : sheet === "Chat options" && context ? (
             <>

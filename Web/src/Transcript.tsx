@@ -19,6 +19,7 @@ import {
   Copy,
   File,
   FilePenLine,
+  Image as ImageIcon,
   Loader,
   Search,
   SquareTerminal,
@@ -215,6 +216,19 @@ function Interaction({ m }: { m: Extract<Message, { kind: "approval" | "input" }
   )
 }
 
+function ImageActivity({ file, title }: { file: FileRef; title: string }) {
+  const { preview } = useContext(Actions)
+  return (
+    <button className="image-activity" onClick={() => preview(file)}>
+      <ImageIcon size={16} />
+      <span className="truncate">
+        {title} <code>{file.title}</code>
+      </span>
+      <ChevronRight size={15} />
+    </button>
+  )
+}
+
 function Block({ m }: { m: Message }): ReactNode {
   switch (m.kind) {
     case "group":
@@ -320,6 +334,8 @@ function Block({ m }: { m: Message }): ReactNode {
         </Disclosure>
       )
     case "detail":
+      if (m.category === "image" && m.body?.kind === "preview")
+        return <ImageActivity file={m.body} title={m.title} />
       return m.body ? (
         <Disclosure
           label={

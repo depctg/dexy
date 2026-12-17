@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode, type ComponentType } from "react"
 import { X } from "lucide-react"
+import { useSwipe } from "./useSwipe"
 import { duration } from "./types"
 
 export function Icon({
@@ -36,13 +37,16 @@ export function Dialog({
   children,
   close,
   className,
+  actions,
 }: {
   title: string
   children: ReactNode
+  actions?: ReactNode
   close: () => void
   className?: string
 }) {
   const ref = useRef<HTMLDialogElement>(null)
+  const swipe = useSwipe(className === "choice-sheet" && "down", close)
   useEffect(() => {
     const el = ref.current!
     el.showModal()
@@ -51,9 +55,12 @@ export function Dialog({
   return (
     <dialog aria-label={title} ref={ref} onCancel={close} closedby="any" className={className}>
       <section>
-        <header>
+        <header {...swipe}>
           <strong>{title}</strong>
-          <Icon icon={X} label="Close" action={close} />
+          <div className="sheet-actions">
+            <Icon icon={X} label="Close" action={close} />
+            {actions}
+          </div>
         </header>
         <div className="sheet">{children}</div>
       </section>

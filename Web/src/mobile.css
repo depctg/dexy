@@ -108,8 +108,18 @@
     display: flex;
     gap: 6px;
   }
-  .top > .title {
+  .top > :where(.title:not(.titled)) {
     display: none;
+  }
+  .top:has(.titled) .chat-actions {
+    position: static;
+    transform: none;
+    order: 1;
+    flex: none;
+  }
+  .top .titled {
+    flex: 1;
+    font-weight: 500;
   }
   .more-menu {
     width: min(265px, 88vw);
@@ -397,9 +407,7 @@
         margin-inline 0.18s ease-out,
         border-radius 0.18s ease-out;
     }
-    .workspace,
-    .chat-actions,
-    .drawer-controls {
+    .workspace {
       animation: appear 0.18s ease-out;
     }
   }
@@ -450,16 +458,66 @@
   .app > .scrim {
     background: transparent;
   }
+  nav::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: linear-gradient(115deg, light-dark(#fafafaee, #292929ed), light-dark(#ffffff9c, #0009) 80%);
+  }
   nav {
     border: none;
-    background: linear-gradient(115deg, light-dark(#fafafaee, #292929ed), light-dark(#ffffff9c, #0009) 80%);
     color: var(--text);
     font-size: 17px;
     padding: var(--top) var(--right) var(--bottom-gap) var(--left);
   }
-  nav + main {
-    filter: blur(24px);
+  nav[hidden] {
+    display: none;
     pointer-events: none;
+  }
+  nav:not([hidden]) + main .content {
+    filter: blur(24px) brightness(0.88);
+  }
+  nav:not([hidden]) + main .top,
+  nav[hidden] .nav-actions {
+    opacity: 0;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .content,
+    .app {
+      transition: filter 220ms ease-out;
+    }
+    dialog.choice-sheet[open] {
+      animation: slide-up 220ms ease-out;
+    }
+    dialog.choice-sheet[open] > section {
+      animation: none;
+    }
+    /* Slide only the panel and its list. The two toolbars fade in their own safe areas. */
+    nav {
+      transition: display 220ms allow-discrete;
+    }
+    nav::before,
+    nav .nav-list {
+      transition: translate 220ms ease-out;
+    }
+    nav[hidden]::before,
+    nav[hidden] .nav-list {
+      translate: -100%;
+    }
+    .nav-actions,
+    .top {
+      transition: opacity 160ms ease-out;
+    }
+    @starting-style {
+      nav:not([hidden])::before,
+      nav:not([hidden]) .nav-list {
+        translate: -100%;
+      }
+      nav:not([hidden]) .nav-actions {
+        opacity: 0;
+      }
+    }
   }
   .nav-list {
     padding: var(--gutter) var(--compact-gutter) var(--gutter) var(--gutter);
@@ -482,9 +540,6 @@
     margin: 34px 8px 12px;
     color: var(--text);
     font-weight: 600;
-  }
-  .nav-list h4 button {
-    padding: 0;
   }
   .nav-list .thread > .icon {
     opacity: 0.5;
@@ -584,7 +639,10 @@
     max-height: none;
     margin: 0 var(--compact-gutter);
     background: light-dark(#fafafa, #191919);
-    border-radius: 16px 46px 0 0;
+    border-radius: 36px 36px 0 0;
+  }
+  dialog.app-settings::backdrop {
+    background: var(--bg);
   }
   dialog.app-settings section {
     max-height: 100%;
@@ -592,46 +650,69 @@
   }
   dialog.app-settings header {
     height: auto;
-    padding: 16px 16px 0 28px;
-    font-size: 23px;
+    padding: var(--gutter) 16px 0;
+    font-size: 19px;
   }
   dialog.app-settings .sheet {
     padding: 20px 16px var(--bottom-gap);
-    font-size: 17px;
   }
-  .setting-group {
-    max-width: 38rem;
-    margin-inline: auto;
-    border: 1px solid var(--border);
-    background: light-dark(white, #252525);
-    border-radius: 26px;
-    margin-bottom: 32px;
-    overflow: hidden;
+  dialog.choice-sheet {
+    margin-block: auto var(--dialog-gutter);
+    border-radius: 2.6rem;
+    max-width: calc(100dvw - 2 * var(--dialog-gutter));
+    width: 36rem;
+    inset-inline: 0;
+    padding-inline: var(--left) var(--right);
+    background: light-dark(#f6f6f8ed, #202020ed);
+    backdrop-filter: blur(24px) saturate(155%);
+    box-shadow: var(--shine);
   }
-  .setting-group .option {
-    min-height: 54px;
-    text-align: left;
-    padding: 10px 16px;
-    border-radius: 0;
-    gap: 14px;
-  }
-  .setting-group .option + .option {
-    border-block-start: 1px solid var(--border);
-  }
-  .setting-group .option svg:last-child,
-  .setting-group .option .truncate {
-    color: var(--muted);
-    max-width: 58%;
-  }
-  .setting-group select {
-    border: 0;
+  dialog.choice-sheet::backdrop,
+  dialog.model-picker::backdrop {
     background: transparent;
-    padding: 6px;
-    color: var(--muted);
+    backdrop-filter: none;
   }
-  .setting-group input[type="checkbox"] {
-    flex: none;
-    accent-color: var(--blue);
+  .choice-sheet header {
+    height: 1.55rem;
+    justify-content: center;
+    padding: 0;
+  }
+  .choice-sheet header strong,
+  .choice-sheet header svg {
+    display: none;
+  }
+  .choice-sheet header .icon {
+    width: 6rem;
+    height: var(--control);
+    border-radius: 1rem;
+    background: transparent;
+    outline: none;
+  }
+  .choice-sheet header .icon:focus-visible::after {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+  }
+  .choice-sheet header .icon::after {
+    content: "";
+    width: 3.5rem;
+    height: 4px;
+    background: var(--muted);
+    opacity: 0.55;
+    border-radius: 99px;
+  }
+  .choice-sheet .sheet {
+    padding: 0 var(--gutter) max(2em, var(--bottom));
+  }
+  .choice-intro {
+    font-size: 0.91em;
+  }
+  .choice-sheet .setting-group {
+    --glyph: 1.35em;
+    line-height: 1.25;
+  }
+  .app-settings .sheet,
+  .choice-sheet .sheet {
+    font-size: 17px;
   }
   dialog.model-picker {
     background: none;
@@ -639,18 +720,14 @@
     overflow: visible;
     width: 20rem;
   }
-  dialog.model-picker::backdrop {
-    background: #0003;
-    backdrop-filter: none;
-  }
   dialog.model-picker header {
     display: none;
   }
   dialog.model-picker .sheet {
     padding: var(--compact-gutter);
   }
-  body:has(dialog.model-picker[open]) .app {
-    filter: blur(10px);
+  body:has(dialog:is(.model-picker, .choice-sheet)[open]) .app {
+    filter: blur(10px) brightness(0.72);
   }
   .model-name {
     font-size: 22px;
@@ -665,33 +742,16 @@
     color: var(--sub);
   }
   dialog .effort-scale {
+    --track-size: 48px;
+    --thumb: 40px;
+    --tick: 12px;
+    --track: light-dark(#0002, #fff1);
+    --inset: var(--compact-gutter);
     margin: 0;
-    height: 72px;
-    border-radius: 40px;
+    border-radius: 100px;
     background: var(--glass);
-    padding: 12px;
     box-shadow: var(--shine);
   }
-  dialog .ticks {
-    --track: light-dark(#0002, #fff1);
-    inset: 12px;
-    border-radius: 24px;
-    padding-inline: 18px;
-  }
-  dialog .ticks i {
-    width: 12px;
-    height: 12px;
-    mix-blend-mode: normal;
-    background: #fff4;
-  }
-  dialog .effort-scale input::-webkit-slider-thumb {
-    width: 40px;
-    height: 40px;
-  }
-  dialog .effort-scale input[type="range"] {
-    padding: 0 4px;
-  }
-
   /* A trailing system strip can host a control only when the right inset
    exceeds the left by at least one control width. Symmetric insets (such
    as a phone rotated to landscape) keep the normal horizontal toolbar. */
@@ -718,7 +778,7 @@
     .chat-toolbar,
     .nav-actions,
     .preview header > .icon:last-child,
-    dialog.app-settings header {
+    dialog.app-settings .sheet-actions {
       position: fixed;
       inset: var(--top) var(--side-gap) var(--bottom) auto;
       display: flex;
@@ -766,13 +826,13 @@
       flex-direction: column-reverse;
       gap: 6px;
     }
-    .preview header > .icon:last-child,
-    dialog.app-settings header {
+    .preview header > .icon:last-child {
       height: var(--control);
       margin-block: auto;
     }
-    dialog.app-settings header strong {
-      display: none;
+    dialog.app-settings .sheet-actions {
+      height: fit-content;
+      margin-block: auto;
     }
   }
 
@@ -787,5 +847,11 @@
     .app:has(.message:focus) .chat .scroll {
       mask-image: none;
     }
+  }
+}
+
+@keyframes slide-up {
+  from {
+    translate: 0 100%;
   }
 }

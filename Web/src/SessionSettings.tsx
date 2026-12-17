@@ -1,6 +1,8 @@
 import { Popover } from "./Popover"
-import { useState, useEffect, useContext } from "react"
+import { useState, useEffect, useContext, type CSSProperties } from "react"
 import {
+  Check,
+  Folder,
   RotateCcw,
   Zap,
   Settings2,
@@ -12,7 +14,7 @@ import {
   Target,
   ChevronDown,
 } from "lucide-react"
-import { type Model, type Profile, type Session } from "./types"
+import { folder, type Model, type Profile, type Session } from "./types"
 import { Icon, Dialog } from "./ui"
 import { Actions } from "./actions"
 
@@ -63,14 +65,7 @@ function WeeklyUsage({ s }: { s: Session }) {
 
 function Protection({ s, settings }: { s: Session; settings: () => void }) {
   const mode = s.mode || s.profile || "Permissions"
-  const Badge =
-    mode === "Full Access"
-      ? ShieldAlert
-      : mode === "Read Only"
-        ? LockKeyhole
-        : mode === "Workspace Write"
-          ? ShieldCheck
-          : Shield
+  const Badge = permissionModes.find((m) => m.id === s.profile || m.mode === s.mode)?.icon ?? Shield
   const title = [s.profile, s.mode, s.approval].filter(Boolean).join(" · ") || mode
   return (
     <button
@@ -85,12 +80,12 @@ function Protection({ s, settings }: { s: Session; settings: () => void }) {
   )
 }
 
-function useSettings(s: Session, close?: () => void) {
+function useSettings(s: Session, close?: () => void, quick = false) {
   const { call } = useContext(Actions)
   const [models, setModels] = useState<Model[]>([])
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
-  const canLoad = s.connected && !s.readOnly && s.features.includes("models")
+  const canLoad = !quick && s.connected && !s.readOnly && s.features.includes("models")
   useEffect(() => {
     if (!canLoad) return
     let active = true
@@ -114,7 +109,7 @@ function useSettings(s: Session, close?: () => void) {
     setError("")
     try {
       await call(op, { value })
-      if (op === "send") close?.()
+      if (quick || op === "send") close?.()
     } catch (e) {
       setError((e as Error).message)
     } finally {
@@ -137,7 +132,15 @@ function useSettings(s: Session, close?: () => void) {
       ))}
     </select>
   )
-  return { model, modelSelect, efforts: model?.efforts || [], apply, busy, error, setError }
+  return {
+    model,
+    modelSelect,
+    efforts: model?.efforts || [],
+    apply,
+    busy,
+    error,
+    setError,
+  }
 }
 
 function Generation({ s, settings, phone = false }: { s: Session; settings: () => void; phone?: boolean }) {
@@ -145,7 +148,6 @@ function Generation({ s, settings, phone = false }: { s: Session; settings: () =
   const [choice, setChoice] = useState<string>()
   const current = choice || s.effort || model?.defaultEffort
   const index = Math.max(0, efforts.indexOf(current || ""))
-  const fill = (100 * index) / Math.max(1, efforts.length - 1)
   async function setEffort(value?: string) {
     if (value && value !== s.effort) await apply("effort", value)
     setChoice(undefined)
@@ -185,11 +187,8 @@ function Generation({ s, settings, phone = false }: { s: Session; settings: () =
         </div>
       )}
       {efforts.length > 1 && (
-        <div className="effort-scale">
-          <div
-            className="ticks"
-            style={{ background: "linear-gradient(to right, #008cff " + fill + "%, var(--track) 0)" }}
-          >
+        <div className="effort-scale" style={{ "--progress": index / (efforts.length - 1) } as CSSProperties}>
+          <div className="ticks" aria-hidden="true">
             {efforts.map((v) => (
               <i key={v} />
             ))}
@@ -230,19 +229,82 @@ function Generation({ s, settings, phone = false }: { s: Session; settings: () =
   )
 }
 
+const permissionModes = [
+  {
+    id: ":read-only",
+    mode: "Read Only",
+    icon: LockKeyhole,
+    description: "Read files without making changes.",
+  },
+  {
+    id: ":workspace",
+    mode: "Workspace Write",
+    icon: ShieldCheck,
+    description: "Allow changes in the current workspace.",
+  },
+  {
+    id: ":danger-full-access",
+    mode: "Full Access",
+    icon: ShieldAlert,
+    description: "Unrestricted computer access. Higher risk.",
+  },
+]
+
+function PermissionChoices({
+  s,
+  profiles,
+  select,
+}: {
+  s: Session
+  profiles: Profile[]
+  select: (id: string) => void
+}) {
+  const current = s.profile ?? permissionModes.find((m) => m.mode === s.mode)?.id
+  return (
+    <div className="setting-group">
+      {profiles.map((profile) => {
+        const mode = permissionModes.find((m) => m.id === profile.id)
+        const Badge = mode?.icon ?? Shield
+        const selected = current === profile.id
+        const description = profile.description || mode?.description
+        return (
+          <button
+            key={profile.id}
+            className={"option" + (Badge === ShieldAlert ? " risk" : "")}
+            disabled={!profile.allowed}
+            aria-pressed={selected}
+            onClick={() => select(profile.id)}
+          >
+            <Badge size={21} />
+            <span className="grow">
+              {mode?.mode || profile.id}
+              {description && <small>{description}</small>}
+              {!profile.allowed && <small>Unavailable on this server</small>}
+            </span>
+            {selected && <Check size={20} />}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
 function Controls({ s, close, section }: { s: Session; close: () => void; section: string }) {
   const { call } = useContext(Actions)
-  const { modelSelect, efforts, apply, busy, error, setError } = useSettings(s, close)
+  const quick = section === "workspace" || section === "permissions"
+  const { modelSelect, efforts, apply, busy, error, setError } = useSettings(s, close, quick)
   const [profiles, setProfiles] = useState<Profile[]>([])
   const [directory, setDirectory] = useState(s.directory || "")
   const [goal, setGoal] = useState("")
-  const canLoad = s.connected && !s.readOnly && s.features.includes("permissions")
+  const canLoad = section !== "workspace" && s.connected && !s.readOnly && s.features.includes("permissions")
   useEffect(() => {
     if (!canLoad) return
     let active = true
     call("profiles")
       .then((result) => {
-        if (active) setProfiles(result.items)
+        if (!active) return
+        setProfiles(result.items)
+        if (quick && !result.items.length) setError("This server has no permission profiles.")
       })
       .catch((e) => {
         if (active) setError(e.message)
@@ -250,8 +312,77 @@ function Controls({ s, close, section }: { s: Session; close: () => void; sectio
     return () => {
       active = false
     }
-  }, [call, canLoad, s.directory, setError])
+  }, [call, canLoad, quick, s.directory, setError])
   useEffect(() => setDirectory(s.directory || ""), [s.directory])
+  const workspace = (
+    <form
+      className="workspace-form"
+      onSubmit={(e) => {
+        e.preventDefault()
+        apply("directory", directory)
+      }}
+    >
+      <label className={quick ? "option" : undefined}>
+        {quick && <Folder />}
+        <span className="grow">
+          {quick && s.directory ? folder(s.directory) : "Working directory"}
+          <input
+            aria-label="Working directory"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            value={directory}
+            onChange={(e) => setDirectory(e.target.value)}
+          />
+        </span>
+      </label>
+      <button
+        className={quick ? "option" : "pill"}
+        disabled={!directory.trim() || directory === s.directory || !s.features.includes("directory")}
+      >
+        Apply
+      </button>
+    </form>
+  )
+  if (quick) {
+    const permissions = section === "permissions"
+    return (
+      <Dialog title={permissions ? "Permissions" : "Workspace"} className="choice-sheet" close={close}>
+        <div className="choice-intro">
+          <strong>{permissions ? "How should Codex approve actions?" : "Where should Codex work?"}</strong>
+          <details>
+            <summary>Learn more</summary>
+            {permissions ? (
+              <p>
+                Choose which files and tools Codex can use.{" "}
+                {s.approval && <>Approval policy · {s.approval}</>}
+              </p>
+            ) : (
+              <p>
+                Enter a directory on the connected server. It becomes the working directory for the next turn.
+              </p>
+            )}
+          </details>
+        </div>
+        <fieldset className="settings" disabled={!s.idle || busy}>
+          {permissions ? (
+            profiles.length ? (
+              <PermissionChoices s={s} profiles={profiles} select={(id) => apply("profile", id)} />
+            ) : (
+              !error && <p>{canLoad ? "Loading permissions…" : "Permissions unavailable."}</p>
+            )
+          ) : (
+            <div className="setting-group">{workspace}</div>
+          )}
+        </fieldset>
+        {error && (
+          <p role="alert" className="error">
+            {error}
+          </p>
+        )}
+      </Dialog>
+    )
+  }
   return (
     <Dialog title="Session settings" close={close}>
       <fieldset className="settings" disabled={!s.idle || busy}>
@@ -294,24 +425,7 @@ function Controls({ s, close, section }: { s: Session; close: () => void; sectio
           </select>
         </label>
         <small>{profiles.find((p) => p.id === s.profile)?.description}</small>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault()
-            apply("directory", directory)
-          }}
-        >
-          <label>
-            Working directory
-            <input
-              autoFocus={section === "workspace"}
-              value={directory}
-              onChange={(e) => setDirectory(e.target.value)}
-            />
-          </label>
-          <button className="pill" disabled={directory === s.directory || !s.features.includes("directory")}>
-            Apply
-          </button>
-        </form>
+        {workspace}
         {s.commands.some((c) => c.name === "/plan") && (
           <label>
             Plan mode

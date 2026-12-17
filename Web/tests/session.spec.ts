@@ -162,6 +162,8 @@ test("menus and sheets follow changing safe areas and the visible viewport", asy
 })
 
 test("model, reasoning, directory, command and interruption", async ({ page: p }) => {
+  await expect(p.locator(".welcome")).toBeVisible()
+  await expect(p.locator("article")).toHaveCount(0)
   await send(p, "/model")
   await p.getByRole("combobox", { name: "Model" }).selectOption("dexy-fixture-alternate")
   await p.getByRole("combobox", { name: "Reasoning effort" }).selectOption("medium")
@@ -173,7 +175,9 @@ test("model, reasoning, directory, command and interruption", async ({ page: p }
   await button(p, "Close").click()
   await send(p, "Dexy selection fixture")
   await expect(p.locator(".final")).toContainText("Selected dexy-fixture-alternate at medium.")
-  await send(p, "/pwd")
+  await expect(p.locator(".top .title")).toContainText("Dexy selection fixture")
+  await send(p, "/cd")
+  await expect(p.getByRole("dialog", { name: "Workspace" })).toBeVisible()
   await expect(directory).toHaveValue(path + "/alternate")
   await button(p, "Close").click()
   await send(p, "Dexy composer hold for stop")
@@ -423,17 +427,6 @@ test("phone composer stays at the bottom with a draft through keyboard and Duo p
   isMobile,
 }) => {
   test.skip(!isMobile)
-  // Suppress the fixture's startup notice so the welcome view is present.
-  await p.routeWebSocket("**/ws", (socket) => {
-    const server = socket.connectToServer()
-    server.onMessage((raw) => {
-      const packet = JSON.parse(String(raw))
-      if (packet.event === "state") packet.rows = []
-      socket.send(JSON.stringify(packet))
-    })
-  })
-  await p.reload()
-  await expect(button(p, "Add photos")).toBeEnabled()
   await expect(p.locator(".welcome")).toBeVisible()
   // Model the CSS safe-area values observed in the installed Duo window.
   await p.addStyleTag({
@@ -615,7 +608,9 @@ test("composer shows the weekly quota independently of context and opens permiss
   if (isMobile) await p.getByLabel("Message", { exact: true }).focus()
   const permissions = p.getByRole("button", { name: /Permissions .*Full Access/ })
   await permissions.click()
-  await expect(p.getByRole("combobox", { name: "Permissions" })).toBeVisible()
+  const sheet = p.getByRole("dialog", { name: "Permissions" })
+  await expect(sheet.getByRole("button", { name: /Full Access/ })).toBeVisible()
+  await expect(sheet.getByRole("combobox", { name: "Model" })).toHaveCount(0)
   await button(p, "Close").click()
   await p.emulateMedia({ reducedMotion: "reduce" })
   await p.getByLabel("Message", { exact: true }).fill("Test draft")
@@ -799,6 +794,20 @@ test("long runs keep their entire status on one line and leave the composer visi
           final: false,
           message: { kind: "run", command, summary: command, status, output: "Example output", exit: 0 },
         }))
+        packet.rows.push({
+          id: "image",
+          final: false,
+          message: {
+            kind: "detail",
+            category: "image",
+            title: "Viewed image",
+            body: {
+              kind: "preview",
+              title: "long-name-".repeat(12) + "image.png",
+              path: "preview.png",
+            },
+          },
+        })
       }
       ws.send(JSON.stringify(packet))
     })
@@ -867,6 +876,11 @@ test("long runs keep their entire status on one line and leave the composer visi
         .poll(async () => (await button(p, "Open sidebar").boundingBox())!.x >= width - right)
         .toBe(right > 0)
   }
+  const image = p.getByRole("button", { name: /Viewed image/ })
+  await expect(image.locator(".truncate")).toHaveCSS("text-overflow", "ellipsis")
+  await image.click()
+  await expect(p.locator(".yarl__slide_image").first()).toBeVisible()
+  await button(p, "Close").click()
   await runs.nth(1).locator("summary").click()
   await expect(runs.nth(1).locator("pre code")).toHaveText(command)
   await expect(runs.nth(1)).toContainText("Example output")
