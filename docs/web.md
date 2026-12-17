@@ -78,6 +78,46 @@ CODEX_HOME="$PWD/.codex" codex app-server --listen ws://127.0.0.1:4500 \
   --ws-auth capability-token --ws-token-file "$WORKSPACE_TOKEN_FILE"
 ```
 
+### Remote Codex sockets over SSH
+
+For a remote daemon that accepts WebSockets on a Unix socket, copy [ssh-tunnel/compose.yaml](../ssh-tunnel/compose.yaml) into the same relative location in the private deployment directory. It runs only the SSH client from a pinned [LinuxServer.io image](https://hub.docker.com/r/linuxserver/openssh-server). Each tunnel has its own service and restart policy.
+
+Set `ROXY_USER` to the numeric UID:GID of the account that owns the SSH key. As that account, create the single user entry OpenSSH needs in the container.
+
+```sh
+printf 'tunnel:x:%s:%s:SSH client:/nonexistent:/sbin/nologin\n' "$(id -u)" "$(id -g)" > ssh-tunnel/passwd
+```
+
+In the deployment `.env`, set `GPU_SSH_IDENTITY` and `GPU_KNOWN_HOSTS` to absolute paths outside the checkout. Use a key that works in batch mode and verify the host key independently. Set `GPU_SSH_TARGET` to `user@host` and `GPU_CODEX_SOCKET` to the absolute remote socket path. Merge the following entries into `compose.override.yaml`.
+
+```yaml
+services:
+  codex-ssh-gpu:
+    extends:
+      file: ./ssh-tunnel/compose.yaml
+      service: codex-ssh
+    secrets:
+      - source: gpu_identity
+        target: identity
+      - source: gpu_known_hosts
+        target: known_hosts
+    command:
+      - -p
+      - "${GPU_SSH_PORT:-22}"
+      - -L
+      - "127.0.0.1:4510:${GPU_CODEX_SOCKET:?}"
+      - "${GPU_SSH_TARGET:?}"
+secrets:
+  gpu_identity:
+    file: "${GPU_SSH_IDENTITY:?}"
+  gpu_known_hosts:
+    file: "${GPU_KNOWN_HOSTS:?}"
+```
+
+Append `{"name":"GPU","endpoint":"ws://127.0.0.1:4510"}` to the server list. Run `docker compose config -q`, then `docker compose up -d codex-ssh-gpu` and `docker compose up -d --force-recreate --no-deps roxy`. Select GPU in the profile menu and verify that its session list loads. A listening SSH port alone does not establish that the remote socket is available.
+
+Both services use Linux host networking. Every process able to connect to that loopback port gets the socket's access, so use a trusted host. Give each additional tunnel a distinct service name, loopback port and matching server entry.
+
 ## Access and installation
 
 **Protect the entire origin at your access layer.** DexyWeb has no login or user isolation. Anyone who can reach it can use every assigned backend, including reading files and approving work. For remote use, terminate HTTPS and enforce access on pages, assets and WebSocket upgrades. Preserve the original Host including any non-default port and forward the WebSocket upgrade at `/ws`. Keep the wrapper’s port private. Backend credentials stay on the Swift host.

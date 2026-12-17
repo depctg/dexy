@@ -1,0 +1,35 @@
+# Extend this service once per remote daemon in the deployment override.
+services:
+  codex-ssh:
+    # Run only the OpenSSH client from the prebuilt multi-architecture image.
+    image: linuxserver/openssh-server@sha256:8cdd15198d23b44b2d5f2c229927f02f02a4cdce2e11cb430d0ef406160fb210
+    network_mode: host
+    restart: unless-stopped
+    user: "${ROXY_USER:-10001:10001}"
+    read_only: true
+    cap_drop: [ALL]
+    # OpenSSH needs a passwd entry for the numeric UID that owns the key.
+    volumes:
+      - type: bind
+        source: ./passwd
+        target: /etc/passwd
+        read_only: true
+        bind:
+          create_host_path: false
+    tmpfs:
+      - /config:size=1m
+    entrypoint:
+      - /usr/bin/ssh
+      - -NT
+      - -F
+      - none
+      - -i
+      - /run/secrets/identity
+      - -oBatchMode=yes
+      - -oIdentitiesOnly=yes
+      - -oStrictHostKeyChecking=yes
+      - -oUserKnownHostsFile=/run/secrets/known_hosts
+      - -oExitOnForwardFailure=yes
+      - -oConnectTimeout=15
+      - -oServerAliveInterval=30
+      - -oServerAliveCountMax=3
