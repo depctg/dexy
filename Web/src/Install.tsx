@@ -138,7 +138,12 @@ export function useAppUpdate(connected: boolean) {
       const response = await fetch("/", { method: "HEAD", cache: "no-cache", signal: abort.signal })
       const tag = response.headers.get("ETag")
       if (!response.ok || response.redirected || !tag) return
-      if (etag.current && etag.current !== tag) setPending(true)
+      // A deployment can happen before our first successful HEAD request.
+      const modified = response.headers.get("Last-Modified")
+      const changed = etag.current
+        ? etag.current !== tag
+        : modified && Date.parse(modified) > Date.parse(document.lastModified)
+      if (changed) setPending(true)
       etag.current = tag
     }
     // Failed checks retry on the next foreground or WebSocket reconnect.

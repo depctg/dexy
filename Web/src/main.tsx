@@ -40,7 +40,15 @@ import { useSwipe } from "./useSwipe"
 import "./style.css"
 import "./mobile.css"
 
-const Preview = lazy(() => import("./Preview"))
+// An older window can outlive its lazy preview bundle during a deployment.
+function PreviewUnavailable({ close }: { close: () => void }) {
+  return (
+    <Dialog title="Preview unavailable" close={close}>
+      Roxy couldn’t load the file viewer. Try again after the app updates or reloads.
+    </Dialog>
+  )
+}
+const Preview = lazy(() => import("./Preview").catch(() => ({ default: PreviewUnavailable })))
 function App() {
   const {
     targets,

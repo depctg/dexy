@@ -33,6 +33,8 @@ export function useChat() {
     selection = useRef<Selection>(resumeUpdate?.selection ?? {})
   const view = useRef(0),
     depth = useRef(0)
+  // New thread settings are only durable once a turn has started.
+  const unsentSettings = useRef(false)
   const [generation, setGeneration] = useState(0)
   const [reconnectAttempt, setReconnectAttempt] = useState(0)
 
@@ -42,6 +44,7 @@ export function useChat() {
     setGeneration(view.current)
     depth.current = 0
     selection.current = next
+    unsentSettings.current = !!next.value
     latest.current = undefined
     setSession(undefined)
     setRows([])
@@ -63,6 +66,7 @@ export function useChat() {
     if (!client) return Promise.reject(Error("Disconnected"))
     const request = client.call(op, { thread: latest.current?.id, ...fields })
     const token = view.current
+    if (["model", "effort", "profile", "directory"].includes(op)) unsentSettings.current = true
     if (op === "earlier")
       request.then(
         () => {
@@ -105,7 +109,7 @@ export function useChat() {
     )
   }
   function reloadForUpdate() {
-    if (!target) return
+    if (!target || unsentSettings.current || latest.current?.plan || window.history.state?.roxyUpdate) return
     const { thread, archived } = selection.current
     window.history.replaceState({ roxyUpdate: { target: target.id, selection: { thread, archived } } }, "")
     window.location.reload()
@@ -160,6 +164,7 @@ export function useChat() {
           // A new thread can have an ID before its first turn has been persisted.
           // Reopen an empty workspace as new so an unsent draft stays editable.
           if (s.id && s.connected) {
+            if (s.turn) unsentSettings.current = false
             if (s.turn || packet.rows.some((row) => row.role)) selection.current.thread = s.id
             if (!selection.current.thread && s.directory) selection.current.value = s.directory
           }

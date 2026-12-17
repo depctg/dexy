@@ -70,9 +70,9 @@ When the service worker is active, an offline launch after installation lets you
 
 ## Updating an installed app
 
-Deploy the built UI with the server. When Roxy connects or returns to the foreground, it checks for updated assets without a polling timer. HTTPS sites use [Vite PWA and Workbox](https://vite-pwa-org.netlify.app/guide/auto-update.html) to install and activate a new service worker. On plain HTTP, Roxy uses a [HEAD request](https://www.rfc-editor.org/rfc/rfc9110.html#name-head) and compares the ETag for the entry page. Preserve that header through a reverse proxy.
+Deploy the built UI with the server. When Roxy connects or returns to the foreground, it checks for updated assets without a polling timer. HTTPS sites use [Vite PWA and Workbox](https://vite-pwa-org.netlify.app/guide/auto-update.html) to install and activate a new service worker. On plain HTTP, Roxy uses a [HEAD request](https://www.rfc-editor.org/rfc/rfc9110.html#name-head) and compares the ETag for the entry page. Preserve ETag and Last-Modified through a reverse proxy.
 
-An update waits for an idle chat and a clear composer. Roxy reloads and resumes the same server and saved chat. Only the identifiers and archive flag pass through browser history for that reload. If upgrading from a release without update checks, finish any draft and close and reopen the Home Screen app once.
+An update waits for an idle chat and a clear composer. Unsaved changes to model, permissions or workspace delay the reload until you use them in a turn or switch chats. Roxy reloads and resumes the same server and saved chat. Only the identifiers and archive flag pass through browser history for that reload. If upgrading from a release without update checks, finish any draft and close and reopen the Home Screen app once.
 
 The [web app manifest](https://www.w3.org/TR/appmanifest/#updating-the-manifest) describes installation metadata such as the icon and name. The browser decides whether to apply changes to that metadata on existing installations.
 
