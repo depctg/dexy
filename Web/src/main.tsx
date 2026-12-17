@@ -79,7 +79,7 @@ function App() {
   const [theme, setTheme] = useState(localStorage.theme || "system")
   const layout = useViewport(theme)
   const phone = layout === "compact"
-  const drawer = drawerOverride ?? !phone
+  const drawer = drawerOverride ?? (!phone && (!file || layout === "wide"))
   const files = filesOverride ?? layout === "wide"
   useLayoutEffect(() => {
     setDrawer(undefined)
@@ -255,6 +255,18 @@ function App() {
       )
     })
   }
+  const moreActions = (
+    <Popover className="more" label="Chat menu" trigger={<Ellipsis size={23} />}>
+      {(close) => (
+        <>
+          <div className="menu-label truncate">{displayTitle || "Roxy"}</div>
+          {chatActions(close)}
+          <hr />
+          {settingsButton(close)}
+        </>
+      )}
+    </Popover>
+  )
   const availability = !ready ? "Connecting" : online === false ? "Offline" : online ? "Online" : "Checking…"
   const health = (
     <i className={"dot " + (!ready ? "" : online === true ? "online" : online === false ? "offline" : "")} />
@@ -417,8 +429,16 @@ function App() {
         )}
         <main inert={phone && drawer}>
           <header className="top">
-            {(phone || !drawer) && (
-              <Icon icon={phone ? Menu : PanelLeft} label="Open sidebar" action={() => setDrawer(true)} />
+            {phone ? (
+              <div className="chat-toolbar">
+                <Icon icon={Menu} label="Open sidebar" action={() => setDrawer(true)} />
+                <div className="chat-actions">
+                  <Icon icon={SquarePen} label="New chat" action={() => open()} />
+                  {moreActions}
+                </div>
+              </div>
+            ) : (
+              !drawer && <Icon icon={PanelLeft} label="Open sidebar" action={() => setDrawer(true)} />
             )}
             <button className="title" onClick={() => setSheet("Settings")}>
               {phone ? (
@@ -430,24 +450,11 @@ function App() {
                 </>
               )}
             </button>
-            {phone ? (
-              <div className="chat-actions">
-                <Icon icon={SquarePen} label="New chat" action={() => open()} />
-                <Popover className="more" label="Chat menu" trigger={<Ellipsis size={23} />}>
-                  {(close) => (
-                    <>
-                      <div className="menu-label truncate">{displayTitle || "Roxy"}</div>
-                      {chatActions(close)}
-                      <hr />
-                      {settingsButton(close)}
-                    </>
-                  )}
-                </Popover>
-              </div>
-            ) : (
+            {!phone && (
               <>
                 <div className="grow" />
-                {chatActions()}
+                <div className="inline-actions">{chatActions()}</div>
+                {moreActions}
               </>
             )}
           </header>
@@ -503,6 +510,7 @@ function App() {
                 <div className="scrim" onClick={() => setFiles(false)} />
                 <Files
                   rows={rows}
+                  close={() => setFiles(false)}
                   attach={() => {
                     if (phone) setFiles(false)
                     picker.current?.click()

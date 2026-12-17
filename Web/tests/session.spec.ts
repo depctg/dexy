@@ -1,6 +1,19 @@
 import { test, expect, type Page } from "@playwright/test"
 
 const button = (p: Page, name: string) => p.getByRole("button", { name, exact: true })
+const setVisible = (p: Page, height: number, top: number) =>
+  p.evaluate(
+    ({ height, top }) => {
+      Object.defineProperties(visualViewport, {
+        height: { configurable: true, value: height },
+        offsetTop: { configurable: true, value: top },
+      })
+      visualViewport!.dispatchEvent(new Event("resize"))
+      visualViewport!.dispatchEvent(new Event("scroll"))
+    },
+    { height, top },
+  )
+
 async function settings(p: Page) {
   if (await button(p, "Chat menu").count()) {
     await button(p, "Chat menu").click()
@@ -80,6 +93,72 @@ test("file previews and folding preserve the chat", async ({ page: p, isMobile }
   await p.getByPlaceholder("Find in chat").fill("fixture PDF")
   await expect(p.locator("article.hit")).toContainText("fixture PDF")
   await button(p, "Close search").click()
+})
+
+test("desktop chat actions stay available between two open panes", async ({ page: p, isMobile }) => {
+  test.skip(!!isMobile)
+  await p.setViewportSize({ width: 940, height: 660 })
+  await send(p, "Show the preview fixture.")
+  await button(p, "fixture image").click()
+  await button(p, "Open sidebar").click()
+  await expect(p.getByLabel("File preview")).toBeVisible()
+  await expect(button(p, "Close sidebar")).toBeVisible()
+  await button(p, "Chat menu").click()
+  for (const action of ["Find in chat", "Notify when finished", "Share chat", "Outputs and sources"])
+    await expect(button(p, action)).toBeInViewport({ ratio: 1 })
+  await button(p, "Outputs and sources").click()
+  await button(p, "Close outputs").click()
+  await expect(p.locator(".files")).toBeHidden()
+})
+
+test("menus and sheets follow changing safe areas and the visible viewport", async ({
+  page: p,
+  isMobile,
+}) => {
+  test.skip(!isMobile)
+  await p.setViewportSize({ width: 466, height: 678 })
+  await p.addStyleTag({ content: ":root{--right:84px;--bottom:34px}" })
+  const side = 466 - 84
+  const rightEdge = async (selector: string) =>
+    p.locator(selector).evaluate((el) => el.getBoundingClientRect().right)
+  for (const name of ["Open sidebar", "New chat", "Chat menu"]) {
+    await expect(button(p, name)).toBeInViewport({ ratio: 1 })
+    expect((await button(p, name).boundingBox())!.x).toBeGreaterThanOrEqual(side)
+  }
+  await button(p, "Chat menu").click()
+  await expect.poll(() => rightEdge(".more-menu")).toBeLessThanOrEqual(side)
+  await button(p, "Settings").click()
+  await expect.poll(() => rightEdge("dialog")).toBeLessThanOrEqual(side)
+  await expect.poll(async () => (await button(p, "Close").boundingBox())!.x).toBeGreaterThanOrEqual(side)
+  await button(p, "Close").click()
+  await send(p, "Show the preview fixture.")
+  await button(p, "fixture image").click()
+  await expect.poll(async () => (await button(p, "Close").boundingBox())?.x).toBeGreaterThanOrEqual(side)
+  await button(p, "Close").click()
+  await button(p, "Chat menu").click()
+  await button(p, "Outputs and sources").click()
+  await expect.poll(() => rightEdge(".files")).toBeLessThanOrEqual(side)
+  await button(p, "Close outputs").click()
+  await button(p, "Open sidebar").click()
+  await button(p, "Search chats").click()
+  const search = p.getByPlaceholder("Search chats and directories")
+  await search.fill("fixture")
+  await p.setViewportSize({ width: 678, height: 466 })
+  await p.addStyleTag({ content: ":root{--left:84px;--right:0px}" })
+  await setVisible(p, 305, 70)
+  const sheet = p.getByRole("dialog")
+  await expect
+    .poll(async () =>
+      sheet.evaluate((el) => {
+        const r = el.getBoundingClientRect()
+        return r.left >= 84 && r.right <= 678 && r.top >= 70 && r.bottom <= 375
+      }),
+    )
+    .toBe(true)
+  const before = await sheet.boundingBox()
+  await search.blur()
+  expect(await sheet.boundingBox()).toEqual(before)
+  await button(p, "Close").click()
 })
 
 test("model, reasoning, directory, command and interruption", async ({ page: p }) => {
@@ -222,6 +301,10 @@ test("retry replaces rows and retains the active draft", async ({ page: p }) => 
 })
 
 test("installable app shell cold starts offline and retains unsent work", async ({ page: p, context }) => {
+  await expect(p.locator('meta[name="viewport"]')).toHaveAttribute(
+    "content",
+    /interactive-widget=resizes-content/,
+  )
   const manifest = await p.request.get("/manifest.webmanifest")
   expect(manifest.headers()["content-type"]).toContain("application/manifest+json")
   await expect.poll(() => p.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
@@ -373,37 +456,25 @@ test("phone composer stays at the bottom with a draft through keyboard and Duo p
   await expect(button(p, "Send")).toBeVisible()
   await expect(button(p, "Send")).toBeDisabled()
   await expect(p.locator(".status-controls")).toBeHidden()
-  await expect(p.locator(".tools .workspace")).toBeHidden()
+  await expect(p.locator(".workspace")).toBeHidden()
   await chat.focus()
-  await expect(p.locator(".top")).toBeHidden()
   await expect(p.locator(".welcome")).toBeHidden()
   const focusedBox = { x: 12, y: 566, width: 358, height: 100 }
   await expect.poll(() => box.boundingBox()).toMatchObject(focusedBox)
-  await expect(p.locator(".tools .workspace")).toBeVisible()
+  await expect(p.locator(".workspace")).toBeVisible()
   await expect(p.locator(".tools .model-status")).toContainText("High")
   await chat.fill("Keep this draft")
   // Safari can pan the visual viewport independently of the layout viewport.
-  const setVisible = (height: number, top: number) =>
-    p.evaluate(
-      ({ height, top }) => {
-        Object.defineProperties(visualViewport, {
-          height: { configurable: true, value: height },
-          offsetTop: { configurable: true, value: top },
-        })
-        visualViewport!.dispatchEvent(new Event("resize"))
-        visualViewport!.dispatchEvent(new Event("scroll"))
-      },
-      { height, top },
-    )
-  await setVisible(305, 100)
+  await setVisible(p, 305, 100)
+  await expect(p.locator(".top")).toBeHidden()
   await expect.poll(() => box.boundingBox()).toMatchObject({ y: 100 + 305 - 12 - 100 })
-  await setVisible(212, 0)
+  await setVisible(p, 212, 0)
   await chat.fill("/")
   const suggestions = p.locator(".suggestions")
   await expect(suggestions).toBeInViewport({ ratio: 1 })
   await expect(suggestions.locator("button").first()).toBeInViewport({ ratio: 1 })
   await chat.fill("Keep this draft")
-  await setVisible(0, 0)
+  await setVisible(p, 0, 0)
   await expect.poll(() => box.boundingBox()).toMatchObject(focusedBox)
   await p.evaluate(() => {
     Reflect.deleteProperty(visualViewport!, "height")
@@ -422,6 +493,7 @@ test("phone composer stays at the bottom with a draft through keyboard and Duo p
     await expect(chat).toBeFocused()
     await expect(chat).toBeInViewport({ ratio: 1 })
     await expect(chat).toHaveValue("Keep this draft")
+    await p.locator(".workspace").click({ trial: true })
     await expect(button(p, "Send")).toBeInViewport({ ratio: 1 })
     await expect
       .poll(async () => {

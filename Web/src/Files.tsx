@@ -1,6 +1,7 @@
 import { useContext, useMemo, useState } from "react"
-import { FileArchive, FileText, FileImage, File, Globe, Paperclip, Plus } from "lucide-react"
+import { FileArchive, FileText, FileImage, File, Globe, Paperclip, Plus, X } from "lucide-react"
 import type { FileRef, Row } from "./types"
+import { Icon } from "./ui"
 import { Actions } from "./actions"
 import { references } from "./references"
 
@@ -9,7 +10,7 @@ export function extension(file: FileRef) {
 }
 export const imageTypes = ["jpg", "jpeg", "avif", "webp", "png", "gif", "bmp", "svg", "heic", "tiff"]
 const web = (f: FileRef) => /^https:\/\//i.test(f.path || "")
-export function Files({ rows, attach }: { rows: Row[]; attach: () => void }) {
+export function Files({ rows, attach, close }: { rows: Row[]; attach: () => void; close: () => void }) {
   const { preview } = useContext(Actions)
   const [all, setAll] = useState(false)
   const [sources, outputs] = useMemo(() => {
@@ -50,8 +51,10 @@ export function Files({ rows, attach }: { rows: Row[]; attach: () => void }) {
     )
   }
   return (
-    <aside className="files">
-      <div className="file-label">Outputs</div>
+    <aside className="files" aria-label="Outputs and sources">
+      <div className="file-label">
+        Outputs <Icon icon={X} label="Close outputs" action={close} />
+      </div>
       {(all ? outputs : outputs.slice(0, 6)).map(item)}
       {outputs.length > 6 && (
         <button onClick={() => setAll(!all)}>

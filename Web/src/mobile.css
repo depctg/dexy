@@ -18,6 +18,7 @@
     --gutter: clamp(16px, 6vw, 24px);
     --compact-gutter: calc(var(--gutter) / 2);
     --top-gap: max(20px, var(--top));
+    --header-space: calc(var(--top-gap) + var(--control) + var(--compact-gutter));
     --bottom-gap: max(var(--gutter), var(--bottom));
     font-size: 17px;
     -webkit-tap-highlight-color: transparent;
@@ -25,18 +26,17 @@
   #root {
     container-name: viewport;
     --toolbar-shortfall: max(0px, var(--control) + var(--left) - var(--right));
-    --side-center: calc((var(--right) + var(--compact-gutter)) / 2);
-    --side-start: clamp(174px, 32dvh, 280px);
+    --side-gap: calc((var(--right) - var(--control)) / 2);
+    position: fixed;
+    inset: 0 var(--right) 0 var(--left);
   }
   .app {
-    position: fixed;
-    inset: 0;
-    height: auto;
-    padding-block: 0;
+    height: 100%;
+    padding: 0;
   }
   /* Keep the chat and composer in one flex column as Safari pans or resizes
      the visible area during text entry. The transcript takes the free space. */
-  .app:has(textarea:focus, input:focus) {
+  #root:has(.app :read-write:focus) {
     /* The visual viewport already ends at the keyboard. */
     --bottom-gap: var(--compact-gutter);
     top: var(--visible-top, 0px);
@@ -46,11 +46,6 @@
   textarea,
   select {
     font-size: 17px;
-  }
-  .chat:has(+ .scrim) .column,
-  .column {
-    width: min(var(--column), calc(100% - 2 * var(--gutter)));
-    margin-inline: auto;
   }
   .top,
   .profile-controls,
@@ -62,17 +57,20 @@
     z-index: 2;
     position: absolute;
     top: var(--top-gap);
-    left: 20px;
-    right: 20px;
+    inset-inline: var(--gutter);
     height: var(--control);
     pointer-events: none;
     padding: 0;
   }
-  .top > * {
+  .chat-toolbar {
+    display: contents;
+  }
+  .top > *,
+  .chat-toolbar > * {
     pointer-events: auto;
   }
   .chat-actions,
-  .top > .icon,
+  .chat-toolbar > .icon,
   .drawer-controls > .icon,
   .profile-controls,
   .latest,
@@ -84,7 +82,7 @@
     backdrop-filter: blur(24px) saturate(155%);
     border-radius: 30px;
   }
-  .top > .icon,
+  .chat-toolbar > .icon,
   .chat-actions button,
   .drawer-controls > .icon,
   .profile-controls button,
@@ -96,7 +94,7 @@
     justify-content: center;
     border-radius: 50%;
   }
-  .top > .icon svg,
+  .chat-toolbar > .icon svg,
   .drawer-controls > .icon svg,
   .chat-actions .icon svg,
   .profile-controls > .icon svg {
@@ -123,14 +121,14 @@
     padding-top: max(12px, var(--top));
   }
   .chat:has(> .banner) {
-    padding-top: calc(var(--top-gap) + 58px);
+    padding-top: var(--header-space);
   }
   .chat > .banner {
-    width: calc(100% - 36px);
+    width: calc(100% - 2 * var(--gutter));
     margin: 0 auto 6px;
   }
   .transcript {
-    padding-top: calc(var(--top-gap) + 60px);
+    padding-top: var(--header-space);
     padding-bottom: var(--gutter);
   }
   .find ~ .scroll .transcript,
@@ -141,7 +139,7 @@
     scroll-padding-block: calc(var(--top-gap) + var(--control)) var(--compact-gutter);
   }
   .chat:not(:has(.find, .banner)) .scroll {
-    mask-image: linear-gradient(transparent, black calc(var(--top-gap) + 50px));
+    mask-image: linear-gradient(transparent, black var(--header-space));
   }
   article {
     font-size: 17px;
@@ -220,24 +218,6 @@
   .app:has(.message:focus) .welcome {
     height: 0;
     visibility: hidden;
-  }
-  @media (min-width: 620px) and (display-mode: standalone) {
-    :scope {
-      --top-gap: max(var(--top), var(--gutter));
-    }
-    .nav-list {
-      padding-top: 40px;
-    }
-    nav {
-      padding-top: 0;
-    }
-    .drawer-controls .icon {
-      top: max(var(--top), var(--top-gap));
-    }
-    .setting-group {
-      max-width: 620px;
-      margin-inline: auto;
-    }
   }
   .welcome h1 {
     font-size: 25px;
@@ -456,10 +436,10 @@
     width: auto;
   }
   .files {
-    left: auto;
-    min-width: min(360px, 88vw);
+    inset-inline: auto var(--right);
+    width: min(24rem, 100% - var(--left) - var(--right) - var(--gutter));
     margin: 0;
-    padding: calc(var(--top) + 15px) 12px var(--bottom);
+    padding: var(--top-gap) var(--compact-gutter) var(--bottom-gap);
     border-radius: 20px 0 0 20px;
   }
   .scrim {
@@ -471,20 +451,19 @@
     background: transparent;
   }
   nav {
-    height: 100dvh;
     border: none;
     background: linear-gradient(115deg, light-dark(#fafafaee, #292929ed), light-dark(#ffffff9c, #0009) 80%);
     color: var(--text);
     font-size: 17px;
-    padding: var(--top) var(--right) 0 var(--left);
+    padding: var(--top) var(--right) var(--bottom-gap) var(--left);
   }
   nav + main {
     filter: blur(24px);
     pointer-events: none;
   }
   .nav-list {
-    padding: calc(40px - min(20px, var(--top))) 12px calc(var(--bottom-gap) + 70px) 20px;
-    mask-image: linear-gradient(black 86%, transparent);
+    padding: var(--gutter) var(--compact-gutter) var(--gutter) var(--gutter);
+    mask-image: linear-gradient(black calc(100% - var(--gutter)), transparent);
     overscroll-behavior: contain;
   }
   .nav-list > button {
@@ -518,8 +497,8 @@
     background: none;
   }
   .nav-actions {
-    position: absolute;
-    inset: auto calc(var(--right) + var(--gutter)) var(--bottom-gap) calc(var(--left) + var(--gutter));
+    flex: none;
+    padding-inline: var(--gutter);
     gap: var(--compact-gutter);
   }
   .drawer-controls {
@@ -594,15 +573,16 @@
 
   /* Grouped settings sheet and the centered effort picker. */
   dialog {
+    --dialog-gutter: var(--compact-gutter);
     outline: none;
   }
   dialog.app-settings {
-    width: calc(100% - 16px);
-    max-width: none;
-    height: calc(100dvh - max(var(--top), 8px));
+    top: max(var(--top), var(--compact-gutter));
+    bottom: 0;
+    width: auto;
+    height: auto;
     max-height: none;
-    inset: max(8px, var(--top)) 8px auto;
-    margin: 0;
+    margin: 0 var(--compact-gutter);
     background: light-dark(#fafafa, #191919);
     border-radius: 16px 46px 0 0;
   }
@@ -620,6 +600,8 @@
     font-size: 17px;
   }
   .setting-group {
+    max-width: 38rem;
+    margin-inline: auto;
     border: 1px solid var(--border);
     background: light-dark(white, #252525);
     border-radius: 26px;
@@ -632,16 +614,9 @@
     padding: 10px 16px;
     border-radius: 0;
     gap: 14px;
-    position: relative;
   }
-  .setting-group .option + .option:before {
-    content: "";
-    position: absolute;
-    top: 0;
-    left: 50px;
-    right: 0;
-    height: 0.5px;
-    background: var(--border);
+  .setting-group .option + .option {
+    border-block-start: 1px solid var(--border);
   }
   .setting-group .option svg:last-child,
   .setting-group .option .truncate {
@@ -662,8 +637,7 @@
     background: none;
     box-shadow: none;
     overflow: visible;
-    width: min(340px, 90vw);
-    translate: 0 -32px;
+    width: 20rem;
   }
   dialog.model-picker::backdrop {
     background: #0003;
@@ -673,8 +647,7 @@
     display: none;
   }
   dialog.model-picker .sheet {
-    padding: 0;
-    overflow: visible;
+    padding: var(--compact-gutter);
   }
   body:has(dialog.model-picker[open]) .app {
     filter: blur(10px);
@@ -742,26 +715,39 @@
       font-size: 17px;
       font-weight: 500;
     }
-    .top > .icon,
-    .chat-actions,
-    .drawer-controls,
-    .profile-controls,
+    .chat-toolbar,
+    .nav-actions,
+    .preview header > .icon:last-child,
     dialog.app-settings header {
       position: fixed;
-      inset: var(--side-start) calc(var(--side-center) - var(--control) / 2) auto auto;
+      inset: var(--top) var(--side-gap) var(--bottom) auto;
+      display: flex;
       flex-direction: column;
-      gap: 12px;
+      align-items: center;
+      justify-content: center;
+      width: var(--control);
+      height: auto;
+      padding: 0;
+      gap: var(--compact-gutter);
+    }
+    .chat-toolbar {
+      pointer-events: none;
+    }
+    .chat-actions,
+    .drawer-controls {
+      position: static;
+      display: flex;
+      flex-direction: column;
       transform: none;
     }
-    .chat-actions {
-      top: calc(var(--side-start) + var(--control) + var(--compact-gutter));
-      gap: 6px;
-    }
     .nav-actions {
-      display: contents;
+      display: grid;
+      grid-template-rows: 1fr auto minmax(min-content, 1fr);
+      justify-items: center;
     }
     .drawer-controls {
-      display: flex;
+      grid-row: 2;
+      gap: var(--compact-gutter);
     }
     .drawer-controls > .icon {
       position: static;
@@ -774,36 +760,24 @@
       display: none;
     }
     .profile-controls {
-      position: absolute;
+      grid-row: 3;
+      align-self: end;
       height: auto;
-      top: auto;
-      bottom: var(--bottom-gap);
       flex-direction: column-reverse;
       gap: 6px;
     }
-    .column:not(footer) {
-      width: calc(100% - 30px);
-      margin-left: 24px;
-      margin-right: 6px;
-    }
-    dialog.app-settings .sheet {
-      padding: 22px calc(var(--right) - 9px) var(--bottom-gap) 16px;
-    }
+    .preview header > .icon:last-child,
     dialog.app-settings header {
-      padding: 0;
+      height: var(--control);
+      margin-block: auto;
     }
     dialog.app-settings header strong {
       display: none;
     }
-    dialog:not(.model-picker, .app-settings) {
-      margin-inline: 10px auto;
-      width: calc(100% - var(--right) - 12px);
-    }
-    .files {
-      right: var(--right);
-      min-width: 0;
-      width: calc(100% - var(--right) - 36px);
-    }
+  }
+
+  /* Only the space left for the conversation matters during editing. */
+  @container conversation (orientation: landscape) {
     .app:has(.message:focus) .top {
       display: none;
     }

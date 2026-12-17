@@ -167,7 +167,6 @@ button.submit:hover:not(:disabled) {
 .app {
   display: flex;
   height: 100dvh;
-  overflow: hidden;
   padding: var(--top) var(--right) var(--bottom) var(--left);
 }
 header {
@@ -296,6 +295,23 @@ main,
   flex-direction: column;
   position: relative;
 }
+.app > main {
+  container: conversation / size;
+}
+.inline-actions {
+  display: contents;
+}
+.top > .more {
+  display: none;
+}
+@container conversation (max-width: 28rem) {
+  .inline-actions {
+    display: none;
+  }
+  .top > .more {
+    display: inline-flex;
+  }
+}
 .top {
   gap: 6px;
   padding: 0 9px 0 17px;
@@ -312,18 +328,21 @@ main,
 }
 .files {
   width: clamp(248px, 20.7vw, 302px);
-  margin: 8px 8px auto 20px;
+  margin: 8px 8px 8px var(--gutter);
+  align-self: start;
   padding: 9px 11px;
   flex: none;
   background: var(--tint);
   border-radius: 17px;
   font-size: 14px;
   color: var(--sub);
-  max-height: calc(100% - 30px);
+  max-height: calc(100% - 16px);
   overflow-y: auto;
 }
-.files button,
+.files > button,
 .file-label {
+  display: flex;
+  align-items: center;
   width: 100%;
   justify-content: flex-start;
   gap: 12px;
@@ -363,10 +382,6 @@ main,
 .column {
   width: min(var(--column), calc(100% - 2 * var(--gutter)));
   margin-inline: auto;
-}
-.chat:has(+ .scrim) .column {
-  width: min(var(--column), calc(100% - var(--gutter)));
-  margin-right: max(0px, (100% - var(--column) - var(--gutter)) / 2);
 }
 .transcript {
   padding: 12px 0 46px;
@@ -800,17 +815,25 @@ dialog {
   padding: 0;
   background: var(--box);
   color: var(--text);
-  width: min(480px, 96vw);
+  --dialog-gutter: var(--gutter);
+  --dialog-top: max(var(--top), var(--visible-top, 0px));
+  --dialog-bottom: max(var(--bottom), 100dvh - var(--visible-top, 0px) - var(--visible-height, 100dvh));
+  position: fixed;
+  inset: var(--dialog-top) var(--right) var(--dialog-bottom) var(--left);
+  margin: auto;
+  width: 30rem;
+  max-width: calc(100dvw - var(--left) - var(--right) - 2 * var(--dialog-gutter));
+  max-height: calc(100dvh - var(--dialog-top) - var(--dialog-bottom) - 2 * var(--dialog-gutter));
   border-radius: 22px;
-  max-height: 90dvh;
   box-shadow: 0 8px 35px #0002;
 }
 dialog::backdrop {
   background: #0005;
   backdrop-filter: blur(2px);
 }
-dialog section {
-  max-height: 88dvh;
+dialog > section {
+  max-height: inherit;
+  min-height: 0;
   display: flex;
   flex-direction: column;
 }
@@ -1025,11 +1048,14 @@ dd {
   padding: 6px 11px;
 }
 
+/* Allow the chat and preview to share the remaining space after navigation. */
+.app:has(.preview:not(.expanded)) main {
+  flex-basis: 26rem;
+}
 .preview {
-  width: 44vw;
   display: flex;
   flex-direction: column;
-  flex: none;
+  flex: 0 1 44vw;
   outline: none;
   min-width: 0;
   background: var(--bg);
@@ -1088,15 +1114,6 @@ dd {
 .app:has(.preview.expanded) > :is(main, nav),
 [data-compact] .app:has(.preview) > :is(main, nav) {
   visibility: hidden;
-}
-@media (max-width: 1180px) {
-  .app:has(.preview) > nav,
-  .app:has(.preview) > .scrim {
-    display: none;
-  }
-  .app:has(.preview) .top > button:not(.title, .toggle-files) {
-    display: none;
-  }
 }
 .nav-actions,
 .profile-controls {

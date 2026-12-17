@@ -14,6 +14,10 @@ import {
   useRole,
 } from "@floating-ui/react"
 
+// The app frame follows Safari's safe insets. Use the same clipping boundary
+// for every floating menu, including portals opened by the side toolbar.
+const bounds = { boundary: document.getElementById("root")!, padding: 8 }
+
 export function Popover({
   label,
   className,
@@ -33,10 +37,10 @@ export function Popover({
     whileElementsMounted: autoUpdate,
     middleware: [
       offset(6),
-      flip({ padding: 8 }),
-      shift({ padding: 8 }),
+      flip(bounds),
+      shift(bounds),
       size({
-        padding: 8,
+        ...bounds,
         apply({ availableHeight, availableWidth, elements }) {
           Object.assign(elements.floating.style, {
             maxHeight: Math.max(0, availableHeight) + "px",
