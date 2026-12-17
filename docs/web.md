@@ -25,17 +25,19 @@ For multiple servers, set `DEXY_SERVERS` to the path of a private JSON file. Thi
 
 ```json
 [
-  { "name": "Workspace", "endpoint": "ws://127.0.0.1:4500" },
-  { "name": "Studio", "endpoint": "wss://codex.example.com" }
+  { "name": "Workspace", "endpoint": "ws://127.0.0.1:4500", "defaultModel": "gpt-6.3-astra", "defaultEffort": "medium" },
+  { "name": "Studio", "endpoint": "wss://codex.example.com", "defaultModel": "" }
 ]
 ```
+
+New chats start with Astra 6.3 at medium effort when the server offers it. Each entry can override `defaultModel` and `defaultEffort`. Omitted fields inherit `DEXY_DEFAULT_MODEL` and `DEXY_DEFAULT_EFFORT`, which can be set at image build time or overridden at runtime. An empty model or an unavailable model keeps the server’s selection. Resumed chats retain their existing settings.
 
 Server entries also accept `bearerToken`, `accessClientID`, `accessClientSecret` and a `proxy` object with `kind`, `host` and `port`. Linux supports HTTP CONNECT. Explicit SOCKS5 is available on Apple hosts. Keep configuration outside the checkout and the public directory. `DEXY_DATA` holds recoverable interrupted replies and defaults to `.dexy-web` on macOS. Treat this directory as private chat history.
 
 ## Linux Docker
 
 ```sh
-docker build -t dexy-web .
+docker build --build-arg DEXY_DEFAULT_MODEL=gpt-6.3-astra --build-arg DEXY_DEFAULT_EFFORT=medium -t dexy-web .
 docker run --rm -p 127.0.0.1:8080:8080 \
   -e DEXY_SERVERS=/config/servers.json \
   --mount type=bind,src="$HOME/.config/dexy/servers.json",dst=/config/servers.json,readonly \
@@ -68,12 +70,13 @@ When the service worker is active, an offline launch after installation lets you
 
 ## Chat and work
 
-- Appearance follows the system by default. To override it, open the chat menu and choose Settings → Appearance. On the Duo outer display, tapping Work also opens Settings.
+- Appearance follows the system by default. To override it, open the chat menu and choose Settings → Appearance. Tap the chat title to open Settings directly.
+- Swipe right in the conversation to reveal the sidebar and left to dismiss it. Buttons offer the same actions. The [Safari touch handlers](https://developer.apple.com/library/archive/documentation/AppleApplications/Reference/SafariWebContent/HandlingEvents/HandlingEvents.html) leave scrolling, zooming and system gestures to the browser. Reduce Motion disables the transitions.
 - Browse session history by project, search chats or the active transcript, open archived sessions, and use chat options for archive or confirmed deletion.
-- On phones, the folded composer shows Add, the message field and Send or Stop. Tap the field to reveal the working directory, model, reasoning effort, weekly limit and permissions. The ring shows the percentage of the weekly limit used. A dash means the server has not supplied a quota. Tap the ring to see context usage separately, or the shield to change permissions.
+- On phones, the folded composer shows Add, the message field and Send or Stop. Tap the field to reveal the working directory, model, reasoning effort, weekly limit and permissions. The ring shows the percentage of the weekly limit used. A dash means the server has not supplied a quota. Tap the ring to see context usage separately, or the shield to change permissions. The folder opens a separate workspace sheet.
 - Tap the model and effort to adjust reasoning. Tap the model name above the slider to open Session settings and switch models. Session settings also includes the working directory, permission profile, goal, plan, usage and account. Type `/` for the available commands.
 - Tap a sent message to see its time. Use the actions under a reply to copy or share it, inspect timing, or open Sources when the reply includes web links.
-- A collapsed command keeps its status visible on one line. Expand it to read the full command, output and exit code.
+- A collapsed command keeps its status visible on one line. Expand it to read the full command, output and exit code. Tap a viewed image’s filename to open its preview.
 - Send text or up to three photos, steer or interrupt a turn, respond to approvals and structured prompts, and follow a busy session in read-only mode. Choose whether completed activities fold in Settings.
 - Open links or the Outputs and Sources panel to inspect files. On desktop, previews open in a pane that you can expand. If the chat becomes narrow, its header actions move to the same menu used on phones. Use the Close button to dismiss the file list or preview. On phones, previews use the full window. PDF pages render to the available pane width when you resize or rotate. The viewers support images with pinch zoom, PDF pages, code, Markdown, CSV/TSV, XLSX, DOCX, ZIP entry lists and browser-supported audio and video. File availability and size limits depend on the upstream backend.
 
