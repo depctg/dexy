@@ -132,6 +132,14 @@ On an HTTP LAN address, the Home Screen window needs a connection at launch. If 
 
 When the service worker is active, an offline launch after installation lets you write a draft. Keep the window open until it reconnects. Drafts live in memory and sending always requires a connection and a user action. Per-session alerts are off by default and can fire while the hidden window is still running. Delivery after the OS suspends or closes the page would require [Web Push](https://developer.apple.com/documentation/usernotifications/sending-web-push-notifications-in-web-apps-and-browsers).
 
+### Signing in again with Cloudflare Access
+
+Protect `/sign-in.html` with the same Access application as `/` and `/ws`. Keep this page out of proxy caches. After a failed WebSocket handshake, an online standalone app requests this page with the browser's same-origin cookies and [Cloudflare's AJAX header](https://developers.cloudflare.com/cloudflare-one/access-controls/access-settings/session-management/#ajax). A 401 or login redirect pauses retries. Network errors and server outages still use automatic reconnect.
+
+Tap **Sign in** and complete the provider's prompts. [WebKit requires user activation for popups](https://webkit.org/blog/13862/the-user-activation-api/). Roxy opens the protected page with [Apple's recommended web app sign-in flow](https://developer.apple.com/videos/play/wwdc2023/10120/?time=521) so the login starts in the installed app. If offered an email code, enter it there. A link opened separately in Safari may use a different cookie store.
+
+The return page tells Roxy to reconnect through a same-origin broadcast. It sends no credentials. The original window retains the chat and unsent draft. If the sign-in window stays open, close it and tap **Retry** in Roxy.
+
 ## Updating an installed app
 
 Deploy the built UI with the server. When Roxy connects or returns to the foreground, it checks for updated assets without a polling timer. HTTPS sites use [Vite PWA and Workbox](https://vite-pwa-org.netlify.app/guide/auto-update.html) to install and activate a new service worker. On plain HTTP, Roxy uses a [HEAD request](https://www.rfc-editor.org/rfc/rfc9110.html#name-head) and compares the ETag for the entry page. Preserve ETag and Last-Modified through a reverse proxy.

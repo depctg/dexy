@@ -404,6 +404,7 @@ test("installable app shell cold starts offline and retains unsent work", async 
   )
   expect(cached.flat()).toContain("/index.html")
   expect(cached.flat()).not.toContain("/ws")
+  expect(cached.flat()).not.toContain("/sign-in.html")
   // WebKit can still reach loopback WebSockets in offline emulation.
   let offline = true
   await p.routeWebSocket("**/ws", (ws) => {
