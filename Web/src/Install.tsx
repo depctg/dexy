@@ -11,7 +11,7 @@ window.addEventListener("beforeinstallprompt", (event) => {
   event.preventDefault()
   prompt = event as InstallEvent
 })
-const standalone = () =>
+export const standalone = () =>
   window.matchMedia("(display-mode: standalone)").matches ||
   !!(navigator as Navigator & { standalone?: boolean }).standalone
 

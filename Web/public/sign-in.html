@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Return to Roxy</title>
+    <style>
+      body {
+        font: 1rem/1.5 system-ui;
+        margin: 2rem;
+        text-align: center;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Sign-in complete</h1>
+    <p>You can close this window and return to Roxy.</p>
+    <script>
+      const channel = new BroadcastChannel("roxy-access")
+      channel.postMessage("signed-in")
+      channel.close()
+      window.close()
+    </script>
+  </body>
+</html>

@@ -1,5 +1,6 @@
 import { Popover } from "./Popover"
-import { Install, needsInstallation, PhoneInstall, useAppUpdate } from "./Install"
+import { Install, needsInstallation, PhoneInstall, standalone, useAppUpdate } from "./Install"
+import { openSignIn } from "./access"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, lazy, Suspense } from "react"
 import { createRoot } from "react-dom/client"
 import {
@@ -75,7 +76,7 @@ function App() {
     listing,
     load,
     manage,
-  } = useChat()
+  } = useChat(standalone())
   const { updateReady, appStatus } = useAppUpdate(ready)
   const picker = useRef<HTMLInputElement>(null)
   const [copyText, setCopyText] = useState<string>()
@@ -290,7 +291,8 @@ function App() {
       )}
     </Popover>
   )
-  const availability = !ready ? "Connecting" : online === false ? "Offline" : online ? "Online" : "Checking…"
+  const connecting = lost === "sign-in" ? "Sign in required" : "Connecting"
+  const availability = !ready ? connecting : online === false ? "Offline" : online ? "Online" : "Checking…"
   const health = (
     <i className={"dot " + (!ready ? "" : online === true ? "online" : online === false ? "offline" : "")} />
   )
@@ -473,7 +475,17 @@ function App() {
               )}
               {lost && (
                 <div className="banner" role="status">
-                  Offline · Reconnecting…
+                  {lost === "sign-in" ? (
+                    <>
+                      <span className="grow">Sign in to reconnect</span>
+                      <button onClick={reconnect}>Retry</button>
+                      <button className="solid" onClick={openSignIn}>
+                        Sign in
+                      </button>
+                    </>
+                  ) : (
+                    "Offline · Reconnecting…"
+                  )}
                 </div>
               )}
               {empty && !search ? (
@@ -506,7 +518,7 @@ function App() {
                 s={session}
                 picker={picker}
                 online={ready}
-                offline={lost}
+                offline={!!lost}
                 update={
                   updateReady && !file && !sheet && !search && !copyText && !(phone && (drawer || files))
                     ? reloadForUpdate

@@ -39,7 +39,10 @@ private struct WebHeaders: AsyncMiddleware {
         if request.url.path == "/manifest.webmanifest" {
             response.headers.replaceOrAdd(name: .contentType, value: "application/manifest+json")
         }
-        if ["/", "/index.html", "/sw.js", "/manifest.webmanifest"].contains(request.url.path) {
+        if request.url.path == "/sign-in.html" {
+            // Every sign-in navigation must pass through the deployment's access layer.
+            response.headers.replaceOrAdd(name: .cacheControl, value: "no-store")
+        } else if ["/", "/index.html", "/sw.js", "/manifest.webmanifest"].contains(request.url.path) {
             response.headers.replaceOrAdd(name: .cacheControl, value: "no-cache")
         }
         response.headers.replaceOrAdd(name: "X-Content-Type-Options", value: "nosniff")

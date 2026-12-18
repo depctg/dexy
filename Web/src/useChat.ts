@@ -1,4 +1,5 @@
 import { useState, useRef, useCallback, useEffect } from "react"
+import { needsSignIn } from "./access"
 import { Connection } from "./connection"
 import type { Call, Row, Session, Target, Thread } from "./types"
 
@@ -16,12 +17,12 @@ const initialServer: string = resumeUpdate?.target || localStorage.getItem(prefe
 
 // Both layouts own one logical chat. Only a deliberate change of chat or
 // backend resets the draft. Reconnecting restores the same selection.
-export function useChat() {
+export function useChat(standalone: boolean) {
   const connection = useRef<Connection | null>(null)
   const activeServer = useRef(initialServer)
   const [targets, setTargets] = useState<Target[]>([]),
     [target, setTarget] = useState<Target>()
-  const [lost, setLost] = useState(!navigator.onLine)
+  const [lost, setLost] = useState<"offline" | "sign-in" | null>(navigator.onLine ? null : "offline")
   const [ready, setReady] = useState(false),
     [version, setVersion] = useState(""),
     [diagnostic, setDiagnostic] = useState("")
@@ -141,12 +142,17 @@ export function useChat() {
     setReconnectAttempt((n) => n + 1)
   }
   useEffect(() => {
-    let disposed = false,
-      timer = 0,
+    const events = new AbortController()
+    const { signal } = events
+    let signIn: BroadcastChannel | undefined
+    let timer = 0,
       attempt = 0
     function connect() {
-      if (disposed) return
+      if (signal.aborted) return
       clearTimeout(timer)
+      signIn?.close()
+      signIn = undefined
+      let opened = false
       let restore = depth.current
       const client = new Connection(
         (packet) => {
@@ -205,6 +211,7 @@ export function useChat() {
           }
         },
         async () => {
+          opened = true
           try {
             const { items } = await client.call("targets")
             if (connection.current !== client) return
@@ -221,7 +228,7 @@ export function useChat() {
             setTarget(next)
             if (chosen) await client.call("select", { target: chosen.id })
             if (connection.current !== client) return
-            setLost(false)
+            setLost(null)
             setReady(true)
             setError("")
             attempt = 0
@@ -235,10 +242,24 @@ export function useChat() {
             if (connection.current === client) setError((e as Error).message)
           }
         },
-        () => {
-          if (disposed || connection.current !== client) return
+        async () => {
+          if (connection.current !== client) return
           setReady(false)
-          setLost(true)
+          setLost("offline")
+          if (!opened && standalone && navigator.onLine) {
+            const expired = await needsSignIn(signal)
+            if (connection.current !== client) return
+            if (expired) {
+              // Pause backoff. A protected return page can wake the original
+              // window without needing an opener or reading session cookies.
+              setLost("sign-in")
+              signIn = new BroadcastChannel("roxy-access")
+              signIn.onmessage = (event) => {
+                if (event.data === "signed-in") resume()
+              }
+              return
+            }
+          }
           timer = window.setTimeout(connect, Math.min(15000, 500 * 2 ** attempt++))
         },
       )
@@ -249,7 +270,6 @@ export function useChat() {
       if (document.hidden) return
       const ws = connection.current?.ws
       if (!ws || ws.readyState >= WebSocket.CLOSING) {
-        clearTimeout(timer)
         connect()
       } else if (
         ws.readyState === WebSocket.OPEN &&
@@ -260,24 +280,22 @@ export function useChat() {
         call("retry").catch((e) => setError(e.message))
     }
     function disconnected() {
-      setLost(true)
+      setLost("offline")
       setReady(false)
       connection.current?.ws.close()
     }
-    const events = new AbortController()
-    const { signal } = events
     window.addEventListener("offline", disconnected, { signal })
     document.addEventListener("visibilitychange", resume, { signal })
     window.addEventListener("online", resume, { signal })
     window.addEventListener("pageshow", resume, { signal })
     return () => {
-      disposed = true
+      signIn?.close()
       clearTimeout(timer)
       events.abort()
       connection.current?.ws.close()
       connection.current = null
     }
-  }, [reconnectAttempt, call, load, resetTarget])
+  }, [reconnectAttempt, call, load, resetTarget, standalone])
   const userRow = rows.findLast((row) => row.role === "user")?.id
   useEffect(() => {
     if (!session?.connected || !session.id || !userRow || session.archived) return
