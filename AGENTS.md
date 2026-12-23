@@ -1,7 +1,7 @@
 # Working on Dexy
 
 - Read [the design](docs/design.md) and the relevant backend notes before implementation.
-- Keep real host and deployment details out of Git, including names, addresses, paths, credentials, configuration, logs and release notes. Use fictional examples in tracked files. Keep local deployment work under the ignored `built/` directory and live configuration and secrets outside the checkout.
+- Track reusable deployment files and instructions, including the Dockerfile and Compose templates. Use fictional host details in examples. Keep real host names, addresses, paths, credentials, configuration, logs and deployment history in a private directory outside the checkout. Reserve the ignored `built/` directory for disposable build output.
 - Preserve the networking, backend protocol, session plugin, and presentation boundaries. Keep JSON-RPC and server-specific fields out of SwiftUI.
 - Keep backend code in the UI-free Swift package. Use the shared backend contract from the app and session plugins, and keep package tests independent of the iOS app.
 - Reuse Apple frameworks or established, actively maintained third-party libraries for common problems. Prefer dependencies with demonstrated industry or community adoption and avoid duplicating proven implementations.
