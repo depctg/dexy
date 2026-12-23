@@ -375,6 +375,7 @@ struct CodexTranscriptHistory {
         if detail.status == .running, earlier.status != .running { return previous }
         detail.summary = detail.summary ?? earlier.summary
         detail.output = detail.output ?? earlier.output
+        if detail.agents.isEmpty { detail.agents = earlier.agents }
         var entry = next
         entry.message = .detail(detail)
         return entry

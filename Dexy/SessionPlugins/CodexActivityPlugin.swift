@@ -80,7 +80,47 @@ extension CodexSessionPlugin {
             return [heading, agent.string("message")].compactMap { $0 }.joined(separator: "\n")
         }
         let output = ([model] + progress).filter { !$0.isEmpty }.joined(separator: "\n\n")
-        return .detail(.init(kind: .agent, title: title, summary: summary, output: textBlock(output), status: status))
+        let agents: [Subagent]
+        if lifecycle, let id = item.string("agentThreadId") ?? summary {
+            let name = summary.map { $0.hasPrefix("/root/") ? String($0.dropFirst(6)) : $0 }
+            let state: Subagent.Status = switch status {
+            case .started, .interacted: .running
+            case .completed: .completed
+            case .interrupted: .interrupted
+            default: .failed
+            }
+            agents = [.init(id: id, name: name, status: state, hasThread: item.string("agentThreadId") != nil)]
+        } else {
+            agents = collaborationTargets(item, states: states)
+        }
+        return .detail(.init(kind: .agent, title: title, summary: summary, output: textBlock(output),
+                             status: status, agents: agents))
+    }
+
+    // The tool can finish while its recipients are still working.
+    private func collaborationTargets(_ item: [String: Any], states: [String: [String: Any]]) -> [Subagent] {
+        let receivers = item["receiverThreadIds"] as? [String] ?? []
+        let targets = Set(receivers).union(states.keys).subtracting([item.string("senderThreadId") ?? ""])
+        let finishedTool = item.string("status") == "completed" ? item.string("tool") : nil
+        return targets.sorted().compactMap { id in
+            let status: Subagent.Status
+            switch states[id]?.string("status") {
+            case "pendingInit", "running": status = .running
+            case "interrupted": status = .interrupted
+            case "completed": status = .completed
+            case "errored": status = .failed
+            case "shutdown": status = .closed
+            case "notFound": status = .unavailable
+            default:
+                switch finishedTool {
+                case "spawnAgent", "followupTask", "sendInput", "resumeAgent": status = .running
+                case "closeAgent": status = .closed
+                case "interruptAgent": status = .interrupted
+                default: return nil
+                }
+            }
+            return Subagent(id: id, status: status)
+        }
     }
 
     func patches(_ changes: [[String: Any]], status: String?) -> AppMessage {

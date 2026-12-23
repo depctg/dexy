@@ -1,5 +1,5 @@
 import { Popover } from "./Popover"
-import { Install, needsInstallation, PhoneInstall, useAppUpdate } from "./Install"
+import { Install, needsInstallation, PhoneInstall, standalone, useAppUpdate } from "./Install"
 import { openSignIn } from "./access"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, lazy, Suspense } from "react"
 import { createRoot } from "react-dom/client"
@@ -34,6 +34,7 @@ import { useChat } from "./useChat"
 import { Actions } from "./actions"
 import { Transcript } from "./Transcript"
 import { Files } from "./Files"
+import { AgentHeader, Agents, agentEvents, useAgent } from "./Agents"
 import { Composer } from "./Composer"
 import { Dialog, Icon } from "./ui"
 import { messageText, folder, type FileRef, type Thread } from "./types"
@@ -149,6 +150,12 @@ function App() {
   const [theme, setTheme] = useState(localStorage.theme || "system")
   const layout = useViewport(theme)
   const phone = layout === "compact"
+  const countOnly = phone || standalone()
+  const [agentID, selectAgent] = useState<string>()
+  const agent = countOnly ? undefined : session?.agents?.find((a) => a.id === agentID)
+  const child = useAgent(target?.id, agent?.hasThread ? agent.id : undefined)
+  const displayed = agent ? (child.rows?.length ? child.rows : agentEvents(rows, agent.id)) : rows
+  const reading = agent ? child.state : session
   const drawer = drawerOverride ?? (!phone && (!file || layout === "wide"))
   const files = filesOverride ?? layout === "wide"
   const openSidebar = () => setDrawer(true)
@@ -164,6 +171,7 @@ function App() {
   const [pins, setPins] = useState<string[]>(() => JSON.parse(localStorage.pins || "[]"))
 
   function showChat() {
+    selectAgent(undefined)
     setCopyText(undefined)
     setSheet("")
     setFile(undefined)
@@ -174,6 +182,9 @@ function App() {
     }
   }
   useLayoutEffect(showChat, [generation])
+  useLayoutEffect(() => {
+    if (countOnly) selectAgent(undefined)
+  }, [countOnly])
   const closePreview = useCallback(() => {
     setFile(undefined)
     if (phone) setFiles(false)
@@ -204,14 +215,14 @@ function App() {
   )
   const actions = useMemo(
     () => ({
-      call,
+      call: agent ? child.call : call,
       copy,
       share,
       preview: setFile,
       error: setError,
-      locked: !ready || !session?.connected || session.readOnly,
+      locked: !!agent || !ready || !session?.connected || session.readOnly,
     }),
-    [call, copy, share, ready, session?.connected, session?.readOnly],
+    [call, child.call, !!agent, copy, share, ready, session?.connected, session?.readOnly],
   )
   useEffect(() => {
     function keys(event: KeyboardEvent) {
@@ -288,11 +299,11 @@ function App() {
       ? history.items.find((t) => t.id === session.id)?.title || session.title
       : session?.title
   function shareChat() {
-    const text = rows
+    const text = displayed
       .filter((r) => r.role === "user" || r.final)
       .map((r) => messageText(r.message))
       .join("\n\n")
-    return share(text, session?.title)
+    return share(text, agent?.name || session?.title)
   }
   function toggleFiles() {
     setFile(undefined)
@@ -308,6 +319,7 @@ function App() {
         action: toggleAlert,
         active: alert,
         disabled: alertDisabled,
+        hidden: !!agent,
       },
       { icon: Upload, label: "Share chat", action: shareChat, hidden: empty },
       {
@@ -524,7 +536,17 @@ function App() {
             )}
           </header>
           <div className="content">
-            <div className="chat">
+            <div className="chat" data-observing={agent ? true : undefined}>
+              {agent && (
+                <AgentHeader
+                  agent={agent}
+                  child={child}
+                  back={() => {
+                    setFile(undefined)
+                    selectAgent(undefined)
+                  }}
+                />
+              )}
               {error && (
                 <div className="banner">
                   {error}
@@ -562,23 +584,30 @@ function App() {
               ) : (
                 <Transcript
                   phone={phone}
-                  key={generation}
-                  rows={rows}
-                  earlier={!!session?.earlier}
-                  loading={!!session?.loadingEarlier}
+                  key={agent?.id || generation}
+                  rows={displayed}
+                  earlier={!!reading?.earlier}
+                  loading={!!reading?.loadingEarlier}
                   search={search}
                   close={() => setSearch(false)}
                 />
               )}
               <Composer
                 phone={phone}
+                agentCount={countOnly ? session?.agents?.filter((a) => a.status === "running").length : 0}
                 key={"draft" + generation}
                 s={session}
                 picker={picker}
                 online={ready}
                 offline={!!lost}
                 update={
-                  updateReady && !file && !sheet && !search && !copyText && !(phone && (drawer || files))
+                  updateReady &&
+                  !agent &&
+                  !file &&
+                  !sheet &&
+                  !search &&
+                  !copyText &&
+                  !(phone && (drawer || files))
                     ? reloadForUpdate
                     : undefined
                 }
@@ -588,14 +617,23 @@ function App() {
             {files && !file && !empty && (
               <>
                 <div className="scrim" onClick={() => setFiles(false)} />
-                <Files
-                  rows={rows}
-                  close={() => setFiles(false)}
-                  attach={() => {
-                    if (phone) setFiles(false)
-                    picker.current?.click()
-                  }}
-                />
+                <div className="chat-side">
+                  <Files
+                    rows={displayed}
+                    close={() => setFiles(false)}
+                    attach={
+                      agent
+                        ? undefined
+                        : () => {
+                            if (phone) setFiles(false)
+                            picker.current?.click()
+                          }
+                    }
+                  />
+                  {!countOnly && session && (
+                    <Agents session={session} selected={agent?.id} select={selectAgent} />
+                  )}
+                </div>
               </>
             )}
           </div>

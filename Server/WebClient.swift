@@ -154,6 +154,9 @@ final class WebClient {
     }
 
     private func handle(_ action: Action) async throws -> Object {
+        if live?.observeOnly == true, !["earlier", "preview", "close"].contains(action.op) {
+            throw WebError.invalid
+        }
         switch action.op {
         case "targets":
             return ["items": stores.map { ["id": $0.server.id.uuidString, "name": $0.server.name] }]
@@ -189,6 +192,9 @@ final class WebClient {
             }
             if live?.sessionID == id { close() }
             if action.op == "delete" { try await store.interruptedReplies.remove(for: store.server, threadID: id) }
+        case "observe":
+            guard let id = action.thread, !id.isEmpty else { throw WebError.invalid }
+            start(LiveSession(target: store.server, threadID: id, title: "Subagent", archived: false, observeOnly: true))
         case "open":
             view = action.view ?? 0
             fold = action.fold == true

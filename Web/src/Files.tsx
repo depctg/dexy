@@ -10,7 +10,7 @@ export function extension(file: FileRef) {
 }
 export const imageTypes = ["jpg", "jpeg", "avif", "webp", "png", "gif", "bmp", "svg", "heic", "tiff"]
 const web = (f: FileRef) => /^https:\/\//i.test(f.path || "")
-export function Files({ rows, attach, close }: { rows: Row[]; attach: () => void; close: () => void }) {
+export function Files({ rows, attach, close }: { rows: Row[]; attach?: () => void; close: () => void }) {
   const { preview } = useContext(Actions)
   const [all, setAll] = useState(false)
   const [sources, outputs] = useMemo(() => {
@@ -63,13 +63,19 @@ export function Files({ rows, attach, close }: { rows: Row[]; attach: () => void
       )}
       {!outputs.length && <small>No outputs yet</small>}
       <hr />
-      <button className="file-label" onClick={attach}>
-        Sources <Plus size={18} />
-      </button>
-      <button onClick={attach}>
-        <Paperclip size={17} />
-        Attach files
-      </button>
+      {attach ? (
+        <>
+          <button className="file-label" onClick={attach}>
+            Sources <Plus size={18} />
+          </button>
+          <button onClick={attach}>
+            <Paperclip size={17} />
+            Attach files
+          </button>
+        </>
+      ) : (
+        <div className="file-label">Sources</div>
+      )}
       {sources.map(item)}
     </aside>
   )
