@@ -473,7 +473,6 @@
     width: auto;
   }
   .chat-side {
-    background: var(--bg);
     inset-inline: auto var(--right);
     width: min(24rem, 100% - var(--left) - var(--right) - var(--gutter));
     margin: 0;
@@ -483,26 +482,24 @@
   .scrim {
     display: block;
     z-index: 3;
-    background: #0005;
+    background: var(--bg);
   }
   .app > .scrim {
-    background: transparent;
+    --toward-panel: to left;
   }
-  /* Blur the chat, then gradually increase the blur toward Outputs and sources. */
+  /* Blur the chat, then gradually increase the blur toward the open panel. */
+  main[inert] .chat,
   .chat[inert] {
     filter: blur(6px);
   }
   @supports (backdrop-filter: blur(1px)) and (mask-image: linear-gradient(black, transparent)) {
-    .content > .scrim {
+    .scrim {
       background: color-mix(in srgb, var(--tint) 28%, transparent);
       backdrop-filter: blur(18px) saturate(1.25);
-      mask-image: linear-gradient(to right, transparent, black 80%);
-    }
-    .chat-side {
-      background: transparent;
+      mask-image: linear-gradient(var(--toward-panel, to right), transparent, black 80%);
     }
     @media (prefers-reduced-transparency: reduce) {
-      .content > .scrim {
+      .scrim {
         backdrop-filter: none;
         mask-image: none;
         background: var(--bg);
@@ -514,9 +511,10 @@
     position: absolute;
     inset: 0;
     z-index: -1;
-    background: linear-gradient(115deg, light-dark(#fafafaee, #292929ed), light-dark(#ffffff9c, #0009) 80%);
+    background: color-mix(in srgb, var(--bg) 50%, transparent);
   }
   nav {
+    background: transparent;
     border: none;
     color: var(--text);
     font-size: 17px;
@@ -526,9 +524,6 @@
     display: none;
     pointer-events: none;
   }
-  nav:not([hidden]) + main .content {
-    filter: blur(24px) brightness(0.88);
-  }
   nav:not([hidden]) + main .top,
   .top[inert],
   nav[hidden] .nav-actions {
@@ -536,7 +531,6 @@
   }
   @media (prefers-reduced-motion: no-preference) {
     .chat,
-    .content,
     .app {
       transition: filter 220ms ease-out;
     }
