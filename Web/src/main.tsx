@@ -183,10 +183,6 @@ function App() {
   const files = filesOverride ?? layout === "wide"
   const openSidebar = () => setDrawer(true)
   const closeSidebar = () => setDrawer(false)
-  const swipe = useSwipe(
-    phone && !file && !files && !sheet && (drawer ? "left" : "right"),
-    drawer ? closeSidebar : openSidebar,
-  )
   useLayoutEffect(() => {
     setDrawer(undefined)
     setFiles(undefined)
@@ -367,6 +363,12 @@ function App() {
     setFiles(!!file || !files)
   }
   const filesOpen = files && !file && !empty
+  const swipe = useSwipe(
+    phone && !file && !sheet && {
+      left: drawer ? closeSidebar : empty ? undefined : () => setFiles(true),
+      right: filesOpen ? () => setFiles(false) : openSidebar,
+    },
+  )
   const menuActions = [
     { icon: MessageCircleQuestionMark, label: "BTW", action: openBtw, disabled: !forkSource },
     { icon: ListFilter, label: "Outputs and sources", action: toggleFiles, active: filesOpen, hidden: empty },

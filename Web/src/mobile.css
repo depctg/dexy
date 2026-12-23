@@ -524,6 +524,12 @@
     dialog.choice-sheet[open] > section {
       animation: none;
     }
+    .chat-side {
+      transition: translate 220ms ease-out;
+      @starting-style {
+        translate: calc(100% + var(--right));
+      }
+    }
     /* Slide only the panel and its list. The two toolbars fade in their own safe areas. */
     nav {
       transition: display 220ms allow-discrete;
