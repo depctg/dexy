@@ -10,6 +10,7 @@ Web/test-results/
 Web/playwright-report/
 
 # Local Roxy configuration and private runtime data
+/built/
 .env
 .env.*
 !.env.example
