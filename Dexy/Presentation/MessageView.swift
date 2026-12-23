@@ -9,7 +9,7 @@ struct MessageView: View {
     var searchReveal: UUID?
     var activitySearchTarget: String?
     var scrollToActivity: ((String) -> Void)?
-    @State private var expandedRun = false
+    @State private var expandedActivity = false
     @State private var expandedFiles = false
     @State private var expandedActivities = false
 
@@ -24,7 +24,15 @@ struct MessageView: View {
                     .id(body)
             }
         case let .run(run):
-            commandRun(run)
+            activityRow("Run", icon: "terminal", tint: .blue, status: run.status, summary: run.summary) {
+                code(run.command, style: .command)
+                if let output = run.output, !output.isEmpty { code(output) }
+                if let exitCode = run.exitCode {
+                    Text("Exit code \(exitCode)").font(.caption).foregroundStyle(.secondary)
+                } else if run.status == .completed, run.output?.isEmpty != false {
+                    Text("No output").font(.caption).foregroundStyle(.secondary)
+                }
+            }
         case let .fileEdits(batches):
             fileEdits(batches)
         case let .turnInterrupted(interruption):
@@ -65,10 +73,20 @@ struct MessageView: View {
                 MessageView(message: reply.body, interactions: interactions, inputDraft: inputDraft, openPreview: openPreview)
             }
         case let .detail(detail):
-            entry(detail.title, icon: detail.kind.symbol, tint: detail.kind.tint) {
-                if let summary = detail.summary, !summary.isEmpty { Text(summary).foregroundStyle(.secondary).textSelection(.enabled) }
-                if let output = detail.output {
-                    MessageView(message: output, interactions: interactions, inputDraft: inputDraft, openPreview: openPreview)
+            if let status = detail.status {
+                activityRow(detail.title, icon: detail.kind.symbol, tint: detail.kind.tint, status: status,
+                            summary: detail.summary, hasDetails: detail.summary != nil || detail.output != nil) {
+                    if let summary = detail.summary { code(summary) }
+                    if let output = detail.output {
+                        MessageView(message: output, interactions: interactions, inputDraft: inputDraft, openPreview: openPreview)
+                    }
+                }
+            } else {
+                entry(detail.title, icon: detail.kind.symbol, tint: detail.kind.tint) {
+                    if let summary = detail.summary, !summary.isEmpty { Text(summary).foregroundStyle(.secondary).textSelection(.enabled) }
+                    if let output = detail.output {
+                        MessageView(message: output, interactions: interactions, inputDraft: inputDraft, openPreview: openPreview)
+                    }
                 }
             }
         case let .plan(title, explanation, steps):
@@ -170,43 +188,42 @@ struct MessageView: View {
         TranscriptCode(text: text, style: style).equatable()
     }
 
-    private func commandRun(_ run: CommandRun) -> some View {
-        DisclosureGroup(isExpanded: $expandedRun) {
-            if expandedRun {
-                VStack(alignment: .leading, spacing: 8) {
-                    code(run.command, style: .command)
-                    if let output = run.output, !output.isEmpty {
-                        code(output)
-                    }
-                    if let exitCode = run.exitCode {
-                        Text("Exit code \(exitCode)").font(.caption).foregroundStyle(.secondary)
-                    } else if run.status == .completed, run.output?.isEmpty != false {
-                        Text("No output").font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                .padding(.top, 8)
+    private func activityRow<Content: View>(_ title: String, icon: String, tint: Color, status: ActivityStatus,
+                                            summary: String?, hasDetails: Bool = true,
+                                            @ViewBuilder content: () -> Content) -> some View {
+        let label = VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Label(title, systemImage: icon)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(tint)
+                Spacer(minLength: 8)
+                Label(status.rawValue.capitalized, systemImage: status.symbol)
+                    .font(.caption)
+                    .foregroundStyle(status == .failed ? Color.red : .secondary)
             }
-        } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Label("Run", systemImage: "terminal")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.blue)
-                    Spacer(minLength: 8)
-                    Label(run.status.title, systemImage: run.status.symbol)
-                        .font(.caption)
-                        .foregroundStyle(run.status == .failed ? Color.red : .secondary)
-                }
-                Text(run.summary).font(.subheadline.monospaced())
+            if let summary {
+                Text(summary).font(.subheadline.monospaced())
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
         }
+        return Group {
+            if hasDetails {
+                DisclosureGroup(isExpanded: $expandedActivity) {
+                    if expandedActivity {
+                        VStack(alignment: .leading, spacing: 8, content: content)
+                            .padding(.top, 8)
+                    }
+                } label: { label }
+            } else {
+                label
+            }
+        }
         .padding(12)
         .background(.fill.tertiary, in: .rect(cornerRadius: 12))
         .onChange(of: searchReveal, initial: true) {
-            if searchReveal != nil { expandedRun = true }
+            if searchReveal != nil { expandedActivity = true }
         }
     }
 
@@ -482,19 +499,11 @@ private struct ReasoningBlockView: View {
     }
 }
 
-private extension CommandRun.Status {
-    var title: String {
-        switch self {
-        case .running: "Running"
-        case .completed: "Completed"
-        case .failed: "Failed"
-        case .declined: "Declined"
-        case .interrupted: "Interrupted"
-        }
-    }
-
+private extension ActivityStatus {
     var symbol: String {
         switch self {
+        case .started: "play.circle"
+        case .interacted: "text.bubble"
         case .running: "circle.dotted"
         case .completed: "checkmark.circle"
         case .failed: "exclamationmark.circle"

@@ -23,6 +23,7 @@ import {
   Loader,
   Search,
   SquareTerminal,
+  UsersRound,
   X,
 } from "lucide-react"
 import Markdown from "react-markdown"
@@ -336,6 +337,25 @@ function Block({ m }: { m: Message }): ReactNode {
     case "detail":
       if (m.category === "image" && m.body?.kind === "preview")
         return <ImageActivity file={m.body} title={m.title} />
+      if (m.category === "agent") {
+        const label = (
+          <>
+            <UsersRound size={16} />
+            <span className="activity-label truncate">
+              {m.title} {m.summary && <code>{m.summary}</code>}
+            </span>
+            {m.status && <small className="run-status">{m.status}</small>}
+          </>
+        )
+        return m.summary || m.body ? (
+          <Disclosure label={label}>
+            {m.summary && <Code text={m.summary} />}
+            {m.body && <Block m={m.body} />}
+          </Disclosure>
+        ) : (
+          <div className="activity-event">{label}</div>
+        )
+      }
       return m.body ? (
         <Disclosure
           label={

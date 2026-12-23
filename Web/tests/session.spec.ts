@@ -983,6 +983,49 @@ test("a late archive response leaves a newer chat and draft intact", async ({ pa
   await expect(button(p, "Send")).toBeEnabled()
 })
 
+test("subagent events show their status and update open details in place", async ({ page: p }) => {
+  const prompt = "Review the changes. ".repeat(30).trim()
+  let finish: () => void
+  await p.routeWebSocket("**/ws", (ws) => {
+    const backend = ws.connectToServer()
+    backend.onMessage((raw) => {
+      const packet = JSON.parse(String(raw))
+      if (packet.event === "state" && packet.state.connected) {
+        const activity = { kind: "detail", category: "agent" }
+        const call = { ...activity, title: "Spawn Agent", summary: prompt, status: "running" }
+        packet.reset = true
+        packet.rows = [
+          { id: "call", final: false, message: call },
+          {
+            id: "created",
+            final: false,
+            message: { ...activity, title: "Subagent", summary: "/root/check", status: "started" },
+          },
+          { id: "wait", final: false, message: { ...activity, title: "Wait", status: "interrupted" } },
+        ]
+        finish = () => {
+          packet.rows[0].message = { ...call, status: "completed", body: { kind: "code", text: "Ready" } }
+          ws.send(JSON.stringify(packet))
+        }
+      }
+      ws.send(JSON.stringify(packet))
+    })
+  })
+  await p.reload()
+  const call = p.locator("details").filter({ hasText: "Spawn Agent" })
+  await expect(call.locator("summary small")).toHaveText("running")
+  await expect(call.locator("summary svg").first()).toBeVisible()
+  await expect(call.locator(".truncate")).toHaveCSS("text-overflow", "ellipsis")
+  await expect(call.locator("pre")).toHaveCount(0)
+  await expect(p.locator("summary").filter({ hasText: "/root/check" }).locator("small")).toHaveText("started")
+  await expect(p.locator(".activity-event small")).toHaveText("interrupted")
+  await call.locator("summary").click()
+  await expect(call.locator("pre code")).toHaveText(prompt)
+  finish!()
+  await expect(call.locator("summary small")).toHaveText("completed")
+  await expect(call.locator("pre code")).toHaveText([prompt, "Ready"])
+})
+
 test("long runs keep their entire status on one line and leave the composer visible", async ({
   page: p,
   isMobile,

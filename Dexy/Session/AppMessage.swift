@@ -52,6 +52,10 @@ struct MarkdownBody: Equatable, Hashable, Sendable {
     let mathSource: String?
 }
 
+enum ActivityStatus: String, Sendable {
+    case running, completed, failed, declined, interrupted, started, interacted
+}
+
 struct ActivityDetail: Equatable, Sendable {
     enum Kind: Equatable, Sendable {
         case file, tool, agent, search, image, hook, review, session
@@ -61,6 +65,7 @@ struct ActivityDetail: Equatable, Sendable {
     let title: String
     var summary: String? = nil
     var output: AppMessage? = nil
+    var status: ActivityStatus? = nil
 }
 
 struct PlanStep: Equatable, Sendable {
@@ -158,13 +163,9 @@ extension TranscriptEntry {
 }
 
 struct CommandRun: Equatable, Sendable {
-    enum Status: Equatable, Sendable {
-        case running, completed, failed, declined, interrupted
-    }
-
     let command: String
     let summary: String
-    var status: Status
+    var status: ActivityStatus
     var output: String?
     var exitCode: Int?
 }
