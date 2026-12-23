@@ -10,6 +10,7 @@
 ## [Development workflow](docs/design.md#16-development-workflow)
 
 - The user-facing session is the orchestrator. It delegates every request to subagents, including single fixes and read-only investigations. It sets acceptance criteria, coordinates dependencies and reports results. It never runs tests, integrates or merges changes, resolves conflicts or fixes review findings itself.
+- The orchestrator and subagents communicate only as needed to do the work. Never poll or message each other just to give the user a progress update. Keep handoffs brief. The orchestrator answers user questions and summarizes the final outcome.
 - Subagents follow the evidence across files and layers. They own implementation, documentation and small, focused commits on `feat/<feature-name>`. When dependencies emerge, flag them, pause conflicting edits and continue unaffected work. Report results and blockers.
 - Run independent work in parallel. When the impact is unclear, investigate in parallel first. Give concurrent writers separate Git worktrees and branches. Allow one writer per checkout.
 - Subagents batch minor edits and run only the smallest checks covering the change. Never run full suites after each edit. Only when broader coverage is absolutely necessary, ask the orchestrator for the specific test section and explain the remaining risk. The orchestrator delegates that run to a subagent.
