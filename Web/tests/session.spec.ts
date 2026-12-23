@@ -425,6 +425,9 @@ test("history, search, archive and confirmed deletion", async ({ page: p, isMobi
   await button(p, "Options for " + title).click()
   await button(p, "Archive").click()
   await expect(p.getByRole("dialog")).toHaveCount(0)
+  // The options sheet closes before the server acknowledges the archive.
+  // Wait for the chat to reset so it won't dismiss the Archives sheet.
+  await expect(p.locator("article.user")).toHaveCount(0)
   if (isMobile) await button(p, "Open sidebar").click()
   await button(p, "Archives").click()
   await match.locator("button").first().click()
