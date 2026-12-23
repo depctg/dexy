@@ -88,11 +88,16 @@ public enum BackendKind: String, Codable, CaseIterable, Sendable {
     case codex
 }
 
+public enum BackendSessionLifecycle: Sendable, Equatable {
+    case started, statusChanged, readStateChanged, archived, deleted, restored, closed, reverted
+}
+
 public struct BackendMessage: Sendable {
     public enum Event: Sendable {
         case turnStarted(BackendTurn)
         case turnCompleted(BackendTurn, error: String?)
         case sessionNameChanged(String?)
+        case sessionLifecycle(BackendSessionLifecycle)
         case itemStarted
         case itemCompleted
         case assistantTextDelta(String)
