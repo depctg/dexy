@@ -282,7 +282,7 @@ test("the native picker sends arbitrary files alone or with photos", async ({ pa
   const binary = { name: "attachment-fixture.bin", mimeType: "", buffer: Buffer.from([0, 255, 128, 88]) }
   const empty = { name: "empty.txt", mimeType: "text/plain", buffer: Buffer.alloc(0) }
   await chooser.setFiles([binary, empty])
-  await expect(p.getByText(binary.name, { exact: true })).toBeVisible()
+  await expect(p.locator(".attachments").getByText(binary.name, { exact: true })).toBeVisible()
   await button(p, "Remove " + empty.name).click()
   if (isMobile) {
     for (const width of [466, 669, 466]) {
