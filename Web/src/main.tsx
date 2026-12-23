@@ -145,7 +145,7 @@ function App() {
     [q, setQ] = useState("")
   const [sheet, setSheet] = useState(""),
     [context, setContext] = useState<Thread>(),
-    [file, setFile] = useState<FileRef>()
+    [preview, setPreview] = useState<{ file: FileRef; owner: string }>()
   const [fold, setFold] = useState(localStorage.fold === "true")
   const [theme, setTheme] = useState(localStorage.theme || "system")
   const layout = useViewport(theme)
@@ -156,6 +156,13 @@ function App() {
   const child = useAgent(target?.id, agent?.hasThread ? agent.id : undefined)
   const displayed = agent ? (child.rows?.length ? child.rows : agentEvents(rows, agent.id)) : rows
   const reading = agent ? child.state : session
+  // Never render a child file against another conversation's Actions. A
+  // layout change or a reconnect can remove the selected child in this render.
+  const previewOwner = JSON.stringify([target?.id, generation, session?.id, agent?.id])
+  const file = preview?.owner === previewOwner ? preview.file : undefined
+  useLayoutEffect(() => {
+    if (preview && !file) setPreview(undefined)
+  }, [preview, file])
   const drawer = drawerOverride ?? (!phone && (!file || layout === "wide"))
   const files = filesOverride ?? layout === "wide"
   const openSidebar = () => setDrawer(true)
@@ -174,7 +181,7 @@ function App() {
     selectAgent(undefined)
     setCopyText(undefined)
     setSheet("")
-    setFile(undefined)
+    setPreview(undefined)
     setSearch(false)
     if (phone) {
       closeSidebar()
@@ -186,7 +193,7 @@ function App() {
     if (!showAgentList) selectAgent(undefined)
   }, [showAgentList])
   const closePreview = useCallback(() => {
-    setFile(undefined)
+    setPreview(undefined)
     if (phone) setFiles(false)
   }, [phone])
   const copy = useCallback(async (text: string) => {
@@ -218,11 +225,11 @@ function App() {
       call: agent ? child.call : call,
       copy,
       share,
-      preview: setFile,
+      preview: (file: FileRef) => setPreview({ file, owner: previewOwner }),
       error: setError,
       locked: !!agent || !ready || !session?.connected || session.readOnly,
     }),
-    [call, child.call, !!agent, copy, share, ready, session?.connected, session?.readOnly],
+    [call, child.call, !!agent, copy, share, previewOwner, ready, session?.connected, session?.readOnly],
   )
   useEffect(() => {
     function keys(event: KeyboardEvent) {
@@ -306,7 +313,7 @@ function App() {
     return share(text, agent?.name || session?.title)
   }
   function toggleFiles() {
-    setFile(undefined)
+    setPreview(undefined)
     setFiles(!!file || !files)
   }
   const alertDisabled = !session?.id || session.archived
@@ -542,7 +549,7 @@ function App() {
                   agent={agent}
                   child={child}
                   back={() => {
-                    setFile(undefined)
+                    setPreview(undefined)
                     selectAgent(undefined)
                   }}
                 />

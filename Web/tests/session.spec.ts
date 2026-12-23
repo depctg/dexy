@@ -1115,6 +1115,8 @@ test("the working bar counts active subagents and the desktop list opens read-on
   isMobile,
 }) => {
   let finish: () => void
+  let parentReset: (restored: boolean) => void
+  const previews: string[] = []
   let subagent = false
   await p.routeWebSocket("**/ws", (ws) => {
     if (subagent) {
@@ -1126,16 +1128,26 @@ test("the working bar counts active subagents and the desktop list opens read-on
               event: "state",
               reset: true,
               state: { id: "child", connected: true, readOnly: true },
-              rows: [{ id: "reply", message: { kind: "text", text: "Child response" } }],
+              rows: [
+                { id: "reply", message: { kind: "text", text: "Child response" } },
+                { id: "file", message: { kind: "preview", title: "Child notes", path: "notes.txt" } },
+              ],
             }),
           )
         }
-        ws.send(JSON.stringify({ id, result: {} }))
+        if (op === "preview") {
+          previews.push(thread)
+          ws.send(JSON.stringify({ id, result: { title: "notes.txt", text: "Child file" } }))
+        } else ws.send(JSON.stringify({ id, result: {} }))
       })
       return
     }
     subagent = true
     const backend = ws.connectToServer()
+    ws.onMessage((raw) => {
+      if (JSON.parse(String(raw)).op === "preview") previews.push("main")
+      backend.send(raw)
+    })
     backend.onMessage((raw) => {
       const packet = JSON.parse(String(raw))
       if (packet.event === "state" && packet.state.connected) {
@@ -1152,6 +1164,10 @@ test("the working bar counts active subagents and the desktop list opens read-on
             message: { kind: "detail", category: "agent", title: "Research finished", agentIDs: ["saved"] },
           },
         ]
+        parentReset = (restored) => {
+          const state = restored ? packet.state : { ...packet.state, agents: [], connected: false }
+          ws.send(JSON.stringify({ ...packet, state }))
+        }
         finish = () => {
           packet.state.agents[0].status = "completed"
           ws.send(JSON.stringify(packet))
@@ -1187,6 +1203,23 @@ test("the working bar counts active subagents and the desktop list opens read-on
   await agents.getByRole("button", { name: /Main agent/ }).click()
   await expect(input).toHaveValue("Keep this draft")
   await expect(count).toHaveCount(0)
+  await agents.getByRole("button", { name: /reviewer/ }).click()
+  const childFile = p.locator(".chat").getByRole("button", { name: "Child notes" })
+  await childFile.click()
+  await expect(p.locator(".preview-body")).toContainText("Child file")
+  parentReset!(false)
+  await expect(p.getByLabel("File preview")).toHaveCount(0)
+  parentReset!(true)
+  await expect(childFile).toBeVisible()
+  await expect(p.getByLabel("File preview")).toHaveCount(0)
+  await childFile.click()
+  await expect(p.locator(".preview-body")).toContainText("Child file")
+  const wide = p.viewportSize()!
+  await p.setViewportSize({ width: 466, height: 678 })
+  await expect(p.getByLabel("File preview")).toHaveCount(0)
+  await expect(input).toHaveValue("Keep this draft")
+  expect(previews).toEqual(["child", "child"])
+  await p.setViewportSize(wide)
   await agents.getByRole("button", { name: /reviewer/ }).click()
   await button(p, "Close outputs").click()
   await button(p, "← Main agent").click()
