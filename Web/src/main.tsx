@@ -1,5 +1,5 @@
 import { Popover } from "./Popover"
-import { Install, needsInstallation, PhoneInstall, standalone, useAppUpdate } from "./Install"
+import { Install, needsInstallation, PhoneInstall, useAppUpdate } from "./Install"
 import { openSignIn } from "./access"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, lazy, Suspense } from "react"
 import { createRoot } from "react-dom/client"
@@ -76,7 +76,7 @@ function App() {
     listing,
     load,
     manage,
-  } = useChat(standalone())
+  } = useChat()
   const { updateReady, appStatus } = useAppUpdate(ready)
   const picker = useRef<HTMLInputElement>(null)
   const [copyText, setCopyText] = useState<string>()

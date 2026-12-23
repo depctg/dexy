@@ -3,7 +3,7 @@ import { preview } from "vite"
 
 // Exercise real HTTP redirects and failed upgrades with the service worker active.
 // Only the access layer is simulated. All allowed requests reach the Swift fixture.
-test("the installed app resumes its draft after Access login", async ({ page, context, baseURL }) => {
+test("the chat resumes its draft after Access login", async ({ page, context, baseURL, isMobile }) => {
   let login: string
   let callback: string
   let failure: 401 | 302 | 502 | undefined
@@ -47,15 +47,16 @@ test("the installed app resumes its draft after Access login", async ({ page, co
     const origin = gateway.resolvedUrls!.local[0]
     callback = new URL("/sign-in.html", origin).href
     login = new URL("/login", origin.replace("127.0.0.1", "localhost")).href
-    await page.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true }))
+    if (isMobile)
+      await page.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true }))
     await page.goto(origin)
     const button = (name: string) => page.getByRole("button", { name, exact: true })
     const draft = page.getByLabel("Message", { exact: true })
-    await expect(button("Add photos")).toBeEnabled()
     await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
     expect((await page.request.get(callback)).headers()["cache-control"]).toContain("no-store")
     const text = "Sign-in test " + Date.now()
     await draft.fill(text)
+    await expect(button("Send")).toBeEnabled()
     await button("Send").click()
     await expect(page.locator(".final")).toBeVisible()
     await draft.fill("Still editing")

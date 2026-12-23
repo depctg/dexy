@@ -134,11 +134,11 @@ When the service worker is active, an offline launch after installation lets you
 
 ### Signing in again with Cloudflare Access
 
-Protect `/sign-in.html` with the same Access application as `/` and `/ws`. Keep this page out of proxy caches. After a failed WebSocket handshake, an online standalone app requests this page with the browser's same-origin cookies and [Cloudflare's AJAX header](https://developers.cloudflare.com/cloudflare-one/access-controls/access-settings/session-management/#ajax). A 401 or login redirect pauses retries. Network errors and server outages still use automatic reconnect.
+Protect `/sign-in.html` with the same Access application as `/` and `/ws`. Keep this page out of proxy caches. After a failed WebSocket handshake, both browser tabs and the installed app check this page while online using same-origin cookies and [Cloudflare's AJAX header](https://developers.cloudflare.com/cloudflare-one/access-controls/access-settings/session-management/#ajax). A 401 or login redirect pauses retries. Network errors and server outages still use automatic reconnect.
 
-Tap **Sign in** and complete the provider's prompts. [WebKit requires user activation for popups](https://webkit.org/blog/13862/the-user-activation-api/). Roxy opens the protected page with [Apple's recommended web app sign-in flow](https://developer.apple.com/videos/play/wwdc2023/10120/?time=521) so the login starts in the installed app. If offered an email code, enter it there. A link opened separately in Safari may use a different cookie store.
+Choose **Sign in** and complete the provider's prompts in the window that opens. [WebKit requires user activation for popups](https://webkit.org/blog/13862/the-user-activation-api/). In the installed app, Roxy uses [Apple's recommended web app sign-in flow](https://developer.apple.com/videos/play/wwdc2023/10120/?time=521). If offered an email code, enter it there. A link opened separately in Safari may use a different cookie store.
 
-The return page tells Roxy to reconnect through a same-origin broadcast. It sends no credentials. The original window retains the chat and unsent draft. If the sign-in window stays open, close it and tap **Retry** in Roxy.
+The return page sends a same-origin broadcast without credentials. Roxy automatically reconnects in the original window, keeping the current chat and unsent draft. If the sign-in window stays open, close it and tap **Retry** in Roxy.
 
 ## Updating an installed app
 

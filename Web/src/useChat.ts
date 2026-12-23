@@ -17,7 +17,7 @@ const initialServer: string = resumeUpdate?.target || localStorage.getItem(prefe
 
 // Both layouts own one logical chat. Only a deliberate change of chat or
 // backend resets the draft. Reconnecting restores the same selection.
-export function useChat(standalone: boolean) {
+export function useChat() {
   const connection = useRef<Connection | null>(null)
   const activeServer = useRef(initialServer)
   const [targets, setTargets] = useState<Target[]>([]),
@@ -246,7 +246,7 @@ export function useChat(standalone: boolean) {
           if (connection.current !== client) return
           setReady(false)
           setLost("offline")
-          if (!opened && standalone && navigator.onLine) {
+          if (!opened && navigator.onLine) {
             const expired = await needsSignIn(signal)
             if (connection.current !== client) return
             if (expired) {
@@ -295,7 +295,7 @@ export function useChat(standalone: boolean) {
       connection.current?.ws.close()
       connection.current = null
     }
-  }, [reconnectAttempt, call, load, resetTarget, standalone])
+  }, [reconnectAttempt, call, load, resetTarget])
   const userRow = rows.findLast((row) => row.role === "user")?.id
   useEffect(() => {
     if (!session?.connected || !session.id || !userRow || session.archived) return
