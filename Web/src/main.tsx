@@ -1,5 +1,5 @@
 import { Popover } from "./Popover"
-import { Install, needsInstallation, PhoneInstall, standalone, useAppUpdate } from "./Install"
+import { Install, needsInstallation, PhoneInstall, useAppUpdate } from "./Install"
 import { openSignIn } from "./access"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, lazy, Suspense } from "react"
 import { createRoot } from "react-dom/client"
@@ -18,8 +18,10 @@ import {
   Ellipsis,
   Folder,
   FolderOpen,
+  GitFork,
   ListFilter,
   Menu,
+  MessageCircleQuestionMark,
   PanelLeft,
   Pencil,
   RefreshCw,
@@ -165,14 +167,12 @@ function App() {
   const [theme, setTheme] = useState(localStorage.theme || "system")
   const layout = useViewport(theme)
   const phone = layout === "compact"
-  const showAgentList = !phone && !standalone()
   const [agentID, selectAgent] = useState<string>()
-  const agent = showAgentList ? session?.agents?.find((a) => a.id === agentID) : undefined
+  const agent = session?.agents?.find((a) => a.id === agentID)
   const child = useAgent(target?.id, agent?.hasThread ? agent.id : undefined)
   const displayed = agent ? (child.rows?.length ? child.rows : agentEvents(rows, agent.id)) : rows
   const reading = agent ? child.state : session
-  // Never render a child file against another conversation's Actions. A
-  // layout change or a reconnect can remove the selected child in this render.
+  // A reconnect can remove the selected child. Never render its file against another conversation's Actions.
   const previewOwner = JSON.stringify([target?.id, generation, session?.id, agent?.id])
   const file = preview?.owner === previewOwner ? preview.file : undefined
   useLayoutEffect(() => {
@@ -206,9 +206,6 @@ function App() {
     }
   }
   useLayoutEffect(showChat, [generation])
-  useLayoutEffect(() => {
-    if (!showAgentList) selectAgent(undefined)
-  }, [showAgentList])
   const closePreview = useCallback(() => {
     setPreview(undefined)
     if (phone) setFiles(false)
@@ -367,57 +364,50 @@ function App() {
     setPreview(undefined)
     setFiles(!!file || !files)
   }
-  const alertDisabled = !session?.id || session.archived
-  function chatActions(close?: () => void) {
-    const tools = [
-      { icon: Search, label: "Find in chat", action: () => setSearch(!search) },
-      {
-        icon: alert ? BellRing : Bell,
-        label: alert ? "Disable turn alert" : "Notify when finished",
-        action: toggleAlert,
-        active: alert,
-        disabled: alertDisabled,
-        hidden: !!agent || !!btw,
-      },
-      { icon: Upload, label: "Share chat", action: shareChat, hidden: empty },
-      {
-        icon: ListFilter,
-        label: "Outputs and sources",
-        className: "toggle-files",
-        active: files && !file,
-        action: toggleFiles,
-        hidden: empty && phone,
-      },
-    ]
-    return tools.map(({ hidden, icon: Glyph, label, ...tool }) => {
-      if (hidden) return null
-      if (!close) return <Icon key={label} icon={Glyph} label={label} {...tool} />
-      return (
-        <button
-          key={label}
-          disabled={tool.disabled}
-          onClick={() => {
-            close()
-            tool.action()
-          }}
-        >
-          <Glyph size={18} />
-          {label}
-        </button>
-      )
-    })
-  }
-  const moreActions = (
-    <Popover className="more" label="Chat menu" trigger={<Ellipsis size={23} />}>
-      {(close) => (
-        <>
-          <div className="menu-label truncate">{displayTitle || "Roxy"}</div>
-          {chatActions(close)}
-          <hr />
-          {settingsButton(close)}
-        </>
-      )}
-    </Popover>
+  const filesOpen = files && !file && !empty
+  const menuActions = [
+    { icon: MessageCircleQuestionMark, label: "BTW", action: openBtw, disabled: !canBtw },
+    { icon: ListFilter, label: "Outputs and sources", action: toggleFiles, active: filesOpen, hidden: empty },
+    {
+      icon: alert ? BellRing : Bell,
+      label: alert ? "Disable turn alert" : "Notify when finished",
+      action: toggleAlert,
+      disabled: !session?.id || session.archived,
+      hidden: !!agent || !!btw,
+    },
+    { icon: Upload, label: "Share chat", action: shareChat, hidden: empty },
+  ]
+  const functionButtons = (
+    <div className="chat-actions" role="group" aria-label="Chat actions">
+      <Icon icon={GitFork} label="Fork" action={forkChat} disabled={!canFork} />
+      <Icon icon={Search} label="Find in chat" action={() => setSearch(!search)} active={search} />
+      <Popover className="more" label="Chat menu" trigger={<Ellipsis size={23} />}>
+        {(close) => (
+          <>
+            <div className="menu-label truncate">{displayTitle || "Roxy"}</div>
+            {menuActions.map(({ hidden, icon: Glyph, label, disabled, active, action }) =>
+              hidden ? null : (
+                <button
+                  key={label}
+                  disabled={disabled}
+                  aria-pressed={active}
+                  onClick={() => {
+                    close()
+                    action()
+                  }}
+                >
+                  <Glyph size={18} />
+                  {label}
+                  {active && <Check size={16} />}
+                </button>
+              ),
+            )}
+            <hr />
+            {settingsButton(close)}
+          </>
+        )}
+      </Popover>
+    </div>
   )
   const connecting = lost === "sign-in" ? "Sign in required" : "Connecting"
   const availability = !ready ? connecting : online === false ? "Offline" : online ? "Online" : "Checking…"
@@ -569,32 +559,20 @@ function App() {
           </>
         )}
         <main inert={phone && drawer}>
-          <header className="top">
-            {phone ? (
-              <div className="chat-toolbar">
-                <Icon icon={Menu} label="Open sidebar" action={openSidebar} />
-                <div className="chat-actions">
-                  <Icon icon={SquarePen} label="New chat" action={() => open()} />
-                  {moreActions}
-                </div>
-              </div>
-            ) : (
-              !drawer && <Icon icon={PanelLeft} label="Open sidebar" action={openSidebar} />
-            )}
+          <header className="top" inert={phone && filesOpen}>
+            <div className="chat-toolbar">
+              {(phone || !drawer) && (
+                <Icon icon={phone ? Menu : PanelLeft} label="Open sidebar" action={openSidebar} />
+              )}
+              {functionButtons}
+            </div>
             <button className={empty ? "title" : "title titled"} onClick={() => setSheet("Settings")}>
               <span className="truncate">{empty && !btw ? "Roxy" : displayTitle}</span>
               {!phone && <ChevronDown size={13} />}
             </button>
-            {!phone && (
-              <>
-                <div className="grow" />
-                <div className="inline-actions">{chatActions()}</div>
-                {moreActions}
-              </>
-            )}
           </header>
           <div className="content">
-            <div className="chat" data-observing={agent ? true : undefined}>
+            <div className="chat" inert={phone && filesOpen} data-observing={agent ? true : undefined}>
               {btw && (
                 <div className="banner" role="status">
                   <span>Temporary chat</span>
@@ -690,7 +668,7 @@ function App() {
                 />
               )}
             </div>
-            {files && !file && !empty && (
+            {filesOpen && (
               <>
                 <div className="scrim" onClick={() => setFiles(false)} />
                 <div className="chat-side">
@@ -706,8 +684,15 @@ function App() {
                           }
                     }
                   />
-                  {showAgentList && session && (
-                    <Agents session={session} selected={agent?.id} select={selectAgent} />
+                  {session && (
+                    <Agents
+                      session={session}
+                      selected={agent?.id}
+                      select={(id) => {
+                        selectAgent(id)
+                        if (phone) setFiles(false)
+                      }}
+                    />
                   )}
                 </div>
               </>

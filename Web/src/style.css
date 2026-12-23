@@ -130,7 +130,8 @@ a,
   padding: 0;
   border-radius: 2px;
 }
-.icon {
+.icon,
+.more {
   height: 36px;
   width: 36px;
   flex: none;
@@ -298,19 +299,18 @@ main,
 .app > main {
   container: conversation / size;
 }
-.inline-actions {
+.chat-toolbar {
   display: contents;
 }
-.top > .more {
-  display: none;
+.chat-actions {
+  display: flex;
+  gap: 6px;
+  flex: none;
+  order: 1;
+  margin-inline-start: auto;
 }
-@container conversation (max-width: 28rem) {
-  .inline-actions {
-    display: none;
-  }
-  .top > .more {
-    display: inline-flex;
-  }
+.more-menu {
+  width: min(265px, 88vw);
 }
 .top {
   gap: 6px;
@@ -333,9 +333,6 @@ main,
   width: clamp(248px, 20.7vw, 302px);
   margin: 8px 8px 8px var(--gutter);
   flex: none;
-}
-[data-compact] .chat-side {
-  display: contents;
 }
 .files,
 .agents {
