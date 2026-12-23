@@ -9,6 +9,7 @@ import {
   LaptopMinimal,
   Folder,
   FileIcon,
+  UsersRound,
 } from "lucide-react"
 import { folder, type Session } from "./types"
 import { Icon, Timer } from "./ui"
@@ -61,6 +62,7 @@ async function prepare(file: File): Promise<Attachment> {
 
 export function Composer({
   phone,
+  agentCount = 0,
   s,
   picker,
   empty,
@@ -70,6 +72,7 @@ export function Composer({
 }: {
   update?: () => void
   phone: boolean
+  agentCount?: number
   offline: boolean
   s?: Session
   picker: RefObject<HTMLInputElement | null>
@@ -148,6 +151,22 @@ export function Composer({
       {phone && <ChevronsUpDown size={14} />}
     </button>
   )
+  const work = (s?.turn || s?.pending) && (
+    <div className="work">
+      <LoaderCircle className="spin" size={15} />
+      <span>{s.turn ? "Working" : "Starting"}</span> <Timer start={s.start} />
+      {agentCount > 0 && (
+        <div
+          className="agent-count"
+          role="img"
+          aria-label={agentCount + (agentCount === 1 ? " active subagent" : " active subagents")}
+        >
+          <UsersRound size={15} />
+          {agentCount}
+        </div>
+      )}
+    </div>
+  )
   return (
     <footer
       className={"column " + (empty ? "empty" : "")}
@@ -157,12 +176,7 @@ export function Composer({
         if (phone && button && document.activeElement === input.current) event.preventDefault()
       }}
     >
-      {(s?.turn || s?.pending) && (
-        <div className="work">
-          <LoaderCircle className="spin" size={15} />
-          <span>{s.turn ? "Working" : "Starting"}</span> <Timer start={s.start} />
-        </div>
-      )}
+      {(!phone || s?.readOnly) && work}
       {s?.issue && (
         <div className="issue">
           {s.issue} {s.readOnly && "Following saved history."}{" "}
@@ -171,7 +185,12 @@ export function Composer({
       )}
       {s?.refreshFailed && <small>Couldn’t refresh saved messages. Retrying…</small>}
       {s?.notice && <div className="issue">{s.notice}</div>}
-      {phone && !s?.readOnly && workspace}
+      {phone && !s?.readOnly && (
+        <div className="composer-meta">
+          {workspace}
+          {work}
+        </div>
+      )}
       {s?.readOnly ? (
         <>
           <button className="pill" onClick={() => setSection("overview")}>

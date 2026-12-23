@@ -662,6 +662,11 @@ fieldset {
 .work {
   color: var(--muted);
 }
+.agent-count {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
 .spin {
   animation: spin 1.7s linear infinite;
 }

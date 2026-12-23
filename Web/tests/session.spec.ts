@@ -683,6 +683,63 @@ test("window resize alone keeps a focused draft visible across Duo displays", as
   }
 })
 
+test("phone keeps the working timer in the folded field or beside the workspace", async ({
+  page: p,
+  isMobile,
+}) => {
+  test.skip(!isMobile)
+  await p.routeWebSocket("**/ws", (ws) => {
+    const server = ws.connectToServer()
+    server.onMessage((raw) => {
+      const packet = JSON.parse(String(raw))
+      if (packet.state?.connected)
+        Object.assign(packet.state, {
+          turn: "active",
+          start: Date.now() / 1000 - 50000,
+          canStop: true,
+          directory: "/project/" + "long-directory-".repeat(10),
+        })
+      ws.send(JSON.stringify(packet))
+    })
+  })
+  await p.reload()
+  const field = p.getByLabel("Message", { exact: true })
+  const work = p.locator(".work")
+  const workspace = p.locator(".workspace")
+  await p.setViewportSize({ width: 320, height: 678 })
+  await expect(work).toHaveText(/Working.*13h/)
+  await expect(work).toBeVisible()
+  await expect(workspace).toBeHidden()
+  await expect(button(p, "Stop")).toBeEnabled()
+  const placeholder = () => field.evaluate((el) => getComputedStyle(el, "::placeholder").opacity)
+  expect(await placeholder()).toBe("0")
+  const folded = (await field.boundingBox())!
+  const label = (await work.boundingBox())!
+  expect(label.x).toBeGreaterThanOrEqual(folded.x)
+  expect(label.x + label.width).toBeLessThanOrEqual(folded.x + folded.width)
+  expect(Math.abs(folded.y + folded.height / 2 - label.y - label.height / 2)).toBeLessThan(1)
+  await field.tap()
+  await expect(field).toBeFocused()
+  expect(await placeholder()).toBe("1")
+  await field.fill("Follow up")
+  await field.blur()
+  await expect(button(p, "Send follow-up")).toBeVisible()
+  await workspace.click({ trial: true })
+  for (const width of [320, 669, 466]) {
+    await p.setViewportSize({ width, height: 678 })
+    await expect(workspace).toBeInViewport({ ratio: 1 })
+    await expect(work).toBeInViewport({ ratio: 1 })
+    const dir = (await workspace.boundingBox())!
+    const timer = (await work.boundingBox())!
+    expect(dir.x + dir.width).toBeLessThanOrEqual(timer.x + 1)
+    expect(Math.abs(dir.y + dir.height / 2 - timer.y - timer.height / 2)).toBeLessThan(1)
+  }
+  await field.fill("")
+  await field.blur()
+  await expect(workspace).toBeHidden()
+  await expect(work).toBeVisible()
+})
+
 test("phone composer stays at the bottom with a draft through keyboard and Duo pose changes", async ({
   page: p,
   isMobile,
