@@ -708,13 +708,23 @@ For example, preserving a draft across reconnects and selecting a fallback serve
 
 During testing or review, keep new work on a separate branch or queue it. If you include a new request in the current change, rerun tests and independent review on the revised diff.
 
-1. The orchestrator controls shared Git operations. Develop on `feat/<feature-name>` with small coherent commits. Integrate changes in dependency order, reconciling each with the latest changes already accepted.
+1. The orchestrator alone commits, merges, pushes and deploys. Integrate changes in dependency order on `feat/<feature-name>` against the latest `main`. Stage only the intended changes. Make small coherent commits explaining what changed and why.
 2. Verify each outcome and test interactions between changes even when Git merges cleanly. Run the relevant tests and `./scripts/check` on the integrated branch. Follow the layout checks in [Testing](#17-testing) for UI changes.
-3. After tests pass, ask a subagent who did not implement the changes to review the combined diff. Address meaningful findings, rerun checks and merge into `main`. Report outcomes and verification gaps for each request.
+3. After tests pass, ask a subagent who did not implement the changes to review the combined diff. Address meaningful findings and rerun checks.
 
 Update the knowledge base on the feature branch for changes to architecture, protocol knowledge, supported behavior or important UI behavior.
 
 Review for correctness, protocol compatibility, concurrency and lifetime issues, credential handling and security, Apple HIG and Duo behavior, unnecessary complexity and consistency with the design. Avoid redesigns solely for style.
+
+## Publish each development turn
+
+Publish the complete reviewed result before ending each turn with changes. Never publish partial subagent work or create empty commits for read-only or unchanged turns.
+
+1. Locate the private deployment directory with `git config --local --get roxy.deploymentDir`. Confirm the target and read its `README.md` before publishing. If either is missing, resolve the deployment target before proceeding.
+2. Follow the private locking procedure so only one orchestrator merges, pushes and deploys at a time. Fetch `origin` and reconcile any changes to `main` since verification. Repeat checks and independent review if the integrated result changed.
+3. Merge into `main` and record the resulting SHA. Push `main` to `origin` without force and confirm the SHA with `git ls-remote origin refs/heads/main`. If another push intervenes, integrate and verify again before deploying.
+4. Deploy Roxy from the exact pushed SHA. Preserve the previous release for rollback. When all build inputs and configuration are unchanged, verify the existing image and record the new revision without restarting services.
+5. Verify the running image, HTTP response and WebSocket connection before marking the release successful. Report the revision, results and any blockers or verification gaps.
 
 ---
 
