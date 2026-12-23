@@ -9,7 +9,7 @@ private struct Action: Decodable {
     let op: String
     let target: UUID?
     let thread, title, cursor, value, key, choice: String?
-    let archived, fold: Bool?
+    let archived, fold, temporary: Bool?
     let revision: UUID?
     let answers: [String: String]?
     let images: [Data]?
@@ -118,6 +118,7 @@ final class WebClient {
         generation = UUID()
         runner?.cancel()
         runner = nil
+        if let live { store.unregister(live) }
         live = nil
         rows = []
     }
@@ -125,6 +126,7 @@ final class WebClient {
     private func start(_ session: LiveSession) {
         close()
         live = session
+        store.register(session)
         let token = generation
         session.onCompletion = { [weak self] turn in
             guard let self, self.generation == token else { return }
@@ -156,6 +158,10 @@ final class WebClient {
     private func handle(_ action: Action) async throws -> Object {
         if live?.observeOnly == true, !["earlier", "preview", "close"].contains(action.op) {
             throw WebError.invalid
+        }
+        if let live, live.isTemporary, action.op != "close" {
+            guard action.thread == live.sessionID else { throw WebError.stale }
+            return try await handleSession(action, live: live)
         }
         switch action.op {
         case "targets":
@@ -192,6 +198,8 @@ final class WebClient {
             }
             if live?.sessionID == id { close() }
             if action.op == "delete" { try await store.interruptedReplies.remove(for: store.server, threadID: id) }
+        case "fork":
+            return try await fork(action)
         case "observe":
             guard let id = action.thread, !id.isEmpty else { throw WebError.invalid }
             start(LiveSession(target: store.server, threadID: id, title: "Subagent", archived: false, observeOnly: true))
@@ -210,6 +218,39 @@ final class WebClient {
             return try await handleSession(action, live: live)
         }
         return [:]
+    }
+
+    private func fork(_ action: Action) async throws -> Object {
+        guard let id = action.thread, !id.isEmpty else { throw WebError.invalid }
+        let temporary = action.temporary == true
+        guard !temporary || live == nil,
+              let source = temporary ? store.forkSource(id) : live,
+              source.sessionID == id, source.canFork else { throw WebError.stale }
+
+        let backend = try await store.connect(to: store.server)
+        do {
+            guard source.canFork else { throw WebError.stale }
+            let status = source.displayStatus
+            let options = BackendTurnOptions(model: source.selectedModel, reasoningEffort: source.selectedEffort)
+            let child = try await backend.forkSession(id: id, temporary: temporary, options: options, provider: status.modelProvider)
+            if temporary {
+                try Task.checkCancellation()
+                guard source.canFork else { throw WebError.stale }
+                guard status.workingDirectory == child.workingDirectory, status.access == child.access else {
+                    throw WebError.changedWorkspace
+                }
+                view = action.view ?? 0
+                fold = action.fold == true
+                start(LiveSession(target: store.server, threadID: nil, title: "BTW", archived: false,
+                                  temporary: .init(backend: backend, session: child)))
+            } else {
+                await backend.close()
+            }
+            return ["id": child.id]
+        } catch {
+            await backend.close()
+            throw error
+        }
     }
 
     private func handleSession(_ action: Action, live: LiveSession) async throws -> Object {

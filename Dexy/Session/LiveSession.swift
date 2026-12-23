@@ -16,6 +16,13 @@ final class LiveSession {
     private(set) var archived: Bool
     private var deleted = false
 
+    // A temporary fork belongs to its original connection and has no resumable history.
+    struct TemporaryFork {
+        let backend: any AgentBackend
+        let session: BackendSession
+    }
+
+    private let temporary: TemporaryFork?
     let observeOnly: Bool
     private let initialThreadID: String?
     private let initialTitle: String
@@ -82,7 +89,8 @@ final class LiveSession {
     @ObservationIgnored private var submittingTurn = false
 
     init(target: TargetServer, threadID: String?, title: String, archived: Bool, directory: String? = nil,
-         newChatOptions: BackendTurnOptions? = nil, observeOnly: Bool = false) {
+         newChatOptions: BackendTurnOptions? = nil, observeOnly: Bool = false, temporary: TemporaryFork? = nil) {
+        self.temporary = temporary
         self.observeOnly = observeOnly
         self.target = target
         self.archived = archived
@@ -120,7 +128,12 @@ final class LiveSession {
     }
 
     var title: String { threadName ?? thread?.previewTitle ?? initialTitle }
-    var sessionID: String? { thread?.id ?? initialThreadID }
+    var sessionID: String? { thread?.id ?? temporary?.session.id ?? initialThreadID }
+    var isTemporary: Bool { temporary != nil }
+    var canFork: Bool {
+        connected && allowsWrites && !isTemporary && capabilities.contains(.forkSessions)
+            && (activeTurnID != nil || hasEarlierHistory || entries.contains { $0.role != nil })
+    }
     var readOnly: Bool { observeOnly || archived || deleted || savedHistoryOnly }
     var followsSavedHistory: Bool { connected && savedHistoryOnly }
     var hasEarlierHistory: Bool { nextCursor != nil || !earlierBuffer.isEmpty }
@@ -358,7 +371,9 @@ final class LiveSession {
             await previous.close()
         }
         do {
-            let backend = try await store.connect(to: target)
+            let backend: any AgentBackend
+            if let temporary { backend = temporary.backend }
+            else { backend = try await store.connect(to: target) }
             await withTaskCancellationHandler {
                 if isCurrent(id) { await run(backend: backend, generation: id) }
             } onCancel: {
@@ -570,11 +585,13 @@ final class LiveSession {
 
     private func run(backend: any AgentBackend, generation id: UUID) async {
         do {
-            let previousID = thread?.id ?? initialThreadID
+            let previousID = isTemporary ? nil : thread?.id ?? initialThreadID
             let thread: BackendSession
             var savedHistoryOnly = false
             var observesExternalWriter = false
-            if let previousID {
+            if let temporary {
+                thread = temporary.session
+            } else if let previousID {
                 if archived || observeOnly {
                     // An agent thread belongs to its writer. Follow saved changes without resuming it.
                     thread = try await backend.readSession(id: previousID)
@@ -850,7 +867,8 @@ final class LiveSession {
     }
 
     private func persistInterruptedReply(turnID: String, threadID: String, generation id: UUID) async {
-        guard let reply = (stagedTranscript ?? transcript).interruptedReply(for: turnID), let store = diagnosticStore else { return }
+        guard !isTemporary, let reply = (stagedTranscript ?? transcript).interruptedReply(for: turnID),
+              let store = diagnosticStore else { return }
         do {
             try await store.interruptedReplies.save(reply, for: target, threadID: threadID)
         } catch {
