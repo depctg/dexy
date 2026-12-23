@@ -345,6 +345,7 @@ function App() {
     if (!canBtw || !session?.id || !target) return
     setPreview(undefined)
     setSearch(false)
+    setBtwError("")
     setBtw({ target: target.id, thread: session.id })
   }
   function welcome() {
@@ -810,7 +811,11 @@ function App() {
                     }}
                   />
                 </label>
-                <button className="option" disabled={!session?.id || session.archived} onClick={toggleAlert}>
+                <button
+                  className="option"
+                  disabled={!!btw || !session?.id || session.archived}
+                  onClick={toggleAlert}
+                >
                   {alert ? <BellRing size={19} /> : <Bell size={19} />}
                   <span className="grow">
                     Notifications<small>When this chat finishes a turn</small>
@@ -821,6 +826,7 @@ function App() {
               <div className="setting-group">
                 <button
                   className="option"
+                  disabled={!!btw}
                   onClick={() => {
                     setSheet("")
                     reconnect()

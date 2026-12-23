@@ -21,7 +21,8 @@ export function useSideChat(mode: "observe" | "btw", target?: string, thread?: s
         mode === "observe"
           ? "Couldn’t open the agent conversation."
           : reason || "This temporary chat disconnected. Return to the original chat to start another."
-      if (connection.current === client) setData((current) => current && { ...current, error })
+      if (connection.current === client)
+        setData((current) => (current && !current.error ? { ...current, error } : current))
     }
     const client = new Connection(
       (packet) => {

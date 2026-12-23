@@ -192,7 +192,8 @@ export function useChat() {
       if (client === connection.current) refreshLists()
       if (!current()) return
       if (!id || id === thread) throw Error("Couldn’t open the fork.")
-      if (composer.current?.busy) return setError("Fork saved in Recents. Finish your upload or send before switching.")
+      if (composer.current?.busy)
+        return setError("Fork saved in Recents. Finish your upload or send before switching.")
       open({ thread: id }, true)
     } catch (e) {
       if (current()) setError((e as Error).message)
@@ -471,6 +472,7 @@ export function useChat() {
       await call(op, { thread })
       if (client !== connection.current) return
       if (view.current === token && thread === latest.current?.id) open()
+      if (op === "delete") forkDrafts.current.delete(draftKey(activeServer.current, thread))
       refreshLists()
     } catch (e) {
       if (client === connection.current) setError((e as Error).message)
