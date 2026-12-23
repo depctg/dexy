@@ -263,6 +263,16 @@ test("web app manifest and no backend credentials or native frames", async ({ pa
   expect(await p.evaluate(async () => !!(await navigator.serviceWorker.ready).active)).toBe(true)
 })
 
+async function checkUploadTitle(p: Page, isMobile: boolean, title: string) {
+  await expect(p.locator(".title.titled .truncate")).toHaveText(title)
+  await p.reload()
+  if (isMobile) await button(p, "Open sidebar").click()
+  const latest = p.locator("nav .thread button:first-child .truncate").first()
+  await expect(latest).toHaveText(title)
+  await latest.click()
+  await expect(p.locator(".title.titled .truncate")).toHaveText(title)
+}
+
 test("the native picker sends arbitrary files alone or with photos", async ({ page: p, isMobile }) => {
   const opened = p.waitForEvent("filechooser")
   await button(p, "Add files").click()
@@ -296,6 +306,7 @@ test("the native picker sends arbitrary files alone or with photos", async ({ pa
   await send(p, "Check the attachments")
   await expect(p.locator(".final").last()).toContainText("received an image. The attached binary matches.")
   await expect(p.locator("article.user").last()).toContainText(empty.name)
+  await checkUploadTitle(p, isMobile, binary.name)
 })
 
 test("uploaded documents can be opened from chat and Sources", async ({ page: p, isMobile }) => {
@@ -315,6 +326,8 @@ test("uploaded documents can be opened from chat and Sources", async ({ page: p,
   }
   await p.locator(".files").getByText(note.name, { exact: true }).click()
   await expect(p.locator(".preview-body")).toContainText("Read my notes.")
+  await button(p, "Close").click()
+  await checkUploadTitle(p, isMobile, plain)
 })
 
 test("excess files leave existing attachments intact", async ({ page: p }) => {

@@ -80,9 +80,9 @@ struct CodexSessionPlugin {
         for part in content {
             let type = part["type"] as? String
             if type == "text", let paragraph = part["text"] as? String {
-                let prefix = "Attached file: "
-                if supportsRemotePreviews, paragraph.hasPrefix(prefix),
-                   let preview = CodexPreviews.uploadedFile(String(paragraph.dropFirst(prefix.count))) {
+                if supportsRemotePreviews, let marker = paragraph.range(of: "\nAttached file: "),
+                   let preview = CodexPreviews.uploadedFile(String(paragraph[marker.upperBound...])),
+                   paragraph[..<marker.lowerBound] == "\n" + preview.title {
                     flushText()
                     messages.append(.preview(preview))
                 } else {

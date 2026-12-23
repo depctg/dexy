@@ -198,9 +198,13 @@ extension CodexBackend {
             case let .file(name, data):
                 guard let uploadDirectory else { throw BackendContentError.unsupportedOperation }
                 attachmentBytes += data.count
-                let path = uploadDirectory + "/" + Self.uploadName(name)
+                let upload = Self.uploadName(name)
+                let path = uploadDirectory + "/" + upload.filename
                 files.append(Upload(path: path, dataBase64: data))
-                return TurnInput(type: "text", text: "Attached file: \(path)", text_elements: [], url: nil)
+                // Codex concatenates text parts for the thread preview. Keep the
+                // prompt or first filename on its own line, ahead of server paths.
+                let text = "\n\(upload.title)\nAttached file: \(path)"
+                return TurnInput(type: "text", text: text, text_elements: [], url: nil)
             }
         }
         guard attachmentBytes <= 6 * 1024 * 1024 else { throw BackendContentError.attachmentTooLarge }
@@ -215,11 +219,12 @@ extension CodexBackend {
         return parts
     }
 
-    static func uploadName(_ name: String) -> String {
+    static func uploadName(_ name: String) -> (filename: String, title: String) {
         // Bound a single path component, keep the extension and avoid collisions.
         let suffix = String(decoding: name.utf8.suffix(200), as: UTF8.self)
             .replacingOccurrences(of: #"[^\p{L}\p{N}_.-]"#, with: "_", options: .regularExpression)
-        return UUID().uuidString + "-" + suffix
+        let title = suffix.isEmpty ? "file" : suffix
+        return (UUID().uuidString + "-" + title, title)
     }
 
     public func readResource(locator: String) async throws -> Data {

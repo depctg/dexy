@@ -1,7 +1,7 @@
 import { useState, useRef, useCallback, useEffect } from "react"
 import { needsSignIn } from "./access"
 import { Connection } from "./connection"
-import type { Call, Row, Session, Target, Thread } from "./types"
+import { messageText, type Call, type Row, type Session, type Target, type Thread } from "./types"
 
 type Page = { items: Thread[]; cursor?: string }
 type Selection = { thread?: string; archived?: boolean; title?: string; value?: string }
@@ -312,7 +312,9 @@ export function useChat() {
       if (!old && !sent) return prev
       const first = rows.find((r) => r.role === "user")?.message
       const title =
-        session.title === "New Session" && first?.kind === "text" ? first.text.split("\n")[0] : session.title
+        session.title === "New Session" && first
+          ? messageText(first).split("\n")[0] || session.title
+          : session.title
       const next = {
         id,
         title,
