@@ -13,6 +13,7 @@ protocol SessionPlugin {
     var oldestUnfinishedActivityID: String? { get }
 
     mutating func prepend(_ messages: [BackendMessage])
+    func savedSubagents(in messages: [BackendMessage]) -> [Subagent]
     func earlierBoundary(in messages: [BackendMessage]) -> Int?
     func overlapsSavedHistory(_ messages: [BackendMessage], at item: String?) -> Bool
     mutating func refreshSavedHistory(_ messages: [BackendMessage])

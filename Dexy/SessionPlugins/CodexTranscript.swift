@@ -58,6 +58,17 @@ struct CodexTranscript: SessionPlugin {
         history.prepend(earlier)
     }
 
+    func savedSubagents(in messages: [BackendMessage]) -> [Subagent] {
+        messages.flatMap { frame -> [Subagent] in
+            guard case .itemCompleted = frame.event,
+                  let message = try? CodexMessage(frame: frame.payload),
+                  let item = message.params?["item"] as? [String: Any],
+                  item.string("type") == "subAgentActivity" || item.string("type") == "collabAgentToolCall",
+                  case let .detail(detail) = plugin.interpretActivity(item) else { return [] }
+            return detail.agents
+        }
+    }
+
     func earlierBoundary(in messages: [BackendMessage]) -> Int? {
         messages.indices.reversed().first { index in
             let frame = messages[index]

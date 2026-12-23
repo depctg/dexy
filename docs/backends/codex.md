@@ -70,7 +70,9 @@ Codex can omit an unfinished assistant item from saved history after Stop. Dexy 
 
 Codex CLI 0.180.0 can send both `item/started` and `item/completed` for a single `subAgentActivity` whose `kind` is `started`. A follow-up can produce `interacted` for the same `agentThreadId`. Roxy tracks each child by that ID and uses the event kind to update its status. For `collabAgentToolCall`, a completed spawn call can still report a child in `pendingInit`. Roxy uses `agentsStates` and receiver IDs to track the recipients. When a turn ends, any remaining running entries in that turn become idle.
 
-Roxy opens a selected child's conversation with `thread/read` and follows its saved history without resuming the thread. If only an agent path is available, Roxy shows the matching activity from the parent transcript.
+On CLI 0.180.0, `thread/metadata/list` can report a running turn in `unavailableTurnIds`. When the newest item page lies entirely within the active turn, Roxy follows its history cursor in the background until it reaches another turn. It retains only the subagent updates, applies newer visible events last and leaves transcript pagination unchanged. Whole-turn history requires no extra reads.
+
+Roxy opens a selected child's conversation with `thread/read` and follows its saved history without resuming the thread. If only an agent path is available, Roxy shows the matching activity from the parent transcript. File previews belong to the selected conversation and close if a layout change or reconnect removes it.
 
 The plugin attaches consecutive reasoning and waits to the next agent message in the same turn, including commentary. An intervening Run, tool, or user message clears the pending reasoning from presentation. A trailing reasoning block shows elapsed time and its latest available summary.
 

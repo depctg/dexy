@@ -4,9 +4,9 @@ import Testing
 @testable import Dexy
 
 struct CodexAgentActivityTests {
-    private func frame(_ item: String, started: Bool = false) throws -> BackendMessage {
+    private func frame(_ item: String, started: Bool = false, turn: String = "turn") throws -> BackendMessage {
         let json = """
-            {"method":"item/\(started ? "started" : "completed")","params":{"threadId":"session","turnId":"turn","item":\(item)}}
+            {"method":"item/\(started ? "started" : "completed")","params":{"threadId":"session","turnId":"\(turn)","item":\(item)}}
             """
         return try CodexMessage(frame: Data(json.utf8)).backendMessage()
     }
@@ -57,15 +57,48 @@ struct CodexAgentActivityTests {
         transcript.receive(wait, sessionID: "session")
         transcript.receive(ended, sessionID: "session")
         transcript.refreshSavedHistory([spawn, started, wait, ended])
-        #expect(Subagent.roster(in: transcript.entries, working: true) == [
+        #expect(Subagent.roster(in: transcript.entries, activeTurnID: "turn") == [
             .init(id: "a", name: "check", status: .completed),
             .init(id: "b", status: .failed)
         ])
         let followup = try frame(#"{"id":"followup","type":"subAgentActivity","kind":"interacted","agentThreadId":"a","agentPath":"/root/check"}"#)
         transcript.receive(followup, sessionID: "session")
-        #expect(Subagent.roster(in: transcript.entries, working: true).map(\.status) == [.running, .failed])
-        #expect(Subagent.roster(in: transcript.entries, working: false).map(\.status) == [.idle, .failed])
+        #expect(Subagent.roster(in: transcript.entries, activeTurnID: "turn").map(\.status) == [.running, .failed])
+        #expect(Subagent.roster(in: transcript.entries, activeTurnID: nil).map(\.status) == [.idle, .failed])
         transcript.loadTurnTimings([BackendTurn(id: "turn", status: .completed, completedAt: .now)])
-        #expect(Subagent.roster(in: transcript.entries, working: true).map(\.status) == [.idle, .failed])
+        #expect(Subagent.roster(in: transcript.entries, activeTurnID: "turn").map(\.status) == [.idle, .failed])
+    }
+
+    @MainActor
+    @Test func restoresActiveAgentsOutsideTheVisiblePageWithoutLoadingEarlierRows() async throws {
+        let recent = try (0..<30).map { index in
+            try frame(#"{"id":"reply-\#(index)","type":"agentMessage","text":"Update"}"#)
+        }
+        let page = BackendPage(items: recent, nextCursor: "middle")
+        let boundary = try #require(EarlierAgents.Boundary(page))
+        let spawn = try frame(#"{"id":"spawn","type":"subAgentActivity","kind":"started","agentThreadId":"a","agentPath":"/root/check"}"#)
+        let prior = try frame(#"{"id":"prior","type":"subAgentActivity","kind":"started","agentThreadId":"old","agentPath":"/root/old"}"#, turn: "previous")
+        #expect(EarlierAgents.Boundary(.init(items: [prior, spawn], nextCursor: "unrelated")) == nil)
+        let wait = try frame(#"{"id":"wait","type":"collabAgentToolCall","tool":"wait","status":"completed","agentsStates":{"a":{"status":"running"},"b":{"status":"completed"}}}"#)
+        var transcript = CodexTranscript()
+        transcript.prepend(recent)
+        transcript.started(.init(id: "turn", status: .running))
+        var cursors: [String] = []
+        let earlier = try await EarlierAgents.load(from: boundary, extract: transcript.savedSubagents) { cursor in
+            cursors.append(cursor)
+            if cursor == "middle" { return .init(items: [wait], nextCursor: "start") }
+            return .init(items: [prior, spawn], nextCursor: "unrelated")
+        }
+        #expect(cursors == ["middle", "start"])
+        #expect(transcript.entries.count == 30)
+        let expected = [Subagent(id: "a", name: "check", status: .running), Subagent(id: "b", status: .completed)]
+        #expect(Subagent.roster(in: transcript.entries, activeTurnID: transcript.activeTurnID, earlier: earlier) == expected)
+        #expect(Subagent.roster(in: transcript.entries, activeTurnID: "next", earlier: earlier).first?.status == .idle)
+
+        let done = try frame(#"{"id":"end","type":"subAgentActivity","kind":"completed","agentThreadId":"a","agentPath":"/root/check"}"#)
+        transcript.receive(done, sessionID: "session")
+        transcript.prepend([spawn, wait])
+        let result = Subagent.roster(in: transcript.entries, activeTurnID: transcript.activeTurnID, earlier: earlier)
+        #expect(result.map(\.status) == [.completed, .completed])
     }
 }

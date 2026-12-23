@@ -44,6 +44,7 @@ final class LiveSession {
     private(set) var savedRefreshFailed = false
     private(set) var nextCursor: String?
     private var earlierBuffer: [BackendMessage] = []
+    private(set) var earlierAgents: EarlierAgents?
     private(set) var sendingReplies: Set<String> = []
     private(set) var images: [DraftImage] = []
     private(set) var files: [DraftFile] = []
@@ -615,11 +616,13 @@ final class LiveSession {
             var cursor = reconnecting ? nextCursor : nil
             let buffered = reconnecting ? earlierBuffer : []
             var initialSnapshot: SavedHistorySnapshot?
+            var agentBoundary: EarlierAgents.Boundary?
             if previousID != nil {
                 do {
                     let continuing = reconnecting && transcript.hasSavedItems
                     let page = try await latestHistory(backend, session: thread, continuing: continuing, generation: id)
                     guard isCurrent(id) else { return }
+                    agentBoundary = EarlierAgents.Boundary(page)
                     if savedHistoryOnly { initialSnapshot = SavedHistorySnapshot(page.items) }
                     if continuing {
                         stagedTranscript?.refreshSavedHistory(page.items)
@@ -691,6 +694,8 @@ final class LiveSession {
                                              previousSnapshot: initialSnapshot, previousTurns: initialTurns)
                 }
             }
+            let recovery = recoverEarlierAgents(agentBoundary, backend: backend, session: thread, generation: id)
+            defer { recovery?.cancel() }
             async let timings = previousID == nil || observesExternalWriter ? nil : try? backend.recentTurns(sessionID: thread.id, limit: 30)
             let status = await backend.initialStatus(sessionID: thread.id)
             if isCurrent(id) { transcript.loadInitialStatus(status) }
@@ -704,6 +709,26 @@ final class LiveSession {
                 reportOpenIssue(previousFailureTitle, error: error)
             }
         }
+    }
+
+    // The browser needs a roster even when it has never paged up. Keep this
+    // lookup independent of reconnect, transcript paging and live updates.
+    private func recoverEarlierAgents(
+        _ boundary: EarlierAgents.Boundary?, backend: any AgentBackend, session: BackendSession, generation id: UUID
+    ) -> Task<Void, Never>? {
+        #if os(iOS)
+        return nil
+        #else
+        guard !observeOnly, let boundary, hasEarlierHistory,
+              boundary.turnID == activeTurnID, earlierAgents?.turnID != boundary.turnID else { return nil }
+        return Task {
+            let earlier = try? await EarlierAgents.load(from: boundary, extract: { transcript.savedSubagents(in: $0) }) { cursor in
+                guard isCurrent(id), connected, activeTurnID == boundary.turnID else { throw CancellationError() }
+                return try await backend.history(for: session, cursor: cursor, limit: 30)
+            }
+            if let earlier, isCurrent(id), connected, activeTurnID == earlier.turnID { earlierAgents = earlier }
+        }
+        #endif
     }
 
     private func stopSavedUpdates() {
@@ -772,10 +797,10 @@ final class LiveSession {
             guard isCurrent(id) else { throw CancellationError() }
             pages.append(page.items)
             if !continuing { return page }
-            if transcript.overlapsSavedHistory(page.items, at: unfinished) { break }
             cursor = page.nextCursor.flatMap { visited.insert($0).inserted ? $0 : nil }
+            if transcript.overlapsSavedHistory(page.items, at: unfinished) { break }
         } while cursor != nil
-        return .init(items: pages.reversed().flatMap { $0 }, nextCursor: nil)
+        return .init(items: pages.reversed().flatMap { $0 }, nextCursor: cursor)
     }
 
     private func loadSavedTurnTimings(_ turns: [BackendTurn]) {
@@ -964,6 +989,45 @@ private struct SavedHistorySnapshot {
         messages.count == other.count && zip(messages, other).allSatisfy { saved, fresh in
             saved.payload == fresh.payload && saved.historyTurn == fresh.historyTurn
         }
+    }
+}
+
+// A long active turn can start before the first visible page. Follow only that
+// turn's contiguous pages, keeping agent metadata apart from transcript paging.
+struct EarlierAgents {
+    let turnID: String
+    let agents: [Subagent]
+
+    struct Boundary {
+        let turnID: String
+        let cursor: String
+
+        init?(_ page: BackendPage<BackendMessage>) {
+            // History with whole turns already includes every item of the newest turn.
+            guard let cursor = page.nextCursor, let first = page.items.first, first.historyTurn == nil,
+                  let turnID = first.turnID, page.items.allSatisfy({ $0.turnID == turnID }) else { return nil }
+            self.turnID = turnID
+            self.cursor = cursor
+        }
+    }
+
+    @MainActor
+    static func load(
+        from boundary: Boundary, extract: ([BackendMessage]) -> [Subagent],
+        fetch: (String) async throws -> BackendPage<BackendMessage>
+    ) async throws -> Self {
+        var pages: [[Subagent]] = []
+        var visited: Set<String> = []
+        var cursor: String? = boundary.cursor
+        while let current = cursor, visited.insert(current).inserted {
+            let page = try await fetch(current)
+            let matching = page.items.filter { $0.turnID == boundary.turnID }
+            guard !matching.isEmpty else { break }
+            pages.append(extract(matching))
+            guard matching.count == page.items.count else { break }
+            cursor = page.nextCursor
+        }
+        return Self(turnID: boundary.turnID, agents: pages.reversed().flatMap { $0 })
     }
 }
 

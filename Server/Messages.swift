@@ -98,7 +98,8 @@ extension LiveSession {
 
     var web: Object {
         let info = displayStatus
-        let agents = Subagent.roster(in: entries, working: activeTurnID != nil).enumerated().map { index, agent -> Object in
+        let roster = Subagent.roster(in: entries, activeTurnID: activeTurnID, earlier: earlierAgents)
+        let agents = roster.enumerated().map { index, agent -> Object in
             ["id": agent.id, "name": agent.name ?? "Subagent \(index + 1)", "status": agent.status.rawValue,
              "hasThread": agent.hasThread]
         }

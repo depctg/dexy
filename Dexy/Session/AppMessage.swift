@@ -81,15 +81,12 @@ struct Subagent: Equatable, Sendable {
 
     // Reduce the reconciled transcript before folding. Replaying history or an
     // updated tool call must never add another copy of the same agent.
-    static func roster(in entries: [TranscriptEntry], working: Bool) -> [Subagent] {
+    static func roster(in entries: [TranscriptEntry], activeTurnID: String?, earlier: EarlierAgents? = nil) -> [Subagent] {
         var agents: [Subagent] = []
         var indices: [String: Int] = [:]
-        for entry in entries {
-            guard case let .detail(detail) = entry.message, detail.kind == .agent else { continue }
-            for var agent in detail.agents {
-                if agent.status == .running && (!working || entry.completedTurnID != nil) {
-                    agent.status = .idle
-                }
+        func record(_ updates: [Subagent], active: Bool) {
+            for var agent in updates {
+                if agent.status == .running && !active { agent.status = .idle }
                 if let index = indices[agent.id] {
                     agent.name = agent.name ?? agents[index].name
                     agents[index] = agent
@@ -98,6 +95,11 @@ struct Subagent: Equatable, Sendable {
                     agents.append(agent)
                 }
             }
+        }
+        if let earlier { record(earlier.agents, active: earlier.turnID == activeTurnID) }
+        for entry in entries {
+            guard case let .detail(detail) = entry.message, detail.kind == .agent else { continue }
+            record(detail.agents, active: activeTurnID != nil && entry.completedTurnID == nil)
         }
         return agents
     }
