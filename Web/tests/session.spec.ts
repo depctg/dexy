@@ -1110,7 +1110,7 @@ test("a late archive response leaves a newer chat and draft intact", async ({ pa
   await expect(button(p, "Send")).toBeEnabled()
 })
 
-test("the agent list opens a read-only conversation while the PWA only counts active agents", async ({
+test("the working bar counts active subagents and the desktop list opens read-only conversations", async ({
   page: p,
   isMobile,
 }) => {
@@ -1162,9 +1162,9 @@ test("the agent list opens a read-only conversation while the PWA only counts ac
   })
   await p.reload()
   const agents = p.getByRole("complementary", { name: "Agents" })
-  const count = p.getByRole("img", { name: "1 active subagent" })
+  const count = p.locator(".work").getByRole("img", { name: "1 active subagent" })
+  await expect(count).toBeVisible()
   if (isMobile) {
-    await expect(count).toBeVisible()
     await button(p, "Chat menu").click()
     await button(p, "Outputs and sources").click()
     await expect(p.locator(".files")).toBeVisible()
@@ -1174,7 +1174,6 @@ test("the agent list opens a read-only conversation while the PWA only counts ac
     return
   }
   await expect(agents).toBeVisible()
-  await expect(count).toHaveCount(0)
   const input = p.getByLabel("Message", { exact: true })
   await input.fill("Keep this draft")
   await agents.getByRole("button", { name: /reviewer/ }).click()
@@ -1187,6 +1186,7 @@ test("the agent list opens a read-only conversation while the PWA only counts ac
   await expect(p.getByText("Main thread")).toHaveCount(0)
   await agents.getByRole("button", { name: /Main agent/ }).click()
   await expect(input).toHaveValue("Keep this draft")
+  await expect(count).toHaveCount(0)
   await agents.getByRole("button", { name: /reviewer/ }).click()
   await button(p, "Close outputs").click()
   await button(p, "← Main agent").click()

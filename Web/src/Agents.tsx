@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { Bot, UsersRound } from "lucide-react"
-import type { Agent, Call, Row, Session } from "./types"
+import { isRunningAgent, type Agent, type Call, type Row, type Session } from "./types"
 import { Connection } from "./connection"
 
 export function Agents({
@@ -13,7 +13,7 @@ export function Agents({
   select: (id?: string) => void
 }) {
   const agents = session.agents || []
-  const running = agents.filter((agent) => agent.status === "running")
+  const running = agents.filter(isRunningAgent)
   function button(name: string, status: string, id?: string) {
     return (
       <button key={id ?? "main"} aria-pressed={selected === id} onClick={() => select(id)}>
@@ -36,7 +36,7 @@ export function Agents({
       {button("Main agent", session.turn || session.pending ? "running" : "idle")}
       {running.map((agent) => button(agent.name, agent.status, agent.id))}
       {agents
-        .filter((agent) => agent.status !== "running")
+        .filter((agent) => !isRunningAgent(agent))
         .map((agent) => button(agent.name, agent.status, agent.id))}
     </aside>
   )

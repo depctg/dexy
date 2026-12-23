@@ -11,7 +11,7 @@ import {
   FileIcon,
   UsersRound,
 } from "lucide-react"
-import { folder, type Session } from "./types"
+import { folder, isRunningAgent, type Session } from "./types"
 import { Icon, Timer } from "./ui"
 import { Actions } from "./actions"
 import { SessionDialog, SessionTools } from "./SessionSettings"
@@ -62,7 +62,6 @@ async function prepare(file: File): Promise<Attachment> {
 
 export function Composer({
   phone,
-  agentCount = 0,
   s,
   picker,
   empty,
@@ -72,7 +71,6 @@ export function Composer({
 }: {
   update?: () => void
   phone: boolean
-  agentCount?: number
   offline: boolean
   s?: Session
   picker: RefObject<HTMLInputElement | null>
@@ -151,6 +149,7 @@ export function Composer({
       {phone && <ChevronsUpDown size={14} />}
     </button>
   )
+  const agentCount = s?.agents?.filter(isRunningAgent).length ?? 0
   const work = (s?.turn || s?.pending) && (
     <div className="work">
       <LoaderCircle className="spin" size={15} />
@@ -176,7 +175,6 @@ export function Composer({
         if (phone && button && document.activeElement === input.current) event.preventDefault()
       }}
     >
-      {(!phone || s?.readOnly) && work}
       {s?.issue && (
         <div className="issue">
           {s.issue} {s.readOnly && "Following saved history."}{" "}
@@ -185,11 +183,13 @@ export function Composer({
       )}
       {s?.refreshFailed && <small>Couldn’t refresh saved messages. Retrying…</small>}
       {s?.notice && <div className="issue">{s.notice}</div>}
-      {phone && !s?.readOnly && (
+      {phone && !s?.readOnly ? (
         <div className="composer-meta">
           {workspace}
           {work}
         </div>
+      ) : (
+        work
       )}
       {s?.readOnly ? (
         <>

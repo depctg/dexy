@@ -149,6 +149,7 @@ export type Update =
   | { event: "sessions"; target: string }
   | { event: "state"; view: number; reset?: boolean; state: Session; at: number; remove: number; rows: Row[] }
   | { event: "finished"; view: number; turn: string; status: string }
+export const isRunningAgent = (agent: Agent) => agent.status === "running"
 export const folder = (path?: string) => path?.split(/[/\\]/).filter(Boolean).pop() || path || "Other"
 export const clock = (time: number) =>
   new Date(time * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })

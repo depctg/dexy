@@ -150,9 +150,9 @@ function App() {
   const [theme, setTheme] = useState(localStorage.theme || "system")
   const layout = useViewport(theme)
   const phone = layout === "compact"
-  const countOnly = phone || standalone()
+  const showAgentList = !phone && !standalone()
   const [agentID, selectAgent] = useState<string>()
-  const agent = countOnly ? undefined : session?.agents?.find((a) => a.id === agentID)
+  const agent = showAgentList ? session?.agents?.find((a) => a.id === agentID) : undefined
   const child = useAgent(target?.id, agent?.hasThread ? agent.id : undefined)
   const displayed = agent ? (child.rows?.length ? child.rows : agentEvents(rows, agent.id)) : rows
   const reading = agent ? child.state : session
@@ -183,8 +183,8 @@ function App() {
   }
   useLayoutEffect(showChat, [generation])
   useLayoutEffect(() => {
-    if (countOnly) selectAgent(undefined)
-  }, [countOnly])
+    if (!showAgentList) selectAgent(undefined)
+  }, [showAgentList])
   const closePreview = useCallback(() => {
     setFile(undefined)
     if (phone) setFiles(false)
@@ -594,7 +594,6 @@ function App() {
               )}
               <Composer
                 phone={phone}
-                agentCount={countOnly ? session?.agents?.filter((a) => a.status === "running").length : 0}
                 key={"draft" + generation}
                 s={session}
                 picker={picker}
@@ -630,7 +629,7 @@ function App() {
                           }
                     }
                   />
-                  {!countOnly && session && (
+                  {showAgentList && session && (
                     <Agents session={session} selected={agent?.id} select={selectAgent} />
                   )}
                 </div>
