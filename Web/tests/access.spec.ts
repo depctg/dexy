@@ -60,6 +60,13 @@ test("the chat resumes its draft after Access login", async ({ page, context, ba
     await button("Send").click()
     await expect(page.locator(".final")).toBeVisible()
     await draft.fill("Still editing")
+    await page.locator('input[type="file"]').setInputFiles({
+      name: "draft.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("Unsent attachment"),
+    })
+    const attachment = page.locator(".attachments")
+    await expect(attachment).toContainText("draft.txt")
 
     const disconnect = () => page.evaluate(() => window.dispatchEvent(new Event("offline")))
     failure = 401
@@ -80,6 +87,7 @@ test("the chat resumes its draft after Access login", async ({ page, context, ba
     await expect.poll(() => popup.isClosed()).toBe(true)
     await expect(button("Send")).toBeEnabled()
     await expect(draft).toHaveValue("Still editing")
+    await expect(attachment).toContainText("draft.txt")
     await expect(page.locator("article.user")).toContainText(text)
     await expect(page.locator(".final")).toHaveCount(1)
 
@@ -96,6 +104,10 @@ test("the chat resumes its draft after Access login", async ({ page, context, ba
     await expect(button("Send")).toBeEnabled()
     await expect(button("Sign in")).toHaveCount(0)
     await expect(draft).toHaveValue("Still editing")
+    await expect(attachment).toContainText("draft.txt")
+    await button("Send").click()
+    await expect(page.locator("article.user").last()).toContainText("draft.txt")
+    await expect(attachment).toHaveCount(0)
   } finally {
     await page.close()
     await gateway.close()
