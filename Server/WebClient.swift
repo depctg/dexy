@@ -13,6 +13,7 @@ private struct Action: Decodable {
     let revision: UUID?
     let answers: [String: String]?
     let images: [Data]?
+    let files: [DraftFile]?
 }
 
 private final class WriteBudget: Sendable {
@@ -185,18 +186,14 @@ final class WebClient {
         case "send":
             guard live.connected else { throw WebError.disconnected }
             live.draft = value
-            for image in live.images { live.removeImage(image.id) }
-            guard action.images?.isEmpty != false || live.capabilities.contains(.imageAttachments) else {
-                throw BackendContentError.unsupportedOperation
-            }
-            try live.addImages(action.images ?? [])
+            try live.replaceAttachments(images: action.images ?? [], files: action.files ?? [])
             guard live.canSend else { throw WebError.stale }
             await live.send()
             if let section = live.statusPresentation {
                 live.statusPresentation = nil
                 return ["section": section.rawValue]
             }
-            return ["accepted": live.images.isEmpty && live.draft.isEmpty]
+            return ["accepted": live.images.isEmpty && live.files.isEmpty && live.draft.isEmpty]
         case "stop":
             guard live.canStop, action.key == live.activeTurnID else { throw WebError.stale }
             await live.interrupt()

@@ -44,6 +44,7 @@ final class LiveSession {
     private var earlierBuffer: [BackendMessage] = []
     private(set) var sendingReplies: Set<String> = []
     private(set) var images: [DraftImage] = []
+    private(set) var files: [DraftFile] = []
     private(set) var models: [BackendModel] = []
     private(set) var loadingModels = false
     private(set) var modelLoadError: String?
@@ -152,9 +153,11 @@ final class LiveSession {
         connected && allowsWrites && !sending && !stopping && capabilities.contains(.interrupt) && activeTurnID != nil
     }
     var finishingSubmission: Bool { connected && (sending || startingCommand || stopping || awaitingTurnStart != nil) }
-    var remainingImageSlots: Int { 3 - images.count }
+    var remainingImageSlots: Int { 3 - images.count - files.count }
 
-    private var hasDraft: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !images.isEmpty }
+    private var hasDraft: Bool {
+        !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !images.isEmpty || !files.isEmpty
+    }
 
     private var canAppend: Bool {
         connected && allowsWrites && !finishingSubmission && activeTurnID != nil && commandTurnID == nil &&
@@ -214,7 +217,7 @@ final class LiveSession {
     }
 
     private var commandToken: String? {
-        guard images.isEmpty, draft.hasPrefix("/") else { return nil }
+        guard images.isEmpty, files.isEmpty, draft.hasPrefix("/") else { return nil }
         return draft.prefix(while: { !$0.isWhitespace }).lowercased()
     }
 
@@ -295,13 +298,21 @@ final class LiveSession {
 
     func addImages(_ jpegs: [Data]) throws {
         guard capabilities.contains(.imageAttachments) else { return }
-        guard jpegs.count <= remainingImageSlots, jpegs.allSatisfy({ !$0.isEmpty && $0.count <= DraftImage.byteLimit }) else {
-            throw BackendContentError.attachmentTooLarge
-        }
-        images.append(contentsOf: jpegs.map { DraftImage(jpeg: $0) })
+        guard jpegs.count <= remainingImageSlots else { throw BackendContentError.attachmentTooLarge }
+        images.append(contentsOf: try jpegs.map(DraftImage.init))
     }
 
     func removeImage(_ id: UUID) { images.removeAll { $0.id == id } }
+
+    func replaceAttachments(images jpegs: [Data], files: [DraftFile]) throws {
+        guard (jpegs.isEmpty || capabilities.contains(.imageAttachments)),
+              (files.isEmpty || capabilities.contains(.fileAttachments)) else {
+            throw BackendContentError.unsupportedOperation
+        }
+        guard jpegs.count + files.count <= 3 else { throw BackendContentError.attachmentTooLarge }
+        images = try jpegs.map(DraftImage.init)
+        self.files = files
+    }
 
     func report(_ error: any Error) {
         notice = error.localizedDescription
@@ -397,6 +408,7 @@ final class LiveSession {
         var input: [BackendInput] = []
         if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { input.append(.text(text)) }
         input.append(contentsOf: attachments.map { .image(data: $0.jpeg, mimeType: "image/jpeg") })
+        input.append(contentsOf: files.map { .file(name: $0.name, data: $0.data) })
         let id = generation
         let activeTurn = transcript.activeTurnID
         let options = pendingOptions
@@ -434,6 +446,7 @@ final class LiveSession {
             if draft == text { draft = "" }
             let sent = Set(attachments.map(\.id))
             images.removeAll { sent.contains($0.id) }
+            files.removeAll()
         } catch let error as BackendConnectionError where activeTurn != nil {
             if isCurrent(id), case .rejected = error {
                 notice = "This turn couldn’t accept the follow-up. Your draft is still here."
@@ -947,6 +960,16 @@ struct DraftImage: Identifiable {
 
     let id = UUID()
     let jpeg: Data
+
+    init(jpeg: Data) throws {
+        guard !jpeg.isEmpty, jpeg.count <= Self.byteLimit else { throw BackendContentError.attachmentTooLarge }
+        self.jpeg = jpeg
+    }
+}
+
+struct DraftFile: Decodable {
+    let name: String
+    let data: Data
 }
 
 struct SessionOpenIssue {

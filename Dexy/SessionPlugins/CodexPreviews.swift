@@ -7,8 +7,21 @@ import UniformTypeIdentifiers
 enum CodexPreviews {
     static func reference(for url: URL, workingDirectory: String?) -> AppPreview? {
         guard let path = remotePath(for: url, workingDirectory: workingDirectory),
-              let title = path.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init),
-              let dot = title.lastIndex(of: ".") else { return nil }
+              let title = path.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) else { return nil }
+        return uploadedFile(path) ?? reference(path: path, title: title)
+    }
+
+    static func uploadedFile(_ path: String) -> AppPreview? {
+        guard path.contains("/roxy-uploads/"),
+              let match = path.wholeMatch(of: #/(?:/|[A-Za-z]:[/\\]|\\\\)[^\r\n]*/roxy-uploads/([A-F0-9-]{36})-([\p{L}\p{N}_.-]+)/#),
+              UUID(uuidString: String(match.1)) != nil else { return nil }
+        let title = String(match.2)
+        return reference(path: path, title: title)
+            ?? AppPreview(title: title, source: .remote(locator: path, kind: .document, fileExtension: "bin"))
+    }
+
+    private static func reference(path: String, title: String) -> AppPreview? {
+        guard let dot = title.lastIndex(of: ".") else { return nil }
         let fileExtension = String(title[title.index(after: dot)...]).lowercased()
         guard !fileExtension.isEmpty, fileExtension.utf8.count <= 12,
               fileExtension.utf8.allSatisfy({ (48...57).contains($0) || (97...122).contains($0) }) else { return nil }

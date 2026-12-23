@@ -72,16 +72,25 @@ struct CodexSessionPlugin {
     private func interpretInput(_ content: [[String: Any]]) -> AppMessage? {
         var messages: [AppMessage] = []
         var text: [String] = []
+        func flushText() {
+            guard !text.isEmpty else { return }
+            messages.append(.text(author: "You", body: text.joined(separator: "\n\n")))
+            text.removeAll()
+        }
         for part in content {
             let type = part["type"] as? String
             if type == "text", let paragraph = part["text"] as? String {
-                text.append(paragraph)
+                let prefix = "Attached file: "
+                if supportsRemotePreviews, paragraph.hasPrefix(prefix),
+                   let preview = CodexPreviews.uploadedFile(String(paragraph.dropFirst(prefix.count))) {
+                    flushText()
+                    messages.append(.preview(preview))
+                } else {
+                    text.append(paragraph)
+                }
                 continue
             }
-            if !text.isEmpty {
-                messages.append(.text(author: "You", body: text.joined(separator: "\n\n")))
-                text.removeAll()
-            }
+            flushText()
             switch type {
             case "image", "localImage":
                 let location = (part["url"] ?? part["path"]) as? String
@@ -96,9 +105,7 @@ struct CodexSessionPlugin {
                 return nil
             }
         }
-        if !text.isEmpty {
-            messages.append(.text(author: "You", body: text.joined(separator: "\n\n")))
-        }
+        flushText()
         return messages.count == 1 ? messages.first : .group(messages)
     }
 

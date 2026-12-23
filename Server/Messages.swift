@@ -97,7 +97,7 @@ extension LiveSession {
     var web: Object {
         let info = displayStatus
         let flags: [(String, BackendCapabilities)] = [
-            ("attachments", .imageAttachments), ("steer", .turnSteering), ("models", .modelSelection),
+            ("attachments", .imageAttachments), ("files", .fileAttachments), ("steer", .turnSteering), ("models", .modelSelection),
             ("permissions", .permissionProfiles), ("directory", .workingDirectory), ("resources", .fileResources),
             ("approvals", .approvals), ("input", .structuredInput)
         ]
