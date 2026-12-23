@@ -8,5 +8,22 @@ Web/node_modules/
 Web/dist/
 Web/test-results/
 Web/playwright-report/
+
+# Local Roxy configuration and private runtime data
 .env
+.env.*
+!.env.example
 .dexy-web/
+servers.json
+compose.override.yaml
+compose.override.yml
+/Caddyfile
+/data/
+/secrets/
+
+# Local SSH sidecar files
+.ssh/
+known_hosts
+*.known_hosts
+/ssh-tunnel/passwd
+/ssh-tunnel/identity
