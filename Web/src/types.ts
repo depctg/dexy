@@ -127,6 +127,7 @@ export type Call = <K extends Operation>(
   fields?: Record<string, unknown>,
 ) => Promise<K extends keyof Results ? Results[K] : unknown>
 export type Update =
+  | { event: "sessions"; target: string }
   | { event: "state"; view: number; reset?: boolean; state: Session; at: number; remove: number; rows: Row[] }
   | { event: "finished"; view: number; turn: string; status: string }
 export const folder = (path?: string) => path?.split(/[/\\]/).filter(Boolean).pop() || path || "Other"

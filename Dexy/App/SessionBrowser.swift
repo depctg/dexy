@@ -7,6 +7,7 @@ struct SessionBrowser: View {
     var startSearching = false
 
     @Environment(ServerStore.self) private var store
+    @Environment(\.scenePhase) private var scenePhase
     @State private var feeds: [UUID: Feed] = [:]
     @State private var activeLoad = UUID()
     @State private var pageTask: Task<Void, Never>?
@@ -78,10 +79,10 @@ struct SessionBrowser: View {
             await load(replacing: true)
         }
         .task(id: LoadKey(targets: targets, loaded: store.hasLoadedTargets, revision: store.revision,
-                          sessionRevision: store.sessionRevision,
+                          sessionRevision: store.sessionRevision, background: scenePhase == .background,
                           reload: reload, allPages: searchesEarlierPages)) {
             pageTask?.cancel()
-            await load(replacing: true)
+            if scenePhase != .background { await load(replacing: true, observe: true) }
         }
         .onDisappear { pageTask?.cancel() }
     }
@@ -239,7 +240,7 @@ struct SessionBrowser: View {
         }
     }
 
-    private func load(replacing: Bool) async {
+    private func load(replacing: Bool, observe: Bool = false) async {
         guard store.hasLoadedTargets else { return }
         let id = UUID()
         activeLoad = id
@@ -253,46 +254,69 @@ struct SessionBrowser: View {
         await withTaskGroup(of: Void.self) { group in
             for target in requested {
                 group.addTask {
-                    await self.load(target, replacing: replacing, allPages: allPages, id: id)
+                    await self.load(target, replacing: replacing, allPages: allPages, id: id, observe: observe)
                 }
             }
         }
     }
 
-    private func load(_ target: TargetServer, replacing: Bool, allPages: Bool, id: UUID) async {
-        defer { if activeLoad == id { feeds[target.id]?.loading = false } }
+    private func load(_ target: TargetServer, replacing: Bool, allPages: Bool, id: UUID, observe: Bool) async {
         do {
             let backend = try await store.connect(to: target)
-            var cursor = replacing ? nil : feeds[target.id]?.cursor
-            var reset = replacing
-            var visited = Set<String>()
-            do {
-                repeat {
-                    let page = try await backend.listSessions(.init(cursor: cursor, archived: archived, limit: recents ? 5 : 30))
-                    guard activeLoad == id, !Task.isCancelled else { break }
-                    var feed = feeds[target.id, default: Feed()]
-                    if reset { feed.items = [] }
-                    var known = Set(feed.items.map(\.id))
-                    feed.items += page.items.filter { known.insert($0.id).inserted }
-                    feed.cursor = page.nextCursor.flatMap { visited.insert($0).inserted && $0 != cursor ? $0 : nil }
-                    feed.capabilities = backend.capabilities
-                    feeds[target.id] = feed
-                    cursor = feed.cursor
-                    reset = false
-                } while allPages && cursor != nil
-            } catch {
+            await read(target, using: backend, replacing: replacing, allPages: allPages, id: id)
+            if observe {
+                await store.observeSessions(on: target, startingWith: backend) { connection in
+                    // Finish an explicit Load More or pull-to-refresh before rereading its new depth.
+                    while feeds[target.id]?.loading == true {
+                        do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
+                    }
+                    guard !Task.isCancelled else { return }
+                    await read(target, using: connection, replacing: true, allPages: allPages, id: activeLoad)
+                }
+            } else {
                 await backend.close()
-                throw error
             }
-            await backend.close()
         } catch {
-            guard activeLoad == id, !Task.isCancelled else { return }
-            feeds[target.id]?.failure = error.localizedDescription
-            if let problem = error as? BackendConnectionError { store.recordProtocolError(problem, for: target) }
+            failed(error, on: target, id: id)
         }
     }
 
+    private func read(_ target: TargetServer, using backend: any AgentBackend, replacing: Bool, allPages: Bool, id: UUID) async {
+        guard activeLoad == id, !Task.isCancelled else { return }
+        var feed = feeds[target.id, default: Feed()]
+        let depth = replacing ? max(1, feed.pages) : feed.pages + 1
+        if replacing { feed = Feed() }
+        feed.loading = true
+        feed.failure = nil
+        var known = Set(feed.items.map(\.id))
+        var visited = Set<String>()
+        do {
+            repeat {
+                let cursor = feed.cursor
+                let page = try await backend.listSessions(.init(cursor: cursor, archived: archived, limit: recents ? 5 : 30))
+                guard activeLoad == id, !Task.isCancelled else { return }
+                feed.items += page.items.filter { known.insert($0.id).inserted }
+                feed.cursor = page.nextCursor.flatMap { visited.insert($0).inserted && $0 != cursor ? $0 : nil }
+                feed.capabilities = backend.capabilities
+                feed.pages += 1
+                if allPages && feeds[target.id]?.loading == true { feeds[target.id] = feed }
+            } while (allPages || feed.pages < depth) && feed.cursor != nil
+            feed.loading = false
+            feeds[target.id] = feed
+        } catch {
+            failed(error, on: target, id: id)
+        }
+    }
+
+    private func failed(_ error: any Error, on target: TargetServer, id: UUID) {
+        guard activeLoad == id, !Task.isCancelled else { return }
+        feeds[target.id]?.loading = false
+        feeds[target.id]?.failure = error.localizedDescription
+        if let problem = error as? BackendConnectionError { store.recordProtocolError(problem, for: target) }
+    }
+
     private struct Feed {
+        var pages = 0
         var items: [BackendSession] = []
         var cursor: String?
         var capabilities: BackendCapabilities = []
@@ -324,6 +348,7 @@ struct SessionBrowser: View {
         let loaded: Bool
         let revision: Int
         let sessionRevision: Int
+        let background: Bool
         let reload: Int
         let allPages: Bool
     }
