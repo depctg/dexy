@@ -693,48 +693,26 @@ Codex currently supports a WebSocket app-server transport, but its upstream docu
 
 # 16. Development Workflow
 
-Every feature is developed on:
+The session handling the user's requests is the orchestrator. It owns user communication, task assignments, integration and final verification. Delegate each request to one or more subagents, including single bug fixes and read-only investigations.
 
-```text
-feat/<feature-name>
-```
+## Assign and coordinate work
 
-Use small coherent commits.
+- Define the expected outcome and acceptance checks for each request. Group related changes and identify dependencies. When new requests arrive, update affected assignments and let independent work continue.
+- Give each subagent a scope, files it owns and checks to run. Agree on shared interfaces up front. Run independent tasks in parallel and sequence dependent changes.
+- Allow one writer per file in a shared checkout. Use separate Git worktrees and branches when concurrent edits need isolation. Allocate separate build directories, ports and simulators or take turns using them.
+- Subagents pause conflicting edits until the orchestrator resolves ownership. Each reports changes, test results and unresolved issues. The orchestrator controls branch changes, staging and commits in the shared checkout.
 
-When a feature is complete:
+## Integrate and verify
 
-```text
-implement
-   ↓
-tests
-   ↓
-subagent review
-   ↓
-fix meaningful findings
-   ↓
-tests
-   ↓
-merge main
-```
+During testing or review, keep new work on a separate branch or queue it. If you include a new request in the current change, rerun tests and independent review on the revised diff.
 
-The feature branch must also update the knowledge/design base when it changes:
+1. Develop on `feat/<feature-name>` with small coherent commits. Integrate work in dependency order, resolve conflicts and check each request against the combined diff.
+2. Run the relevant tests and `./scripts/check` on the integrated branch. Follow the layout checks in [Testing](#17-testing) for UI changes.
+3. After tests pass, ask a subagent who did not implement the changes to review the combined diff. Address meaningful findings, rerun checks and merge into `main`. Report outcomes and verification gaps for each request.
 
-- architecture;
-- protocol knowledge;
-- supported behavior;
-- important UI behavior.
+Update the knowledge base on the feature branch for changes to architecture, protocol knowledge, supported behavior or important UI behavior.
 
-The review subagent should focus on:
-
-- correctness;
-- protocol compatibility;
-- concurrency/lifetime issues;
-- credential/security handling;
-- Apple HIG and Duo behavior;
-- unnecessary complexity;
-- consistency with the design base.
-
-Do not ask the reviewer to redesign working code solely for style.
+Review for correctness, protocol compatibility, concurrency and lifetime issues, credential handling and security, Apple HIG and Duo behavior, unnecessary complexity and consistency with the design. Avoid redesigns solely for style.
 
 ---
 
