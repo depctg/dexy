@@ -844,6 +844,11 @@ final class LiveSession {
         do {
             for try await frame in backend.events {
                 guard isCurrent(id) else { return }
+                // The native list stops observing while this screen is open.
+                if case .sessionLifecycle(.deleted) = frame.event, let removedID = frame.sessionID {
+                    try? await diagnosticStore?.interruptedReplies.remove(for: target, threadID: removedID)
+                    guard isCurrent(id) else { return }
+                }
                 guard frame.sessionID == nil || frame.sessionID == threadID else { continue }
                 if case .metadata = frame.event { continue }
                 if frame.sessionID == threadID, case .statusChanged(.settings) = frame.event {

@@ -14,7 +14,11 @@ extension SessionEnvironment {
             let reader = Task { [backend] in
                 defer { output.finish() }
                 do {
-                    for try await frame in backend.events where frame.sessionID != nil {
+                    for try await frame in backend.events {
+                        guard let sessionID = frame.sessionID else { continue }
+                        if case .sessionLifecycle(.deleted) = frame.event {
+                            try? await interruptedReplies.remove(for: target, threadID: sessionID)
+                        }
                         switch frame.event {
                         case .sessionLifecycle, .sessionNameChanged: output.yield(())
                         default: break
