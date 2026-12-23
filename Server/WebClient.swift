@@ -8,7 +8,7 @@ private struct Action: Decodable {
     let view: Int?
     let op: String
     let target: UUID?
-    let thread, title, cursor, value, key, choice: String?
+    let thread, title, cursor, value, key, choice, forkSource: String?
     let archived, fold, temporary: Bool?
     let revision: UUID?
     let answers: [String: String]?
@@ -115,10 +115,10 @@ final class WebClient {
     }
 
     private func close() {
+        store.unregister(generation)
         generation = UUID()
         runner?.cancel()
         runner = nil
-        if let live { store.unregister(live) }
         live = nil
         rows = []
     }
@@ -126,7 +126,7 @@ final class WebClient {
     private func start(_ session: LiveSession) {
         close()
         live = session
-        store.register(session)
+        store.register(session, for: generation)
         let token = generation
         session.onCompletion = { [weak self] turn in
             guard let self, self.generation == token else { return }
@@ -141,7 +141,7 @@ final class WebClient {
     private func publish(_ token: UUID, reset: Bool = false) {
         guard token == generation, let live else { return }
         let (state, visible) = withObservationTracking {
-            (live.web, live.webEntries(fold: fold))
+            (live.web(forkSource: token), live.webEntries(fold: fold))
         } onChange: { [weak self] in
             Task { @MainActor in self?.publish(token) }
         }
@@ -224,18 +224,18 @@ final class WebClient {
         guard let id = action.thread, !id.isEmpty else { throw WebError.invalid }
         let temporary = action.temporary == true
         guard !temporary || live == nil,
-              let source = temporary ? store.forkSource(id) : live,
-              source.sessionID == id, source.canFork else { throw WebError.stale }
+              let origin = temporary ? action.forkSource.flatMap(UUID.init(uuidString:)) : generation,
+              let source = store.forkSource(origin, thread: id) else { throw WebError.stale }
 
         let backend = try await store.connect(to: store.server)
         do {
-            guard source.canFork else { throw WebError.stale }
+            guard store.forkSource(origin, thread: id) === source else { throw WebError.stale }
             let status = source.displayStatus
             let options = BackendTurnOptions(model: source.selectedModel, reasoningEffort: source.selectedEffort)
             let child = try await backend.forkSession(id: id, temporary: temporary, options: options, provider: status.modelProvider)
             if temporary {
                 try Task.checkCancellation()
-                guard source.canFork else { throw WebError.stale }
+                guard store.forkSource(origin, thread: id) === source else { throw WebError.stale }
                 guard status.workingDirectory == child.workingDirectory, status.access == child.access else {
                     throw WebError.changedWorkspace
                 }
@@ -259,7 +259,8 @@ final class WebClient {
         case "fold":
             fold = action.fold == true
             let visible = live.webEntries(fold: fold)
-            send(["event": "state", "view": view, "state": live.web, "at": 0, "remove": rows.count, "rows": visible.map(\.web)])
+            send(["event": "state", "view": view, "state": live.web(forkSource: generation),
+                  "at": 0, "remove": rows.count, "rows": visible.map(\.web)])
             rows = visible
         case "earlier": await live.loadEarlier()
         case "send":

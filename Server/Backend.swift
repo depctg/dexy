@@ -26,14 +26,15 @@ final class AssignedBackend: SessionEnvironment {
     private let credentials: TargetCredentials
     private(set) var diagnostic: String?
 
-    // A side socket must refer to a writable parent still open on this same target.
-    private var sessions: [ObjectIdentifier: LiveSession] = [:]
+    // The same thread can have different unsent model choices in each window.
+    private var sessions: [UUID: LiveSession] = [:]
 
-    func register(_ session: LiveSession) { sessions[ObjectIdentifier(session)] = session }
-    func unregister(_ session: LiveSession) { sessions[ObjectIdentifier(session)] = nil }
+    func register(_ session: LiveSession, for view: UUID) { sessions[view] = session }
+    func unregister(_ view: UUID) { sessions[view] = nil }
 
-    func forkSource(_ id: String) -> LiveSession? {
-        sessions.values.first { $0.sessionID == id && $0.canFork }
+    func forkSource(_ view: UUID, thread: String) -> LiveSession? {
+        guard let session = sessions[view], session.sessionID == thread, session.canFork else { return nil }
+        return session
     }
 
     private struct Configuration: Decodable {

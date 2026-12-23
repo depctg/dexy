@@ -145,9 +145,10 @@ function App() {
   } = useChat()
   const { updateReady, appStatus } = useAppUpdate(ready)
   const picker = useRef<HTMLInputElement>(null)
-  const [btw, setBtw] = useState<{ target: string; thread: string }>()
+  // Keep the originating view fixed even when the parent reconnects in the background.
+  const [btw, setBtw] = useState<{ target: string; thread: string; forkSource: string }>()
   const [btwError, setBtwError] = useState("")
-  const side = useSideChat("btw", btw?.target, btw?.thread)
+  const side = useSideChat("btw", btw?.target, btw?.thread, btw?.forkSource)
   const failure = side.error || side.state?.issue
   const session = btw ? side.state : mainSession
   const rows = btw ? side.rows || [] : mainRows
@@ -340,13 +341,13 @@ function App() {
     !actions.locked &&
     !empty &&
     !forking
-  const canBtw = canFork
+  const forkSource = canFork && session?.forkSource
   function openBtw() {
-    if (!canBtw || !session?.id || !target) return
+    if (!forkSource || !session?.id || !target) return
     setPreview(undefined)
     setSearch(false)
     setBtwError("")
-    setBtw({ target: target.id, thread: session.id })
+    setBtw({ target: target.id, thread: session.id, forkSource })
   }
   function welcome() {
     if (btw) return failure ? "BTW unavailable" : session?.connected ? "Ask a side question" : "Opening BTW…"
@@ -367,7 +368,7 @@ function App() {
   }
   const filesOpen = files && !file && !empty
   const menuActions = [
-    { icon: MessageCircleQuestionMark, label: "BTW", action: openBtw, disabled: !canBtw },
+    { icon: MessageCircleQuestionMark, label: "BTW", action: openBtw, disabled: !forkSource },
     { icon: ListFilter, label: "Outputs and sources", action: toggleFiles, active: filesOpen, hidden: empty },
     {
       icon: alert ? BellRing : Bell,

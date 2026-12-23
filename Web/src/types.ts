@@ -29,6 +29,7 @@ export type Session = {
   canStop: boolean
   idle: boolean
   features: string[]
+  forkSource?: string
   model?: string
   provider?: string
   effort?: string

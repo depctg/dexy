@@ -6,7 +6,7 @@ type SideChat = { thread: string; state?: Session; rows: Row[]; error?: string }
 
 // Side conversations have their own socket. They never replace the main
 // chat's selection, draft, pending interactions or reconnect target.
-export function useSideChat(mode: "observe" | "btw", target?: string, thread?: string) {
+export function useSideChat(mode: "observe" | "btw", target?: string, thread?: string, forkSource?: string) {
   const [data, setData] = useState<SideChat>()
   const [attempt, setAttempt] = useState(0)
   const connection = useRef<Connection | null>(null)
@@ -39,7 +39,13 @@ export function useSideChat(mode: "observe" | "btw", target?: string, thread?: s
           await client.call("select", { target })
           if (connection.current !== client) return
           if (mode === "observe") await client.call("observe", { thread })
-          else await client.call("fork", { thread, temporary: true, fold: localStorage.fold === "true" })
+          else
+            await client.call("fork", {
+              thread,
+              forkSource,
+              temporary: true,
+              fold: localStorage.fold === "true",
+            })
         } catch (e) {
           failed((e as Error).message)
         }
@@ -51,7 +57,7 @@ export function useSideChat(mode: "observe" | "btw", target?: string, thread?: s
       connection.current = null
       client.ws.close()
     }
-  }, [mode, target, thread, attempt])
+  }, [mode, target, thread, forkSource, attempt])
   const current = data?.thread === thread ? data : undefined
   const destination = mode === "observe" ? thread : current?.state?.id
   const call = useCallback<Call>(

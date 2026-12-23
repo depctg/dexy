@@ -28,6 +28,7 @@ async function chat(page: Page) {
             turn,
             commands: [],
             features: ["fork", "attachments", "files", "steer"],
+            forkSource: id === "parent" ? "source-" + socket : undefined,
           },
           rows: text ? [{ id: "row", role: "user", message: { kind: "text", text } }] : [],
         }),
@@ -141,7 +142,7 @@ test("BTW stays separate while the main turn finishes and never reconnects a tem
   }
   expect(mock.requests.filter((r) => r.socket === 1)).toMatchObject([
     { op: "select", target: "workspace" },
-    { op: "fork", thread: "parent", temporary: true },
+    { op: "fork", thread: "parent", forkSource: "source-0", temporary: true },
     { op: "send", thread: "side", value: "First", files: [] },
     { op: "send", thread: "side", value: "Follow-up", files: [] },
   ])
@@ -180,4 +181,77 @@ test("Leaving BTW from the sidebar keeps the hidden parent draft and file", asyn
   await button(page, "Original").click()
   await expect(message(page)).toHaveValue("Parent draft")
   await expect(button(page, "Remove draft.txt")).toBeVisible()
+})
+
+test("reconnecting the parent leaves its existing BTW socket and draft alone", async ({ page }) => {
+  const mock = await chat(page)
+  await button(page, "Chat menu").click()
+  await button(page, "BTW").click()
+  await expect(page.getByText("Temporary chat")).toBeVisible()
+  await message(page).fill("Draft in the side chat")
+  await mock.sockets[0].close()
+  await expect.poll(() => mock.requests.some((r) => r.socket === 2 && r.op === "open")).toBe(true)
+  await expect(message(page)).toHaveValue("Draft in the side chat")
+  await button(page, "Send").click()
+  await expect(page.getByText("Answered Draft in the side chat")).toBeVisible()
+  expect(mock.requests.filter((r) => r.op === "fork")).toHaveLength(1)
+  expect(mock.requests.find((r) => r.op === "send")).toMatchObject({ socket: 1, thread: "side" })
+})
+
+test("BTW uses the originating window’s unsent settings and rejects a stale view of the same thread", async ({
+  page,
+  context,
+  isMobile,
+}) => {
+  test.skip(!!isMobile)
+  const other = await context.newPage()
+  const title = "Two views " + Date.now()
+  const send = async (owner: Page, text: string) => {
+    await message(owner).fill(text)
+    await button(owner, "Send").click()
+  }
+  const openBtw = async (owner: Page) => {
+    await button(owner, "Chat menu").click()
+    await button(owner, "BTW").click()
+  }
+  // Replay the first window's original handle after closing and reopening its parent.
+  let original: string | undefined
+  await page.routeWebSocket("**/ws", (ws) => {
+    const server = ws.connectToServer()
+    ws.onMessage((raw) => {
+      const request = JSON.parse(String(raw))
+      if (request.op === "fork" && request.temporary) {
+        if (original) return server.send(JSON.stringify({ ...request, forkSource: original }))
+        original = request.forkSource
+      }
+      server.send(raw)
+    })
+  })
+  await page.goto("/")
+  await send(page, title)
+  await expect(page.locator(".final")).toBeVisible()
+  await other.goto("/")
+  await button(other, title).click()
+  await expect(button(other, "Fork")).toBeEnabled()
+  await send(page, "/model")
+  await page.getByRole("combobox", { name: "Model" }).selectOption("dexy-fixture-alternate")
+  await page.getByRole("combobox", { name: "Reasoning effort" }).selectOption("medium")
+  await button(page, "Close").click()
+  for (const [owner, selection] of [
+    [page, "alternate at medium"],
+    [other, "primary at high"],
+  ] as const) {
+    await openBtw(owner)
+    await expect(owner.getByText("Temporary chat")).toBeVisible()
+    await send(owner, "Dexy selection fixture")
+    await expect(owner.locator(".final")).toContainText("Selected dexy-fixture-" + selection)
+    await button(owner, "← Original chat").click()
+  }
+  expect(original).toBeTruthy()
+  await button(page, "New chat").click()
+  await expect(page.locator(".welcome")).toBeVisible()
+  await button(page, title).click()
+  await expect(button(page, "Fork")).toBeEnabled()
+  await openBtw(page)
+  await expect(page.getByRole("alert")).toContainText("session changed")
 })
