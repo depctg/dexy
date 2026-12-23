@@ -62,9 +62,6 @@
     pointer-events: none;
     padding: 0;
   }
-  .chat-toolbar {
-    display: contents;
-  }
   .top > *,
   .chat-toolbar > * {
     pointer-events: auto;
@@ -105,8 +102,6 @@
     position: absolute;
     left: 50%;
     transform: translateX(-50%);
-    display: flex;
-    gap: 6px;
   }
   .top > :where(.title:not(.titled)) {
     display: none;
@@ -114,24 +109,24 @@
   .top:has(.titled) .chat-actions {
     position: static;
     transform: none;
-    order: 1;
-    flex: none;
   }
   .top .titled {
     flex: 1;
     font-weight: 500;
   }
-  .more-menu {
-    width: min(265px, 88vw);
+  .more-menu > button,
+  .agents > button,
+  .agent-heading button {
+    min-height: 44px;
   }
   .top:has(+ .content .find) {
     display: none;
   }
+  .chat:has(> .banner, > .agent-heading) {
+    padding-top: var(--header-space);
+  }
   .chat:has(.find) {
     padding-top: max(12px, var(--top));
-  }
-  .chat:has(> .banner) {
-    padding-top: var(--header-space);
   }
   .chat > .banner {
     width: calc(100% - 2 * var(--gutter));
@@ -142,13 +137,14 @@
     padding-bottom: var(--gutter);
   }
   .find ~ .scroll .transcript,
+  .agent-heading ~ .scroll .transcript,
   .banner ~ .scroll .transcript {
     padding-top: 8px;
   }
   .scroll {
     scroll-padding-block: calc(var(--top-gap) + var(--control)) var(--compact-gutter);
   }
-  .chat:not(:has(.find, .banner)) .scroll {
+  .chat:not(:has(.find, .banner, .agent-heading)) .scroll {
     mask-image: linear-gradient(transparent, black var(--header-space));
   }
   article {
@@ -468,7 +464,7 @@
 
   /* The open navigation surface keeps the conversation visible through glass. */
   nav,
-  .files,
+  .chat-side,
   .scrim {
     position: fixed;
     inset: 0;
@@ -476,7 +472,8 @@
     max-height: 100%;
     width: auto;
   }
-  .files {
+  .chat-side {
+    background: var(--bg);
     inset-inline: auto var(--right);
     width: min(24rem, 100% - var(--left) - var(--right) - var(--gutter));
     margin: 0;
@@ -512,6 +509,7 @@
     filter: blur(24px) brightness(0.88);
   }
   nav:not([hidden]) + main .top,
+  .top[inert],
   nav[hidden] .nav-actions {
     opacity: 0;
   }
@@ -795,7 +793,6 @@
       .chat-actions {
         position: static;
         transform: none;
-        margin-inline-start: auto;
       }
     }
   }

@@ -15,10 +15,8 @@ const setVisible = (p: Page, height: number, top: number) =>
   )
 
 async function settings(p: Page) {
-  if (await button(p, "Chat menu").count()) {
-    await button(p, "Chat menu").click()
-    await button(p, "Settings").click()
-  } else await p.locator(".title").click()
+  await button(p, "Chat menu").click()
+  await button(p, "Settings").click()
 }
 async function send(p: Page, message: string) {
   await p.getByLabel("Message", { exact: true }).fill(message)
@@ -88,11 +86,22 @@ test("file previews and folding preserve the chat", async ({ page: p, isMobile }
   await expect(
     p.locator(".scroll").evaluate((el) => el.scrollWidth - el.clientWidth),
   ).resolves.toBeLessThanOrEqual(1)
-  if (isMobile) await button(p, "Chat menu").click()
   await button(p, "Find in chat").click()
   await p.getByPlaceholder("Find in chat").fill("fixture PDF")
   await expect(p.locator("article.hit")).toContainText("fixture PDF")
   await button(p, "Close search").click()
+})
+
+test("Fork and Find stay outside the chat menu and New chat stays in the sidebar", async ({ page: p }) => {
+  const group = p.getByRole("group", { name: "Chat actions" })
+  await expect(group.getByRole("button")).toHaveCount(3)
+  for (const name of ["Fork", "Find in chat", "Chat menu"])
+    await expect(group.getByRole("button", { name })).toBeInViewport({ ratio: 1 })
+  await expect(p.locator("main").getByRole("button", { name: "New chat" })).toHaveCount(0)
+  await button(p, "Chat menu").click()
+  const menu = p.getByRole("dialog", { name: "Chat menu" })
+  await expect(menu.getByRole("button", { name: "BTW" })).toBeVisible()
+  await expect(menu.getByRole("button", { name: /Fork|Find in chat|New chat/ })).toHaveCount(0)
 })
 
 test("desktop chat actions stay available between two open panes", async ({ page: p, isMobile }) => {
@@ -103,8 +112,9 @@ test("desktop chat actions stay available between two open panes", async ({ page
   await button(p, "Open sidebar").click()
   await expect(p.getByLabel("File preview")).toBeVisible()
   await expect(button(p, "Close sidebar")).toBeVisible()
+  for (const action of ["Fork", "Find in chat"]) await expect(button(p, action)).toBeInViewport({ ratio: 1 })
   await button(p, "Chat menu").click()
-  for (const action of ["Find in chat", "Notify when finished", "Share chat", "Outputs and sources"])
+  for (const action of ["BTW", "Notify when finished", "Share chat", "Outputs and sources"])
     await expect(button(p, action)).toBeInViewport({ ratio: 1 })
   await button(p, "Outputs and sources").click()
   await button(p, "Close outputs").click()
@@ -121,7 +131,7 @@ test("menus and sheets follow changing safe areas and the visible viewport", asy
   const side = 466 - 84
   const rightEdge = async (selector: string) =>
     p.locator(selector).evaluate((el) => el.getBoundingClientRect().right)
-  for (const name of ["Open sidebar", "New chat", "Chat menu"]) {
+  for (const name of ["Open sidebar", "Fork", "Find in chat", "Chat menu"]) {
     await expect(button(p, name)).toBeInViewport({ ratio: 1 })
     expect((await button(p, name).boundingBox())!.x).toBeGreaterThanOrEqual(side)
   }
@@ -383,7 +393,8 @@ test("sidebar return and chat taps preserve the current draft", async ({ page: p
   const message = p.getByLabel("Message", { exact: true })
   await send(p, title)
   await expect(p.locator(".final")).toBeVisible()
-  await button(p, "New chat").tap()
+  await menu.tap()
+  await item("New chat").tap()
   await expect(p.locator(".welcome")).toBeVisible()
   await menu.tap()
   await item(title).tap()
@@ -409,6 +420,7 @@ test("reading a chat preserves Recents until a new user message", async ({ page:
   }
   await send(p, first)
   await expect(p.locator(".final")).toBeVisible()
+  if (isMobile) await button(p, "Open sidebar").click()
   await button(p, "New chat").click()
   await expect(p.locator(".welcome")).toBeVisible()
   await send(p, second)
@@ -429,6 +441,7 @@ test("chat options rename saved chats without changing the active draft", async 
   const renamed = (title: string) => p.locator("nav").getByRole("button", { name: "Renamed " + title, exact: true })
   await send(p, other)
   await expect(p.locator(".final")).toBeVisible()
+  if (isMobile) await button(p, "Open sidebar").click()
   await button(p, "New chat").click()
   await expect(p.locator(".welcome")).toBeVisible()
   await send(p, active)
@@ -968,9 +981,11 @@ test("a draft reflows across desktop and compact layouts without reconnecting", 
   await chat.fill(draft)
   await p.setViewportSize({ width: 1080, height: 820 })
   await expect(files).toBeHidden()
+  await button(p, "Chat menu").click()
   await button(p, "Outputs and sources").click()
   await expect(files).toBeVisible()
   await p.setViewportSize({ width: 1400, height: 820 })
+  await button(p, "Chat menu").click()
   await button(p, "Outputs and sources").click()
   await p.setViewportSize({ width: 1080, height: 820 })
   await p.setViewportSize({ width: 1400, height: 820 })
@@ -994,7 +1009,7 @@ test("a draft reflows across desktop and compact layouts without reconnecting", 
   expect(connections).toBe(0)
 })
 
-test("copy and share offer selectable text without secure browser APIs", async ({ page: p, isMobile }) => {
+test("copy and share offer selectable text without secure browser APIs", async ({ page: p }) => {
   await p.evaluate(() => {
     Object.defineProperties(navigator, { clipboard: { value: undefined }, share: { value: undefined } })
   })
@@ -1015,7 +1030,7 @@ test("copy and share offer selectable text without secure browser APIs", async (
   await button(p, "Copy reply").click()
   await expect(selection).toHaveValue(/print\(42\)/)
   await button(p, "Close").click()
-  if (isMobile) await button(p, "Chat menu").click()
+  await button(p, "Chat menu").click()
   await button(p, "Share chat").click()
   await expect(selection).toHaveValue(/Dexy rich text fixture/)
   await p.mouse.click(3, 3)
@@ -1100,7 +1115,7 @@ test("a late archive response leaves a newer chat and draft intact", async ({ pa
   await button(p, "Options for " + title).click()
   await button(p, "Archive").click()
   await expect.poll(() => !!release).toBe(true)
-  await button(p, "New chat").first().click()
+  await button(p, "New chat").click()
   const input = p.getByLabel("Message", { exact: true })
   await input.fill("Draft in the new chat")
   await expect(button(p, "Send")).toBeEnabled()
@@ -1110,7 +1125,7 @@ test("a late archive response leaves a newer chat and draft intact", async ({ pa
   await expect(button(p, "Send")).toBeEnabled()
 })
 
-test("the working bar counts active subagents and the desktop list opens read-only conversations", async ({
+test("the working bar counts active subagents and Outputs opens read-only conversations", async ({
   page: p,
   isMobile,
 }) => {
@@ -1179,31 +1194,49 @@ test("the working bar counts active subagents and the desktop list opens read-on
   await p.reload()
   const agents = p.getByRole("complementary", { name: "Agents" })
   const count = p.locator(".work").getByRole("img", { name: "1 active subagent" })
-  await expect(count).toBeVisible()
-  if (isMobile) {
-    await button(p, "Chat menu").click()
-    await button(p, "Outputs and sources").click()
+  async function showAgents() {
+    if (isMobile) {
+      await button(p, "Chat menu").click()
+      await button(p, "Outputs and sources").click()
+    }
     await expect(p.locator(".files")).toBeVisible()
-    await expect(agents).toHaveCount(0)
-    finish!()
-    await expect(count).toHaveCount(0)
-    return
+    await expect(agents).toBeInViewport()
   }
-  await expect(agents).toBeVisible()
+  async function select(name: RegExp) {
+    await agents.getByRole("button", { name }).click()
+    if (isMobile) await expect(p.locator(".chat-side")).toBeHidden()
+  }
+  await expect(count).toBeVisible()
   const input = p.getByLabel("Message", { exact: true })
   await input.fill("Keep this draft")
-  await agents.getByRole("button", { name: /reviewer/ }).click()
+  await input.blur()
+  const note = { name: "draft.txt", mimeType: "text/plain", buffer: Buffer.from("Draft attachment") }
+  await p.locator("input[type=file]").setInputFiles(note)
+  await expect(p.locator(".attached-file")).toHaveText(note.name)
+  await showAgents()
+  await expect(agents.getByRole("button", { name: /Main agent/ })).toHaveAttribute("aria-pressed", "true")
+  await select(/reviewer/)
   await expect(p.getByText("Child response")).toBeVisible()
   await expect(input).toBeHidden()
+  await expect(button(p, "Fork")).toBeDisabled()
+  const back = button(p, "← Main agent")
+  await expect(back).toBeInViewport({ ratio: 1 })
+  const top = (await p.locator(".top").boundingBox())!
+  expect((await back.boundingBox())!.y).toBeGreaterThanOrEqual(top.y + top.height)
   finish!()
-  await expect(agents.getByRole("button", { name: /reviewer.*completed/i })).toBeVisible()
-  await agents.getByRole("button", { name: /research/ }).click()
+  await showAgents()
+  const reviewer = agents.getByRole("button", { name: /reviewer.*completed/i })
+  await expect(reviewer).toHaveAttribute("aria-pressed", "true")
+  await select(/research/)
   await expect(p.getByText("Research finished")).toBeVisible()
-  await expect(p.getByText("Main thread")).toHaveCount(0)
-  await agents.getByRole("button", { name: /Main agent/ }).click()
+  await expect(p.locator(".chat").getByText("Main thread")).toHaveCount(0)
+  await showAgents()
+  await select(/Main agent/)
   await expect(input).toHaveValue("Keep this draft")
+  await expect(p.locator(".attached-file")).toHaveText(note.name)
   await expect(count).toHaveCount(0)
-  await agents.getByRole("button", { name: /reviewer/ }).click()
+  await showAgents()
+  await select(/reviewer/)
   const childFile = p.locator(".chat").getByRole("button", { name: "Child notes" })
   await childFile.click()
   await expect(p.locator(".preview-body")).toContainText("Child file")
@@ -1214,16 +1247,24 @@ test("the working bar counts active subagents and the desktop list opens read-on
   await expect(p.getByLabel("File preview")).toHaveCount(0)
   await childFile.click()
   await expect(p.locator(".preview-body")).toContainText("Child file")
-  const wide = p.viewportSize()!
-  await p.setViewportSize({ width: 466, height: 678 })
-  await expect(p.getByLabel("File preview")).toHaveCount(0)
-  await expect(input).toHaveValue("Keep this draft")
+  const original = p.viewportSize()!
+  for (const [width, height] of [
+    [466, 678],
+    [669, 951],
+    [951, 669],
+    [466, 678],
+  ]) {
+    await p.setViewportSize({ width, height })
+    await expect(p.locator(".preview-body")).toContainText("Child file")
+  }
   expect(previews).toEqual(["child", "child"])
-  await p.setViewportSize(wide)
-  await agents.getByRole("button", { name: /reviewer/ }).click()
-  await button(p, "Close outputs").click()
-  await button(p, "← Main agent").click()
+  await button(p, "Close").click()
+  await expect(childFile).toBeVisible()
+  await p.setViewportSize(original)
+  if (!isMobile) await button(p, "Close outputs").click()
+  await back.click()
   await expect(input).toHaveValue("Keep this draft")
+  await expect(p.locator(".attached-file")).toHaveText(note.name)
 })
 
 test("subagent events show their status and update open details in place", async ({ page: p }) => {
