@@ -376,7 +376,7 @@ Highlight completed end-of-turn replies. Show their elapsed work and completion 
 
 When Fold Completed Turn Activities is enabled, show one collapsed disclosure per ended turn with activity. Keep user messages and the final reply visible, and let search open matching activity. Leave ongoing turns expanded so readers can follow progress and act on requests.
 
-Show plain text as Codex streams. Apply the full Markdown renderer, including math and file previews, when the item completes.
+Roxy renders Markdown as the assistant reply arrives. The native iOS app shows plain text while streaming and applies Markdown, math and file previews when the item completes.
 
 When the server confirms an interruption, format the last assistant reply as the final reply and show the interruption and turn timing with it. Keep a device-local copy of interrupted streaming text so reopening can restore it when the server omits it. Use a standalone interruption marker for turns without reply text.
 

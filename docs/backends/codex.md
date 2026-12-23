@@ -64,7 +64,7 @@ Codex can omit an unfinished assistant item from saved history after Stop. Dexy 
 | Backend message | App presentation |
 | --- | --- |
 | `item/completed` with `userMessage` | Full-width user text when all content parts are text |
-| `item/agentMessage/delta` and `agentMessage` | Plain text while streaming, with Markdown, math, links, and previews applied on item completion |
+| `item/agentMessage/delta` and `agentMessage` | Roxy renders the accumulated Markdown on each transcript update. Native iOS streams plain text and formats the completed item with Markdown, math, links and previews |
 | `item/reasoning/summaryTextDelta`, `reasoning`, and `sleep` | Timed block for the latest adjacent summaries and waits, attached to the immediate agent reply |
 | `item/started`, `item/commandExecution/outputDelta`, and completed command items | One Run row per command item, updated in place with status and output. The collapsed header shortens the command. The expanded row shows the full command, output, and exit code when available |
 | `fileChange` items, `item/fileChange/patchUpdated`, and `item/fileChange/outputDelta` | One expandable File Edits row for adjacent changes in a turn, with status and changed-line counts. The expanded row shows each patch and its output |

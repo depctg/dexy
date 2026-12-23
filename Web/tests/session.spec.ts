@@ -195,7 +195,7 @@ test("model, reasoning, directory, command and interruption", async ({ page: p }
   await expect(directory).toHaveValue(path + "/alternate")
   await button(p, "Close").click()
   await send(p, "Dexy composer hold for stop")
-  await expect(p.getByText("**Interrupted reply** with details.", { exact: true })).toBeVisible()
+  await expect(p.locator(".activity .prose strong")).toHaveText("Interrupted reply")
   await expect(button(p, "Stop")).toBeEnabled()
   const message = p.getByLabel("Message", { exact: true })
   await message.fill("One more thing")
@@ -559,6 +559,39 @@ test("installable app shell cold starts offline and retains unsent work", async 
   await expect(button(p, "Send")).toBeEnabled()
   await expect(p.getByLabel("Message", { exact: true })).toHaveValue("Saved in memory")
   await expect(p.locator(".user")).toHaveCount(0)
+})
+
+test("streaming replies render Markdown as a code block grows", async ({ page: p }) => {
+  const line = String.raw`print("\(literal\)")` + " # ".repeat(300)
+  const start = "**Example**\n\n```python\n" + line
+  let update: ((text: string, final?: boolean) => void) | undefined
+  await p.routeWebSocket("**/ws", (ws) => {
+    const backend = ws.connectToServer()
+    backend.onMessage((raw) => {
+      const packet = JSON.parse(String(raw))
+      if (packet.event === "state" && packet.state.connected) {
+        if (update) return
+        update = (text, final = false) => {
+          const message = { kind: final ? "markdown" : "stream", text }
+          const rows = [{ id: "answer", role: "assistant", final, message }]
+          ws.send(JSON.stringify({ ...packet, reset: true, rows }))
+        }
+        update(start)
+      } else ws.send(raw)
+    })
+  })
+  await p.reload()
+  await expect(p.locator(".activity strong")).toHaveText("Example")
+  const code = p.locator("article pre")
+  await expect(code).toContainText(String.raw`print("\(literal\)")`)
+  await code.evaluate((el) => (el.scrollLeft = 50))
+  const more = start + "\nprint(42)"
+  update!(more)
+  await expect(code).toContainText("print(42)")
+  expect(await code.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0)
+  update!(more + "\n```\n\n[Done](https://example.com/)", true)
+  await expect(p.locator(".final a")).toHaveAttribute("href", "https://example.com/")
+  await expect(code).toHaveCount(1)
 })
 
 test("formatted replies include math, tables, links and code", async ({ page: p, isMobile }) => {

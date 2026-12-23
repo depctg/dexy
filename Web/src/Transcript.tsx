@@ -26,7 +26,7 @@ import {
   UsersRound,
   X,
 } from "lucide-react"
-import Markdown from "react-markdown"
+import Markdown, { type Components } from "react-markdown"
 import remarkGfm from "remark-gfm"
 import remarkMath from "remark-math"
 import rehypeKatex from "rehype-katex"
@@ -90,10 +90,29 @@ function Link({ url, children }: { url?: string; children: ReactNode }) {
     </button>
   )
 }
+// Keep code blocks and tables mounted as the reply grows so they retain their scroll position.
+const markdownComponents: Components = {
+  a: ({ href, children }) => <Link url={href}>{children}</Link>,
+  img: ({ src, alt }) => <Link url={typeof src === "string" ? src : undefined}>{alt || "Image"}</Link>,
+  table: ({ children }) => (
+    <div className="table">
+      <table>{children}</table>
+    </div>
+  ),
+  pre: ({ children }) => <>{children}</>,
+  code: ({ children, className, node }) => {
+    const lang = className?.match(/language-([^ ]+)/)?.[1]
+    return lang || node?.position?.start.line !== node?.position?.end.line ? (
+      <Code text={String(children).trimEnd()} lang={lang} />
+    ) : (
+      <code>{children}</code>
+    )
+  },
+}
 export const RichText = memo(function RichText({ text }: { text: string }) {
   // Leave escaped delimiters inside code spans and fenced blocks intact.
   const source = text.replace(
-    /(```[\s\S]*?```|`[^`]*`)|\\\[([\s\S]*?)\\\]|\\\((.+?)\\\)/g,
+    /(```[\s\S]*?(?:```|$)|`[^`]*`)|\\\[([\s\S]*?)\\\]|\\\((.+?)\\\)/g,
     (_, code, block, inline) => code ?? (block != null ? "\n$$\n" + block + "\n$$\n" : "$" + inline + "$"),
   )
   return (
@@ -103,26 +122,7 @@ export const RichText = memo(function RichText({ text }: { text: string }) {
         remarkPlugins={[remarkGfm, remarkMath]}
         rehypePlugins={[[rehypeKatex, { trust: false, maxExpand: 500, maxSize: 20 }]]}
         urlTransform={(url) => url}
-        components={{
-          a: ({ href, children }) => <Link url={href}>{children}</Link>,
-          img: ({ src, alt }) => (
-            <Link url={typeof src === "string" ? src : undefined}>{alt || "Image"}</Link>
-          ),
-          table: ({ children }) => (
-            <div className="table">
-              <table>{children}</table>
-            </div>
-          ),
-          pre: ({ children }) => <>{children}</>,
-          code: ({ children, className, node }) => {
-            const lang = className?.match(/language-([^ ]+)/)?.[1]
-            return lang || node?.position?.start.line !== node?.position?.end.line ? (
-              <Code text={String(children).trimEnd()} lang={lang} />
-            ) : (
-              <code>{children}</code>
-            )
-          },
-        }}
+        components={markdownComponents}
       >
         {source}
       </Markdown>
@@ -234,10 +234,10 @@ function Block({ m }: { m: Message }): ReactNode {
   switch (m.kind) {
     case "group":
       return m.items.map((item, i) => <Block key={i} m={item} />)
+    case "stream":
     case "markdown":
       return <RichText text={m.text} />
     case "text":
-    case "stream":
       return <div className="plain">{m.text}</div>
     case "run":
       return (
