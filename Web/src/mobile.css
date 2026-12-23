@@ -236,6 +236,7 @@
   footer.column,
   footer.column.empty {
     /* Let the text row shrink first when the keyboard leaves little room. */
+    --input-size: 44px;
     display: flex;
     flex-direction: column;
     flex: none;
@@ -245,14 +246,14 @@
     max-height: calc(100% - var(--top));
   }
   footer .issue,
-  footer .work,
+  footer > .work,
   footer > small,
   footer > .pill {
     display: flex;
     background: var(--bg);
     margin-bottom: 6px;
   }
-  footer .work {
+  footer > .work {
     width: fit-content;
     margin-inline: auto;
     background: var(--glass);
@@ -268,7 +269,6 @@
 
   .composer {
     display: grid;
-    --input-size: 44px;
     grid-template-columns: var(--input-size) minmax(0, 1fr) var(--input-size);
     align-items: end;
     padding: 1px;
@@ -317,19 +317,47 @@
     background: var(--blue);
     color: white;
   }
-  footer > .workspace {
-    align-self: start;
+  /* In the folded composer the input remains the tap target under the timer. */
+  .composer-meta {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: absolute;
+    z-index: 1;
+    inset-inline: var(--input-size);
+    bottom: var(--bottom-gap);
+    min-height: calc(var(--input-size) + 2px);
+    pointer-events: none;
+  }
+  .composer-meta .work {
+    flex: none;
+    width: auto;
+    margin: 0;
+    padding: 0;
+    gap: 6px;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .composer-meta:has(.work) + .composer textarea::placeholder {
+    opacity: 0;
+  }
+  .composer-meta .workspace {
     min-height: 44px;
-    margin-block-end: 2px;
     margin-inline-start: calc(-1 * var(--compact-gutter));
     background: var(--bg);
     border-radius: 22px;
     display: none;
     font-size: 16px;
-    gap: 10px;
-    padding-inline: 15px;
+    gap: 6px;
+    padding-inline: 15px 8px;
     max-width: 100%;
     text-align: left;
+  }
+  @container conversation (max-width: 360px) {
+    .composer-meta .work {
+      font-size: 12px;
+      gap: 3px;
+    }
   }
   .tools .status-controls {
     display: none;
@@ -375,16 +403,17 @@
     }
   }
   footer:has(.composer) {
-    .work {
-      display: none;
-    }
     &:has(
       .composer[data-draft],
       .message:focus,
       .status-controls [aria-expanded="true"],
       .status-controls :focus-visible
     ) {
-      .work,
+      .composer-meta {
+        position: static;
+        justify-content: space-between;
+        pointer-events: auto;
+      }
       .workspace,
       .status-controls {
         display: flex;
@@ -399,6 +428,9 @@
         padding: 14px 14px 15px;
         grid-column: 1/-1;
         grid-row: 2;
+      }
+      textarea::placeholder {
+        opacity: 1;
       }
     }
   }
