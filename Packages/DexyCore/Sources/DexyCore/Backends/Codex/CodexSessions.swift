@@ -75,9 +75,11 @@ extension CodexBackend {
     public func manageSession(_ action: BackendSessionAction, id: String) async throws {
         struct Params: Encodable { let threadId: String }
         struct EmptyReply: Decodable {}
-        let method = switch action {
-        case .archive: "thread/archive"
-        case .delete: "thread/delete"
+        let method: String
+        switch action {
+        case .archive: method = "thread/archive"
+        case .delete: method = "thread/delete"
+        case let .rename(name): return try await run(.rename, argument: name, sessionID: id)
         }
         _ = try await connection.request(method, params: Params(threadId: id), as: EmptyReply.self)
     }

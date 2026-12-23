@@ -7,7 +7,7 @@ protocol SessionPlugin {
     var activeTurnID: String? { get }
     var activeTurnStartedAt: Date? { get }
     var awaitingTurnStart: String? { get }
-    var threadName: String? { get }
+    var threadName: String? { get set }
     var status: SessionStatus { get }
     var hasSavedItems: Bool { get }
     var oldestUnfinishedActivityID: String? { get }

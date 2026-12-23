@@ -14,6 +14,7 @@ struct SessionBrowser: View {
     @State private var query = ""
     @State private var searching = false
     @State private var actionNotice: ActionNotice?
+    @State private var newTitle = ""
     @State private var managing: Set<String> = []
 
     private var targets: [TargetServer] { archivedTarget.map { [$0] } ?? store.targets }
@@ -64,6 +65,12 @@ struct SessionBrowser: View {
             get: { actionNotice != nil }, set: { if !$0 { actionNotice = nil } }
         ), presenting: actionNotice) { notice in
             switch notice {
+            case let .rename(row):
+                let title = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+                TextField("Session name", text: $newTitle)
+                Button("Save") { manage(.rename(title), row: row) }
+                    .disabled(title.isEmpty || title == row.title)
+                Button("Cancel", role: .cancel) {}
             case let .confirmDeletion(row):
                 Button("Delete Permanently", role: .destructive) { manage(.delete, row: row) }
                 Button("Cancel", role: .cancel) {}
@@ -173,6 +180,13 @@ struct SessionBrowser: View {
                         Button { manage(.archive, row: row) } label: { Label("Archive", systemImage: "archivebox") }
                             .tint(.indigo)
                     }
+                    if !archived, capabilities.contains(.renameSessions) {
+                        Button {
+                            newTitle = row.title
+                            actionNotice = .rename(row)
+                        } label: { Label("Rename", systemImage: "pencil") }
+                            .tint(.blue)
+                    }
                 }
             }
     }
@@ -183,6 +197,7 @@ struct SessionBrowser: View {
             defer { managing.remove(row.id) }
             do {
                 try await store.manageSession(action, id: session.id, on: target)
+                if case .rename = action { return }
                 feeds[target.id]?.items.removeAll { $0.id == session.id }
             } catch {
                 actionNotice = .failed(error.localizedDescription)
@@ -301,11 +316,13 @@ struct SessionBrowser: View {
     }
 
     private enum ActionNotice {
+        case rename(SessionLink)
         case confirmDeletion(SessionLink)
         case failed(String)
 
         var title: String {
             switch self {
+            case .rename: "Rename Session"
             case .confirmDeletion: "Delete Session?"
             case .failed: "Couldn’t Update Session"
             }
@@ -313,6 +330,7 @@ struct SessionBrowser: View {
 
         var message: String {
             switch self {
+            case let .rename(row): "Enter a new name for this session on \(row.server)."
             case let .confirmDeletion(row): "Delete “\(row.title)” and its saved history from \(row.server)?"
             case let .failed(message): message
             }

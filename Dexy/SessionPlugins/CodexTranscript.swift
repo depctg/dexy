@@ -24,7 +24,7 @@ struct CodexTranscript: SessionPlugin {
         return min(history.startedAt(for: activeTurnID) ?? observed, observed)
     }
     private(set) var awaitingTurnStart: String?
-    private(set) var threadName: String?
+    var threadName: String?
     private(set) var status = SessionStatus()
 
     init(session: BackendSession? = nil, capabilities: BackendCapabilities = [], previews: [URL: AppPreview] = [:],

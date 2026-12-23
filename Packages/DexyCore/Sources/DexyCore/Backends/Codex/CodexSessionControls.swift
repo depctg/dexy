@@ -86,9 +86,11 @@ extension CodexBackend {
         case .compactContext:
             _ = try await connection.request("thread/compact/start", params: SessionParams(threadId: sessionID), as: EmptyReply.self)
         case .rename:
-            guard let argument, !argument.isEmpty else { throw BackendContentError.missingCommandArgument }
+            guard let name = argument?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else {
+                throw BackendContentError.missingCommandArgument
+            }
             struct Params: Encodable { let threadId: String; let name: String }
-            _ = try await connection.request("thread/name/set", params: Params(threadId: sessionID, name: argument), as: EmptyReply.self)
+            _ = try await connection.request("thread/name/set", params: Params(threadId: sessionID, name: name), as: EmptyReply.self)
         case .review:
             struct Target: Encodable { let type: String; let instructions: String? }
             struct Params: Encodable { let threadId: String; let target: Target }

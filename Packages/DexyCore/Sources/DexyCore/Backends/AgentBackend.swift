@@ -80,9 +80,10 @@ public struct BackendCapabilities: OptionSet, Sendable {
     public static let workingDirectory = Self(rawValue: 1 << 10)
     public static let permissionProfiles = Self(rawValue: 1 << 11)
     public static let fileAttachments = Self(rawValue: 1 << 12)
+    public static let renameSessions = Self(rawValue: 1 << 13)
 }
 
-public enum BackendSessionAction: Sendable { case archive, delete }
+public enum BackendSessionAction: Sendable { case archive, delete, rename(String) }
 
 public enum BackendKind: String, Codable, CaseIterable, Sendable {
     case codex

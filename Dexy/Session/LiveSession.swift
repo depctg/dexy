@@ -397,6 +397,12 @@ final class LiveSession {
         }
     }
 
+    // The server can acknowledge a rename without notifying this session's socket.
+    func confirmRename(_ name: String) {
+        transcript.threadName = name
+        stagedTranscript?.threadName = name
+    }
+
     func send() async {
         guard let backend, let thread, canSend else { return }
         if let command = draftCommand {
@@ -498,7 +504,11 @@ final class LiveSession {
                 try await backend.updateSession(.interactionMode(mode, model: model, reasoningEffort: transcript.status.reasoningEffort),
                                                 sessionID: thread.id)
             } else {
+                let previousTitle = title
                 try await backend.run(command.operation, argument: argument, sessionID: thread.id)
+                if command.operation == .rename, let argument, isCurrent(id), previousTitle == title {
+                    confirmRename(argument)
+                }
             }
             if isCurrent(id), draft == text { draft = "" }
         } catch {
