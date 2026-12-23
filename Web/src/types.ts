@@ -9,7 +9,9 @@ export type Thread = {
 }
 export type Model = { id: string; name: string; efforts: string[]; defaultEffort?: string }
 export type Profile = { id: string; description?: string; allowed: boolean }
+export type Agent = { id: string; name: string; status: string; hasThread: boolean }
 export type Session = {
+  agents?: Agent[]
   id?: string
   title: string
   archived: boolean
@@ -83,7 +85,15 @@ export type Message =
     }
   | { kind: "reasoning"; steps: string[]; running: boolean; start?: number; duration?: number }
   | { kind: "edits"; batches: { changes: Change[]; output?: string; status: string }[] }
-  | { kind: "detail"; title: string; category: string; summary?: string; status?: string; body?: Message }
+  | {
+      kind: "detail"
+      title: string
+      category: string
+      agentIDs?: string[]
+      summary?: string
+      status?: string
+      body?: Message
+    }
   | { kind: "plan"; title: string; text?: string; steps: { title: string; state: string }[] }
   | {
       kind: "approval"
@@ -117,6 +127,7 @@ type Results = {
 export type Operation =
   | keyof Results
   | "open"
+  | "observe"
   | "close"
   | "retry"
   | "earlier"

@@ -326,19 +326,30 @@ main,
   flex: 1;
   min-height: 0;
 }
-.files {
+.chat-side {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
   width: clamp(248px, 20.7vw, 302px);
   margin: 8px 8px 8px var(--gutter);
-  align-self: start;
-  padding: 9px 11px;
   flex: none;
+}
+[data-compact] .chat-side {
+  display: contents;
+}
+.files,
+.agents {
+  padding: 9px 11px;
   background: var(--tint);
   border-radius: 17px;
   font-size: 14px;
   color: var(--sub);
-  max-height: calc(100% - 16px);
   overflow-y: auto;
 }
+.chat-side:has(.agents) > aside {
+  min-height: min(90px, 40%);
+}
+.agents > button,
 .files > button,
 .file-label {
   display: flex;
@@ -355,11 +366,37 @@ main,
 .files > small {
   padding: 4px 10px;
 }
+.agents button[aria-pressed="true"],
+.agents button:hover,
 .files button:hover:not(:disabled) {
   background: color-mix(in srgb, var(--sub) 10%, transparent);
 }
-.files button small {
+.files button small,
+.agents button small {
   margin-left: auto;
+}
+.agents button small {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  text-transform: capitalize;
+}
+.agent-heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px;
+  font-size: 14px;
+}
+.agent-heading button,
+.agent-heading small {
+  flex: none;
+}
+.agent-heading button {
+  color: var(--accent);
+}
+.chat[data-observing] > footer {
+  display: none;
 }
 .pink {
   color: #f2519d;

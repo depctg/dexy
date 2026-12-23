@@ -1028,6 +1028,89 @@ test("a late archive response leaves a newer chat and draft intact", async ({ pa
   await expect(button(p, "Send")).toBeEnabled()
 })
 
+test("the agent list opens a read-only conversation while the PWA only counts active agents", async ({
+  page: p,
+  isMobile,
+}) => {
+  let finish: () => void
+  let subagent = false
+  await p.routeWebSocket("**/ws", (ws) => {
+    if (subagent) {
+      ws.onMessage((raw) => {
+        const { id, op, thread } = JSON.parse(String(raw))
+        if (op === "observe" && thread === "child") {
+          ws.send(
+            JSON.stringify({
+              event: "state",
+              reset: true,
+              state: { id: "child", connected: true, readOnly: true },
+              rows: [{ id: "reply", message: { kind: "text", text: "Child response" } }],
+            }),
+          )
+        }
+        ws.send(JSON.stringify({ id, result: {} }))
+      })
+      return
+    }
+    subagent = true
+    const backend = ws.connectToServer()
+    backend.onMessage((raw) => {
+      const packet = JSON.parse(String(raw))
+      if (packet.event === "state" && packet.state.connected) {
+        packet.state.turn = "working"
+        packet.state.agents = [
+          { id: "child", name: "reviewer", status: "running", hasThread: true },
+          { id: "saved", name: "research", status: "completed", hasThread: false },
+        ]
+        packet.reset = true
+        packet.rows = [
+          { id: "prompt", role: "user", message: { kind: "text", text: "Main thread" } },
+          {
+            id: "event",
+            message: { kind: "detail", category: "agent", title: "Research finished", agentIDs: ["saved"] },
+          },
+        ]
+        finish = () => {
+          packet.state.agents[0].status = "completed"
+          ws.send(JSON.stringify(packet))
+        }
+      }
+      ws.send(JSON.stringify(packet))
+    })
+  })
+  await p.reload()
+  const agents = p.getByRole("complementary", { name: "Agents" })
+  const count = p.getByRole("img", { name: "1 active subagent" })
+  if (isMobile) {
+    await expect(count).toBeVisible()
+    await button(p, "Chat menu").click()
+    await button(p, "Outputs and sources").click()
+    await expect(p.locator(".files")).toBeVisible()
+    await expect(agents).toHaveCount(0)
+    finish!()
+    await expect(count).toHaveCount(0)
+    return
+  }
+  await expect(agents).toBeVisible()
+  await expect(count).toHaveCount(0)
+  const input = p.getByLabel("Message", { exact: true })
+  await input.fill("Keep this draft")
+  await agents.getByRole("button", { name: /reviewer/ }).click()
+  await expect(p.getByText("Child response")).toBeVisible()
+  await expect(input).toBeHidden()
+  finish!()
+  await expect(agents.getByRole("button", { name: /reviewer.*completed/i })).toBeVisible()
+  await agents.getByRole("button", { name: /research/ }).click()
+  await expect(p.getByText("Research finished")).toBeVisible()
+  await expect(p.getByText("Main thread")).toHaveCount(0)
+  await agents.getByRole("button", { name: /Main agent/ }).click()
+  await expect(input).toHaveValue("Keep this draft")
+  await agents.getByRole("button", { name: /reviewer/ }).click()
+  await button(p, "Close outputs").click()
+  await button(p, "← Main agent").click()
+  await expect(input).toHaveValue("Keep this draft")
+})
+
 test("subagent events show their status and update open details in place", async ({ page: p }) => {
   const prompt = "Review the changes. ".repeat(30).trim()
   let finish: () => void
