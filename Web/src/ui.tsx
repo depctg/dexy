@@ -47,7 +47,7 @@ export function Dialog({
   className?: string
 }) {
   const ref = useRef<HTMLDialogElement>(null)
-  const swipe = useSwipe(className === "choice-sheet" && "down", close)
+  const swipe = useSwipe(className === "choice-sheet" && { down: close })
   useEffect(() => {
     const el = ref.current!
     el.showModal()

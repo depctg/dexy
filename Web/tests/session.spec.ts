@@ -425,6 +425,47 @@ test("sidebar return and chat taps preserve the current draft", async ({ page: p
   }
 })
 
+test("swiping opens and dismisses one phone panel at a time", async ({ page: p, isMobile }) => {
+  test.skip(!isMobile)
+  const swipe = (selector: string, dx: number, dy = 0) =>
+    p.locator(selector).evaluate(
+      (target, { dx, dy }) => {
+        // Mobile WebKit doesn't expose a constructible Touch.
+        const from = { identifier: 1, clientX: 200, clientY: 300 }
+        const to = { ...from, clientX: from.clientX + dx, clientY: from.clientY + dy }
+        target.dispatchEvent(Object.assign(new Event("touchstart", { bubbles: true }), { touches: [from] }))
+        target.dispatchEvent(
+          Object.assign(new Event("touchend", { bubbles: true }), { touches: [], changedTouches: [to] }),
+        )
+      },
+      { dx, dy },
+    )
+  const outputs = p.getByLabel("Outputs and sources")
+  const sidebar = p.locator("nav")
+  const message = p.getByLabel("Message", { exact: true })
+  await swipe(".welcome", -150)
+  await send(p, "Dexy rich text fixture")
+  await expect(p.locator(".final")).toBeVisible()
+  await message.fill("Keep my draft")
+  await message.blur()
+  await swipe(".message", -150)
+  await swipe(".final pre", -150)
+  await swipe(".scroll", -100, 200)
+  await expect(outputs).toBeHidden()
+  await swipe(".scroll", -150)
+  await expect(outputs).toBeVisible()
+  await expect(sidebar).toBeHidden()
+  await swipe(".files", 150)
+  await expect(outputs).toBeHidden()
+  await expect(sidebar).toBeHidden()
+  await swipe(".scroll", 150)
+  await expect(sidebar).toBeVisible()
+  await swipe(".nav-list", -150)
+  await expect(sidebar).toBeHidden()
+  await expect(outputs).toBeHidden()
+  await expect(message).toHaveValue("Keep my draft")
+})
+
 test("reading a chat preserves Recents until a new user message", async ({ page: p, isMobile }) => {
   const first = "Older " + Date.now()
   const second = "Newer " + Date.now()

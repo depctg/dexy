@@ -488,6 +488,27 @@
   .app > .scrim {
     background: transparent;
   }
+  /* Blur the chat, then gradually increase the blur toward Outputs and sources. */
+  .chat[inert] {
+    filter: blur(6px);
+  }
+  @supports (backdrop-filter: blur(1px)) and (mask-image: linear-gradient(black, transparent)) {
+    .content > .scrim {
+      background: color-mix(in srgb, var(--tint) 28%, transparent);
+      backdrop-filter: blur(18px) saturate(1.25);
+      mask-image: linear-gradient(to right, transparent, black 80%);
+    }
+    .chat-side {
+      background: transparent;
+    }
+    @media (prefers-reduced-transparency: reduce) {
+      .content > .scrim {
+        backdrop-filter: none;
+        mask-image: none;
+        background: var(--bg);
+      }
+    }
+  }
   nav::before {
     content: "";
     position: absolute;
@@ -514,6 +535,7 @@
     opacity: 0;
   }
   @media (prefers-reduced-motion: no-preference) {
+    .chat,
     .content,
     .app {
       transition: filter 220ms ease-out;
@@ -523,6 +545,12 @@
     }
     dialog.choice-sheet[open] > section {
       animation: none;
+    }
+    .chat-side {
+      transition: translate 220ms ease-out;
+      @starting-style {
+        translate: calc(100% + var(--right));
+      }
     }
     /* Slide only the panel and its list. The two toolbars fade in their own safe areas. */
     nav {
