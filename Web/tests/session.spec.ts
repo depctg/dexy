@@ -423,6 +423,51 @@ test("reading a chat preserves Recents until a new user message", async ({ page:
   await checkOrder(first, second)
 })
 
+test("chat options rename saved chats without changing the active draft", async ({ page: p, isMobile }) => {
+  const other = "Other " + Date.now()
+  const active = "Current " + Date.now()
+  const renamed = (title: string) => p.locator("nav").getByRole("button", { name: "Renamed " + title, exact: true })
+  await send(p, other)
+  await expect(p.locator(".final")).toBeVisible()
+  await button(p, "New chat").click()
+  await expect(p.locator(".welcome")).toBeVisible()
+  await send(p, active)
+  await expect(p.locator(".final")).toBeVisible()
+  const draft = p.getByLabel("Message", { exact: true })
+  await draft.fill("Unsent message")
+  if (isMobile) await button(p, "Open sidebar").click()
+  for (const title of [other, active]) {
+    await button(p, "Options for " + title).click()
+    const options = p.getByRole("dialog", { name: "Chat options" }).locator(".option")
+    await expect(options).toHaveText(["Rename", "Archive", "Delete"])
+    for (const option of await options.all()) {
+      const gap = await option.evaluate((row) => {
+        const text = document.createRange()
+        text.selectNodeContents(row.lastChild!)
+        return text.getBoundingClientRect().left - row.querySelector("svg")!.getBoundingClientRect().right
+      })
+      expect(gap).toBeGreaterThan(0)
+      expect(gap).toBeLessThanOrEqual(16)
+    }
+    await button(p, "Rename").click()
+    const name = p.getByLabel("Chat name")
+    await expect(name).toHaveValue(title)
+    await expect(button(p, "Save")).toBeDisabled()
+    await name.fill("   ")
+    await expect(button(p, "Save")).toBeDisabled()
+    await name.fill("  Renamed " + title + "  ")
+    await button(p, "Save").click()
+    await expect(renamed(title)).toBeVisible()
+  }
+  if (isMobile) await button(p, "Close sidebar").click()
+  await expect(p.locator(".title")).toHaveText("Renamed " + active)
+  await expect(p.locator("article.user")).toContainText(active)
+  await expect(draft).toHaveValue("Unsent message")
+  await p.reload()
+  if (isMobile) await button(p, "Open sidebar").click()
+  for (const title of [active, other]) await expect(renamed(title)).toBeVisible()
+})
+
 test("history, search, archive and confirmed deletion", async ({ page: p, isMobile }) => {
   const title = "A test chat " + Date.now()
   await send(p, title)

@@ -896,6 +896,9 @@ dl div {
   border-radius: 10px;
   padding-inline: 9px;
 }
+.sheet > button.option {
+  justify-content: flex-start;
+}
 .sheet-actions {
   display: flex;
   gap: 6px;

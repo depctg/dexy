@@ -141,15 +141,23 @@ final class WebClient {
             store = backend
         case "list":
             let query = BackendSessionQuery(cursor: action.cursor, archived: action.archived == true)
-            let (page, version) = try await store.withConnection { backend in
-                (try await backend.listSessions(query), backend.serverVersion)
+            let (page, version, canRename) = try await store.withConnection { backend in
+                (try await backend.listSessions(query), backend.serverVersion, backend.capabilities.contains(.renameSessions))
             }
             let items = page.items.map { thread -> Object in
                 ["id": thread.id, "title": thread.displayTitle, "directory": thread.workingDirectory as Any,
                  "time": thread.updatedAt, "status": String(describing: thread.status)]
             }
             return ["items": items, "cursor": page.nextCursor as Any, "version": version as Any,
-                    "name": store.server.name, "diagnostic": store.diagnostic as Any]
+                    "name": store.server.name, "diagnostic": store.diagnostic as Any, "canRename": canRename]
+        case "rename":
+            guard let id = action.thread, let name = action.value?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !name.isEmpty else { throw WebError.invalid }
+            let previousTitle = live?.title
+            try await store.withConnection { backend in
+                try await backend.manageSession(.rename(name), id: id)
+            }
+            if let live, live.sessionID == id, live.title == previousTitle { live.confirmRename(name) }
         case "archive", "delete":
             guard let id = action.thread else { throw WebError.invalid }
             try await store.withConnection { backend in

@@ -21,6 +21,7 @@ import {
   ListFilter,
   Menu,
   PanelLeft,
+  Pencil,
   RefreshCw,
   Search,
   Settings2,
@@ -50,6 +51,61 @@ function PreviewUnavailable({ close }: { close: () => void }) {
   )
 }
 const Preview = lazy(() => import("./Preview").catch(() => ({ default: PreviewUnavailable })))
+function RenameChat({
+  thread,
+  rename,
+  close,
+  ready,
+}: {
+  thread: Thread
+  rename: (thread: Thread, name: string) => Promise<void>
+  close: () => void
+  ready: boolean
+}) {
+  const [name, setName] = useState(thread.title)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState("")
+  const value = name.trim()
+  const disabled = saving || !ready || !value || value === thread.title
+  return (
+    <form
+      onSubmit={async (e) => {
+        e.preventDefault()
+        if (disabled) return
+        const form = e.currentTarget
+        setSaving(true)
+        setError("")
+        try {
+          await rename(thread, value)
+          if (form.isConnected) close()
+        } catch (e) {
+          setError((e as Error).message)
+          setSaving(false)
+        }
+      }}
+    >
+      <div className="buttons">
+        <input
+          autoFocus
+          aria-label="Chat name"
+          className="grow"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          onFocus={(e) => e.target.select()}
+          disabled={saving}
+        />
+        <button className="solid" disabled={disabled}>
+          {saving ? "Saving…" : "Save"}
+        </button>
+      </div>
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+    </form>
+  )
+}
 function App() {
   const {
     targets,
@@ -75,6 +131,8 @@ function App() {
     archives,
     listing,
     load,
+    canRename,
+    rename,
     manage,
   } = useChat()
   const { updateReady, appStatus } = useAppUpdate(ready)
@@ -683,6 +741,12 @@ function App() {
           ) : sheet === "Chat options" && context ? (
             <>
               <p>{context.title}</p>
+              {!context.archived && canRename && (
+                <button className="option" disabled={!ready} onClick={() => setSheet("Rename chat")}>
+                  <Pencil size={17} />
+                  Rename
+                </button>
+              )}
               {!context.archived && (
                 <button
                   className="option"
@@ -700,6 +764,8 @@ function App() {
                 Delete
               </button>
             </>
+          ) : sheet === "Rename chat" && context ? (
+            <RenameChat thread={context} rename={rename} close={() => setSheet("")} ready={ready} />
           ) : sheet === "Delete chat?" ? (
             <>
               <p>Permanently delete “{context?.title}”?</p>

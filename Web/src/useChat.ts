@@ -31,6 +31,7 @@ export function useChat() {
   const [history, setHistory] = useState<Page>(emptyPage),
     [archives, setArchives] = useState<Page>(emptyPage)
   const [listing, setListing] = useState(false)
+  const [canRename, setCanRename] = useState(false)
   const [session, setSession] = useState<Session>(),
     [rows, setRows] = useState<Row[]>([])
   const latest = useRef<Session | undefined>(undefined),
@@ -61,6 +62,7 @@ export function useChat() {
     resetChat()
     setHistory(emptyPage)
     setArchives(emptyPage)
+    setCanRename(false)
     setListing(false)
     setOnline(undefined)
     setDiagnostic("")
@@ -96,6 +98,7 @@ export function useChat() {
         cursor: page.cursor,
       }))
       setOnline(true)
+      setCanRename(page.canRename)
       setVersion(page.version || "")
       setDiagnostic(page.diagnostic || "")
     } catch (e) {
@@ -348,6 +351,18 @@ export function useChat() {
     localStorage[notificationKey(target.id, session.id)] = String(!alert)
     setAlert(!alert)
   }
+  async function rename(thread: Thread, value: string) {
+    const client = connection.current
+    await call("rename", { thread: thread.id, value })
+    if (client !== connection.current) return
+    if (selection.current.thread === thread.id) selection.current.title = value
+    setHistory((prev) => ({
+      ...prev,
+      items: prev.items.map((item) =>
+        item.id === thread.id && item.title === thread.title ? { ...item, title: value } : item,
+      ),
+    }))
+  }
   async function manage(op: "archive" | "delete", thread: string) {
     const client = connection.current
     const token = view.current
@@ -385,6 +400,8 @@ export function useChat() {
     archives,
     listing,
     load,
+    canRename,
+    rename,
     manage,
   }
 }

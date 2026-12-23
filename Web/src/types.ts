@@ -101,7 +101,14 @@ export type Message =
 type Results = {
   targets: { items: Target[] }
   select: unknown
-  list: { items: Thread[]; cursor?: string; version?: string; name: string; diagnostic?: string }
+  list: {
+    items: Thread[]
+    cursor?: string
+    version?: string
+    name: string
+    diagnostic?: string
+    canRename: boolean
+  }
   models: { items: Model[]; error?: string }
   profiles: { items: Profile[] }
   send: { accepted?: boolean; section?: string }
@@ -113,6 +120,7 @@ export type Operation =
   | "close"
   | "retry"
   | "earlier"
+  | "rename"
   | "archive"
   | "delete"
   | "fold"
