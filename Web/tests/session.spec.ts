@@ -658,6 +658,31 @@ test("reconnecting resumes a saved chat once", async ({ page: p }) => {
   await expect(p.getByLabel("Message", { exact: true })).toHaveValue("Still editing")
 })
 
+test("window resize alone keeps a focused draft visible across Duo displays", async ({ page, isMobile }) => {
+  test.skip(!isMobile)
+  await page.setViewportSize({ width: 669, height: 951 })
+  const message = page.getByLabel("Message", { exact: true })
+  await message.fill("Keep this draft")
+  await expect(page.locator("html")).toHaveCSS("--visible-height", "951px")
+  // Both displays use the compact layout. Exercise a window resize without
+  // a breakpoint change or a separate visual viewport notification.
+  await page.evaluate(() => {
+    for (const event of ["resize", "scroll"])
+      visualViewport!.addEventListener(event, (e) => e.stopImmediatePropagation(), true)
+  })
+  for (const [width, height] of [
+    [466, 678],
+    [951, 669],
+    [466, 678],
+  ]) {
+    await page.setViewportSize({ width, height })
+    await expect(message).toBeFocused()
+    await expect(message).toHaveValue("Keep this draft")
+    await expect(button(page, "Send")).toBeInViewport({ ratio: 1 })
+    await expect(page.locator("html")).toHaveCSS("--visible-height", height + "px")
+  }
+})
+
 test("phone composer stays at the bottom with a draft through keyboard and Duo pose changes", async ({
   page: p,
   isMobile,

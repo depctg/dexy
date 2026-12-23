@@ -6,9 +6,11 @@ const compact = matchMedia("(max-width: 56.25rem), (max-width: 64rem) and (point
 const wide = matchMedia("(min-width: 72rem)")
 
 function subscribe(update: () => void) {
+  window.addEventListener("resize", update)
   compact.addEventListener("change", update)
   wide.addEventListener("change", update)
   return () => {
+    window.removeEventListener("resize", update)
     compact.removeEventListener("change", update)
     wide.removeEventListener("change", update)
   }
@@ -43,10 +45,13 @@ export function useViewport(theme: string) {
       root.style.setProperty("--visible-height", visible ? viewport.height + "px" : "")
       root.style.setProperty("--visible-top", visible ? viewport.offsetTop + "px" : "")
     }
+    // Both Duo displays can stay compact while the window changes size.
+    window.addEventListener("resize", update)
     viewport?.addEventListener("resize", update)
     viewport?.addEventListener("scroll", update)
     update()
     return () => {
+      window.removeEventListener("resize", update)
       viewport?.removeEventListener("resize", update)
       viewport?.removeEventListener("scroll", update)
       root.removeAttribute("data-compact")
