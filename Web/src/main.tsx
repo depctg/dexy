@@ -367,7 +367,7 @@ function App() {
     setFiles(!!file || !files)
   }
   const filesOpen = files && !file && !empty
-  const menuActions = [
+  const extraActions = [
     { icon: MessageCircleQuestionMark, label: "BTW", action: openBtw, disabled: !forkSource },
     { icon: ListFilter, label: "Outputs and sources", action: toggleFiles, active: filesOpen, hidden: empty },
     {
@@ -378,32 +378,37 @@ function App() {
       hidden: !!agent || !!btw,
     },
     { icon: Upload, label: "Share chat", action: shareChat, hidden: empty },
-  ]
+  ].filter(({ hidden }) => !hidden)
+  const openSettings = () => setSheet("Settings")
   const functionButtons = (
     <div className="chat-actions" role="group" aria-label="Chat actions">
       <Icon icon={GitFork} label="Fork" action={forkChat} disabled={!canFork} />
       <Icon icon={Search} label="Find in chat" action={() => setSearch(!search)} active={search} />
+      <div className="inline-actions">
+        {extraActions.map((tool) => (
+          <Icon key={tool.label} {...tool} />
+        ))}
+        <Icon icon={Settings2} label="Settings" action={openSettings} />
+      </div>
       <Popover className="more" label="Chat menu" trigger={<Ellipsis size={23} />}>
         {(close) => (
           <>
             <div className="menu-label truncate">{displayTitle || "Roxy"}</div>
-            {menuActions.map(({ hidden, icon: Glyph, label, disabled, active, action }) =>
-              hidden ? null : (
-                <button
-                  key={label}
-                  disabled={disabled}
-                  aria-pressed={active}
-                  onClick={() => {
-                    close()
-                    action()
-                  }}
-                >
-                  <Glyph size={18} />
-                  {label}
-                  {active && <Check size={16} />}
-                </button>
-              ),
-            )}
+            {extraActions.map(({ icon: Glyph, label, disabled, active, action }) => (
+              <button
+                key={label}
+                disabled={disabled}
+                aria-pressed={active}
+                onClick={() => {
+                  close()
+                  action()
+                }}
+              >
+                <Glyph size={18} />
+                {label}
+                {active && <Check size={16} />}
+              </button>
+            ))}
             <hr />
             {settingsButton(close)}
           </>
@@ -422,7 +427,7 @@ function App() {
         className="option"
         onClick={() => {
           close?.()
-          setSheet("Settings")
+          openSettings()
         }}
       >
         <Settings2 size={18} /> Settings
@@ -469,7 +474,7 @@ function App() {
             <nav hidden={!drawer} inert={!drawer}>
               {!phone && (
                 <header>
-                  <button className="brand" onClick={() => setSheet("Settings")}>
+                  <button className="brand" onClick={openSettings}>
                     <img src="/icon.svg" alt="" width="25" height="25" /> Roxy <ChevronDown size={14} />
                   </button>
                   <div className="grow" />
@@ -568,7 +573,7 @@ function App() {
               )}
               {functionButtons}
             </div>
-            <button className={empty ? "title" : "title titled"} onClick={() => setSheet("Settings")}>
+            <button className={empty ? "title" : "title titled"} onClick={openSettings}>
               <span className="truncate">{empty && !btw ? "Roxy" : displayTitle}</span>
               {!phone && <ChevronDown size={13} />}
             </button>

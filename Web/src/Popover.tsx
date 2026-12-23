@@ -34,7 +34,12 @@ export function Popover({
     open,
     onOpenChange: setOpen,
     placement: "top",
-    whileElementsMounted: autoUpdate,
+    whileElementsMounted: (reference, floating, update) =>
+      autoUpdate(reference, floating, () => {
+        // A wider toolbar can hide its trigger while the menu is still portaled.
+        if (reference.getClientRects?.().length === 0) setOpen(false)
+        else update()
+      }),
     middleware: [
       offset(6),
       flip(bounds),
