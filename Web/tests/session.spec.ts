@@ -15,7 +15,7 @@ const setVisible = (p: Page, height: number, top: number) =>
   )
 
 async function settings(p: Page) {
-  await button(p, "Chat menu").click()
+  if (await button(p, "Chat menu").isVisible()) await button(p, "Chat menu").click()
   await button(p, "Settings").click()
 }
 async function send(p: Page, message: string) {
@@ -92,16 +92,22 @@ test("file previews and folding preserve the chat", async ({ page: p, isMobile }
   await button(p, "Close search").click()
 })
 
-test("Fork and Find stay outside the chat menu and New chat stays in the sidebar", async ({ page: p }) => {
+test("Fork and Find stay in the toolbar and New chat stays in the sidebar", async ({ page: p, isMobile }) => {
   const group = p.getByRole("group", { name: "Chat actions" })
-  await expect(group.getByRole("button")).toHaveCount(3)
-  for (const name of ["Fork", "Find in chat", "Chat menu"])
+  for (const name of ["Fork", "Find in chat"])
     await expect(group.getByRole("button", { name })).toBeInViewport({ ratio: 1 })
   await expect(p.locator("main").getByRole("button", { name: "New chat" })).toHaveCount(0)
-  await button(p, "Chat menu").click()
-  const menu = p.getByRole("dialog", { name: "Chat menu" })
-  await expect(menu.getByRole("button", { name: "BTW" })).toBeVisible()
-  await expect(menu.getByRole("button", { name: /Fork|Find in chat|New chat/ })).toHaveCount(0)
+  if (isMobile) {
+    await expect(group.getByRole("button")).toHaveCount(3)
+    await button(p, "Chat menu").click()
+    const menu = p.getByRole("dialog", { name: "Chat menu" })
+    await expect(menu.getByRole("button", { name: /Fork|Find in chat|New chat/ })).toHaveCount(0)
+  } else {
+    await expect(button(p, "Chat menu")).toBeHidden()
+  }
+  await expect(button(p, "BTW")).toBeDisabled()
+  await expect(button(p, "Share chat")).toBeHidden()
+  await expect(button(p, "Outputs and sources")).toBeHidden()
 })
 
 test("desktop chat actions stay available between two open panes", async ({ page: p, isMobile }) => {
@@ -109,14 +115,24 @@ test("desktop chat actions stay available between two open panes", async ({ page
   await p.setViewportSize({ width: 940, height: 660 })
   await send(p, "Show the preview fixture.")
   await button(p, "fixture image").click()
+  const actions = ["BTW", "Notify when finished", "Share chat", "Outputs and sources", "Settings"]
+  const checkInline = async () => {
+    await expect(button(p, "Chat menu")).toBeHidden()
+    const group = p.getByRole("group", { name: "Chat actions" })
+    for (const name of actions) await expect(group.getByRole("button", { name })).toBeInViewport({ ratio: 1 })
+  }
+  await checkInline()
   await button(p, "Open sidebar").click()
   await expect(p.getByLabel("File preview")).toBeVisible()
   await expect(button(p, "Close sidebar")).toBeVisible()
   for (const action of ["Fork", "Find in chat"]) await expect(button(p, action)).toBeInViewport({ ratio: 1 })
   await button(p, "Chat menu").click()
-  for (const action of ["BTW", "Notify when finished", "Share chat", "Outputs and sources"])
-    await expect(button(p, action)).toBeInViewport({ ratio: 1 })
+  for (const action of actions) await expect(button(p, action)).toBeInViewport({ ratio: 1 })
+  await p.setViewportSize({ width: 1456, height: 868 })
+  await checkInline()
+  await expect(p.getByRole("dialog", { name: "Chat menu" })).toBeHidden()
   await button(p, "Outputs and sources").click()
+  await expect(button(p, "Outputs and sources")).toHaveAttribute("aria-pressed", "true")
   await button(p, "Close outputs").click()
   await expect(p.locator(".files")).toBeHidden()
 })
@@ -640,7 +656,7 @@ test("composer reasoning menu and profile menu stay anchored", async ({ page: p,
   await profile.click()
   const menu = p.locator(".profile-menu")
   expect((await menu.boundingBox())!.y).toBeLessThan((await profile.boundingBox())!.y)
-  await button(p, "Settings").click()
+  await menu.getByRole("button", { name: "Settings" }).click()
   await expect(p.getByText(/Ready for offline launch/)).toBeVisible()
 })
 
@@ -1014,11 +1030,9 @@ test("a draft reflows across desktop and compact layouts without reconnecting", 
   await chat.fill(draft)
   await p.setViewportSize({ width: 1080, height: 820 })
   await expect(files).toBeHidden()
-  await button(p, "Chat menu").click()
   await button(p, "Outputs and sources").click()
   await expect(files).toBeVisible()
   await p.setViewportSize({ width: 1400, height: 820 })
-  await button(p, "Chat menu").click()
   await button(p, "Outputs and sources").click()
   await p.setViewportSize({ width: 1080, height: 820 })
   await p.setViewportSize({ width: 1400, height: 820 })
@@ -1042,7 +1056,7 @@ test("a draft reflows across desktop and compact layouts without reconnecting", 
   expect(connections).toBe(0)
 })
 
-test("copy and share offer selectable text without secure browser APIs", async ({ page: p }) => {
+test("copy and share offer selectable text without secure browser APIs", async ({ page: p, isMobile }) => {
   await p.evaluate(() => {
     Object.defineProperties(navigator, { clipboard: { value: undefined }, share: { value: undefined } })
   })
@@ -1063,7 +1077,7 @@ test("copy and share offer selectable text without secure browser APIs", async (
   await button(p, "Copy reply").click()
   await expect(selection).toHaveValue(/print\(42\)/)
   await button(p, "Close").click()
-  await button(p, "Chat menu").click()
+  if (isMobile) await button(p, "Chat menu").click()
   await button(p, "Share chat").click()
   await expect(selection).toHaveValue(/Dexy rich text fixture/)
   await p.mouse.click(3, 3)

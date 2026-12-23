@@ -309,6 +309,18 @@ main,
   order: 1;
   margin-inline-start: auto;
 }
+.inline-actions {
+  display: none;
+}
+/* Leave room for the chat title even with the sidebar and file preview open. */
+@container conversation (min-width: 28rem) {
+  :root:not([data-compact]) .inline-actions {
+    display: contents;
+  }
+  :root:not([data-compact]) .chat-actions > .more {
+    display: none;
+  }
+}
 .more-menu {
   width: min(265px, 88vw);
 }

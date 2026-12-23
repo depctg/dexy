@@ -126,7 +126,7 @@ test("BTW stays separate while the main turn finishes and never reconnects a tem
   isMobile,
 }) => {
   const mock = await chat(page)
-  await button(page, "Chat menu").click()
+  if (isMobile) await button(page, "Chat menu").click()
   await button(page, "BTW").click()
   const side = page.getByRole("main")
   await expect(page.getByRole("dialog")).toHaveCount(0)
@@ -164,12 +164,13 @@ test("BTW stays separate while the main turn finishes and never reconnects a tem
 
 test("Leaving BTW from the sidebar keeps the hidden parent draft and file", async ({ page, isMobile }) => {
   await chat(page)
-  await button(page, "Chat menu").click()
+  if (isMobile) await button(page, "Chat menu").click()
   await button(page, "BTW").click()
   await expect(page.getByText("Temporary chat")).toBeVisible()
   await message(page).fill("Temporary draft")
-  await button(page, "Chat menu").click()
-  await expect(page.getByRole("dialog").getByRole("button", { name: "BTW" })).toBeDisabled()
+  if (isMobile) await button(page, "Chat menu").click()
+  const actions = isMobile ? page.getByRole("dialog") : page.getByRole("group", { name: "Chat actions" })
+  await expect(actions.getByRole("button", { name: "BTW" })).toBeDisabled()
   await button(page, "Settings").click()
   await expect(page.getByRole("button", { name: /Notifications/ })).toBeDisabled()
   await expect(page.getByRole("button", { name: /Reconnect/ })).toBeDisabled()
@@ -183,9 +184,9 @@ test("Leaving BTW from the sidebar keeps the hidden parent draft and file", asyn
   await expect(button(page, "Remove draft.txt")).toBeVisible()
 })
 
-test("reconnecting the parent leaves its existing BTW socket and draft alone", async ({ page }) => {
+test("reconnecting the parent leaves its existing BTW socket and draft alone", async ({ page, isMobile }) => {
   const mock = await chat(page)
-  await button(page, "Chat menu").click()
+  if (isMobile) await button(page, "Chat menu").click()
   await button(page, "BTW").click()
   await expect(page.getByText("Temporary chat")).toBeVisible()
   await message(page).fill("Draft in the side chat")
@@ -211,7 +212,6 @@ test("BTW uses the originating window’s unsent settings and rejects a stale vi
     await button(owner, "Send").click()
   }
   const openBtw = async (owner: Page) => {
-    await button(owner, "Chat menu").click()
     await button(owner, "BTW").click()
   }
   // Replay the first window's original handle after closing and reopening its parent.

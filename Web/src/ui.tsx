@@ -8,7 +8,7 @@ export function Icon({
   label,
   action,
   disabled = false,
-  active = false,
+  active,
   className = "",
 }: {
   icon: ComponentType<{ size: number }>
@@ -25,6 +25,7 @@ export function Icon({
       disabled={disabled}
       onClick={action}
       aria-label={label}
+      aria-pressed={active}
       title={label}
     >
       <Glyph size={19} />
