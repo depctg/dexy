@@ -697,17 +697,19 @@ The session handling the user's requests is the orchestrator. It owns user commu
 
 ## Assign and coordinate work
 
-- Define the expected outcome and acceptance checks for each request. Group related changes and identify dependencies. When new requests arrive, update affected assignments and let independent work continue.
-- Give each subagent a scope, files it owns and checks to run. Agree on shared interfaces up front. Run independent tasks in parallel and sequence dependent changes.
-- Allow one writer per file in a shared checkout. Use separate Git worktrees and branches when concurrent edits need isolation. Allocate separate build directories, ports and simulators or take turns using them.
-- Subagents pause conflicting edits until the orchestrator resolves ownership. Each reports changes, test results and unresolved issues. The orchestrator controls branch changes, staging and commits in the shared checkout.
+- The orchestrator assigns each subagent an outcome and acceptance criteria. Schedule work around likely dependencies in behavior or shared interfaces. Read-only investigations can proceed in parallel even when the impact is unknown.
+- Subagents trace the behavior across layers and adjust which files they need as they learn. For a change, carry the outcome through implementation, focused tests and documentation without asking permission per file. For an investigation, report findings and evidence.
+- Give concurrent writers separate `feat/<feature-name>` branches and Git worktrees. In a shared checkout, allow only one writer at a time. Use separate build directories, ports and simulators or take turns using them.
+- Subagents report new dependencies, pause conflicting edits and continue unaffected work. The orchestrator decides shared behavior and interfaces, combines or sequences coupled changes and updates assignments as requests arrive. Each subagent reports changes, checks and remaining issues.
+
+For example, preserving a draft across reconnects and selecting a fallback server both affect which server could receive the draft. Agree on the expected behavior before integrating either change. Test that reconnecting to the same chat keeps the draft and that switching servers never transfers it.
 
 ## Integrate and verify
 
 During testing or review, keep new work on a separate branch or queue it. If you include a new request in the current change, rerun tests and independent review on the revised diff.
 
-1. Develop on `feat/<feature-name>` with small coherent commits. Integrate work in dependency order, resolve conflicts and check each request against the combined diff.
-2. Run the relevant tests and `./scripts/check` on the integrated branch. Follow the layout checks in [Testing](#17-testing) for UI changes.
+1. The orchestrator controls shared Git operations. Develop on `feat/<feature-name>` with small coherent commits. Integrate changes in dependency order, reconciling each with the latest changes already accepted.
+2. Verify each outcome and test interactions between changes even when Git merges cleanly. Run the relevant tests and `./scripts/check` on the integrated branch. Follow the layout checks in [Testing](#17-testing) for UI changes.
 3. After tests pass, ask a subagent who did not implement the changes to review the combined diff. Address meaningful findings, rerun checks and merge into `main`. Report outcomes and verification gaps for each request.
 
 Update the knowledge base on the feature branch for changes to architecture, protocol knowledge, supported behavior or important UI behavior.

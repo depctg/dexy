@@ -9,8 +9,8 @@
 
 ## [Development workflow](docs/design.md#16-development-workflow)
 
-- The user-facing session orchestrates and delegates every development request to one or more subagents. This includes single features, bug fixes and read-only investigations. Give each subagent a goal, scope, ownership of any edits and acceptance checks.
-- Run independent assignments in parallel when useful. Sequence dependencies. For overlapping edits, take turns or use separate Git worktrees and reconcile the changes before testing.
-- Subagents stay within their assignments, run focused checks and report changes, results and blockers. Leave delegation and shared Git operations to the orchestrator.
-- The orchestrator integrates changes on `feat/<feature-name>` in small commits. Run `./scripts/check` before merging. For layout changes, smoke-test the iPhone Duo outer and inner displays and the transition between them at the standard iOS text size.
+- The user-facing session orchestrates every development request, including single features, bug fixes and read-only investigations. Delegate each outcome to a subagent with clear acceptance criteria.
+- Subagents follow the evidence across files and layers. They own implementation, tests and documentation for their outcome. When dependencies emerge, flag them, pause conflicting edits and continue unaffected work. Report results and blockers.
+- Run independent work in parallel. When the impact is unclear, investigate in parallel first. Give concurrent writers separate Git worktrees and branches. Allow one writer per checkout.
+- The orchestrator coordinates shared behavior and interfaces, combines or sequences coupled work and controls shared Git operations. Integrate in small commits on `feat/<feature-name>`. Test interactions even after a clean merge and run `./scripts/check`. For layout changes, smoke-test the iPhone Duo outer and inner displays and the transition between them at the standard iOS text size.
 - After tests pass, have a subagent who did not implement the changes review the integrated diff. Fix meaningful findings, rerun checks and merge into `main`.
