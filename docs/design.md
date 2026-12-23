@@ -693,24 +693,24 @@ Codex currently supports a WebSocket app-server transport, but its upstream docu
 
 # 16. Development Workflow
 
-The session handling the user's requests is the orchestrator. It owns user communication, task assignments, integration and final verification. Delegate each request to one or more subagents, including single bug fixes and read-only investigations.
+The user-facing session orchestrates every request, including single bug fixes and read-only investigations. It assigns work, coordinates dependencies and reports results. It never runs tests, integrates or merges changes, resolves conflicts or fixes review findings itself.
 
 ## Assign and coordinate work
 
 - The orchestrator assigns each subagent an outcome and acceptance criteria. Schedule work around likely dependencies in behavior or shared interfaces. Read-only investigations can proceed in parallel even when the impact is unknown.
-- Subagents trace the behavior across layers and adjust which files they need as they learn. For a change, carry the outcome through implementation, focused tests and documentation without asking permission per file. For an investigation, report findings and evidence.
+- Subagents trace the behavior across layers and adjust which files they need as they learn. For a change, carry the outcome through implementation, focused tests and documentation. Stage only the intended changes and make small coherent commits explaining what changed and why. For an investigation, report findings and evidence.
 - Give concurrent writers separate `feat/<feature-name>` branches and Git worktrees. In a shared checkout, allow only one writer at a time. Use separate build directories, ports and simulators or take turns using them.
-- Subagents report new dependencies, pause conflicting edits and continue unaffected work. The orchestrator decides shared behavior and interfaces, combines or sequences coupled changes and updates assignments as requests arrive. Each subagent reports changes, checks and remaining issues.
+- Subagents report new dependencies, pause conflicting edits and continue unaffected work. The orchestrator groups or sequences coupled work and assigns the affected authors to agree on shared behavior and interfaces. Each subagent reports changes, checks and remaining issues.
 
 For example, preserving a draft across reconnects and selecting a fallback server both affect which server could receive the draft. Agree on the expected behavior before integrating either change. Test that reconnecting to the same chat keeps the draft and that switching servers never transfers it.
 
 ## Integrate and verify
 
-During testing or review, keep new work on a separate branch or queue it. If you include a new request in the current change, rerun tests and independent review on the revised diff.
+During testing or review, keep new work on a separate branch or queue it. If the scope changes, have subagents check the affected behavior and independently review the revised diff.
 
-1. The orchestrator alone commits, merges, pushes and deploys. Integrate changes in dependency order on `feat/<feature-name>` against the latest `main`. Stage only the intended changes. Make small coherent commits explaining what changed and why.
-2. Verify each outcome and test interactions between changes even when Git merges cleanly. Run the relevant tests and `./scripts/check` on the integrated branch. Follow the layout checks in [Testing](#17-testing) for UI changes.
-3. After tests pass, ask a subagent who did not implement the changes to review the combined diff. Address meaningful findings and rerun checks.
+1. The orchestrator assigns a responsible subagent to integrate the commits in dependency order against the latest `main`. The affected authors resolve conflicts with that subagent.
+2. The integration subagent checks affected interactions even when Git merges cleanly. Follow the [testing guidance](#17-testing), including the Duo smoke checks for layout changes.
+3. After focused checks pass, the orchestrator assigns a subagent who did not implement the changes to review the combined diff. The authors fix meaningful findings and rerun only affected checks.
 
 Update the knowledge base on the feature branch for changes to architecture, protocol knowledge, supported behavior or important UI behavior.
 
@@ -718,11 +718,11 @@ Review for correctness, protocol compatibility, concurrency and lifetime issues,
 
 ## Publish each development turn
 
-Publish the complete reviewed result before ending each turn with changes. Never publish partial subagent work or create empty commits for read-only or unchanged turns.
+Before ending each turn with changes, the orchestrator assigns one release subagent to complete the steps below and report the result. Never publish partial subagent work or create empty commits for read-only or unchanged turns.
 
 1. Locate the private deployment directory with `git config --local --get roxy.deploymentDir`. Confirm the target and read its `README.md` before publishing. If either is missing, resolve the deployment target before proceeding.
-2. Follow the private locking procedure so only one orchestrator merges, pushes and deploys at a time. Fetch `origin` and reconcile any changes to `main` since verification. Repeat checks and independent review if the integrated result changed.
-3. Merge into `main` and record the resulting SHA. Push `main` to `origin` without force and confirm the SHA with `git ls-remote origin refs/heads/main`. If another push intervenes, integrate and verify again before deploying.
+2. Follow the private locking procedure so only one release subagent publishes at a time. Fetch `origin`. If `main` has advanced, release the lock and return to [integration and verification](#integrate-and-verify) before retrying.
+3. Merge into `main` and record the resulting SHA. Push `main` to `origin` without force and confirm the SHA with `git ls-remote origin refs/heads/main`. If another push intervenes, release the lock and repeat integration and verification before retrying.
 4. Deploy Roxy from the exact pushed SHA. Preserve the previous release for rollback. When all build inputs and configuration are unchanged, verify the existing image and record the new revision without restarting services.
 5. Verify the running image, HTTP response and WebSocket connection before marking the release successful. Report the revision, results and any blockers or verification gaps.
 
@@ -730,15 +730,11 @@ Publish the complete reviewed result before ending each turn with changes. Never
 
 # 17. Testing
 
-Keep the normal test train fast and obvious.
+Subagents batch minor edits and run the smallest checks that cover the change. For example, filter to the affected Swift test or Playwright scenario. For documentation edits, check the diff and affected links. Avoid full suites after individual edits.
 
 Keep core transport and backend tests in the Swift package so they run without the iOS app or a simulator. Keep plugin, presentation, and simulator workflow tests in the app project, and exercise their integration with a local app-server.
 
-Provide one command:
-
-```bash
-./scripts/check
-```
+Only when more coverage is absolutely necessary, ask the orchestrator to arrange the smallest additional test section. Name the section, explain the risk and say why the focused checks cannot cover it. The orchestrator delegates the run to a subagent. Reserve the full native and core command `./scripts/check` for cases where that entire scope is necessary.
 
 Set `TEST_RUNNER_DEXY_MEASURE_LAUNCH=1` to include the XCTest launch measurement with one saved loopback server.
 
