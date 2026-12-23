@@ -440,7 +440,7 @@ test("swiping opens and dismisses one phone panel at a time", async ({ page: p, 
       },
       { dx, dy },
     )
-  const outputs = p.getByLabel("Outputs and sources")
+  const outputs = p.getByRole("complementary", { name: "Outputs and sources" })
   const sidebar = p.locator("nav")
   const message = p.getByLabel("Message", { exact: true })
   await swipe(".welcome", -150)
