@@ -15,7 +15,7 @@ test("iPhone browser shows setup without opening a backend connection", async ({
   expect(sockets).toEqual([])
   await page.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true }))
   await page.reload()
-  await expect(page.getByRole("button", { name: "Add photos" })).toBeEnabled()
+  await expect(page.getByRole("button", { name: "Add files" })).toBeEnabled()
   await expect(page.locator(".phone-install")).toHaveCount(0)
   expect(sockets).toHaveLength(1)
 })

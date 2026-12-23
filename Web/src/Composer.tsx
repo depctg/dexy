@@ -1,11 +1,25 @@
 import { useState, useRef, useContext, useEffect, type RefObject } from "react"
-import { ArrowUp, Plus, Square, X, LoaderCircle, ChevronsUpDown, LaptopMinimal, Folder } from "lucide-react"
+import {
+  ArrowUp,
+  Plus,
+  Square,
+  X,
+  LoaderCircle,
+  ChevronsUpDown,
+  LaptopMinimal,
+  Folder,
+  FileIcon,
+} from "lucide-react"
 import { folder, type Session } from "./types"
 import { Icon, Timer } from "./ui"
 import { Actions } from "./actions"
 import { SessionDialog, SessionTools } from "./SessionSettings"
 
-async function encode(file: File) {
+type Attachment = { image: boolean; name: string; data: string; size: number }
+const byteLimit = 6 * 1024 * 1024
+const tooLarge = "Attach up to 6 MiB in total"
+
+async function encodeImage(file: File) {
   const img = await createImageBitmap(file)
   try {
     const scale = Math.min(1, 2000 / Math.max(img.width, img.height))
@@ -24,6 +38,25 @@ async function encode(file: File) {
   } finally {
     img.close()
   }
+}
+
+async function prepare(file: File): Promise<Attachment> {
+  const name = file.name
+  if (file.type.startsWith("image/") && file.type !== "image/svg+xml") {
+    // An unsupported image format can still be sent as the original file.
+    const data = await encodeImage(file).catch(() => undefined)
+    if (data) return { image: true, name, data, size: atob(data).length }
+  }
+  if (file.size > byteLimit) throw Error(tooLarge)
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onerror = () => reject(Error("Couldn’t read that file"))
+    reader.onload = () => {
+      const url = reader.result as string
+      resolve({ image: false, name, data: url.slice(url.lastIndexOf(",") + 1), size: file.size })
+    }
+    reader.readAsDataURL(file)
+  })
 }
 
 export function Composer({
@@ -46,19 +79,19 @@ export function Composer({
   const { call, error } = useContext(Actions)
   const [section, setSection] = useState("")
   const [draft, setDraft] = useState(""),
-    [images, setImages] = useState<string[]>([])
+    [attachments, setAttachments] = useState<Attachment[]>([])
   const [busy, setBusy] = useState(false),
     [show, setShow] = useState(true)
   const input = useRef<HTMLTextAreaElement>(null)
   const commands =
-    s && show && draft.startsWith("/") && !/\s/.test(draft) && !images.length
+    s && show && draft.startsWith("/") && !/\s/.test(draft) && !attachments.length
       ? s.commands.filter((c) => c.name.startsWith(draft.toLowerCase()) && (!s.turn || c.name === "/stop"))
       : []
-  const hasDraft = !!draft.trim() || images.length > 0
+  const hasDraft = !!draft.trim() || attachments.length > 0
   useEffect(() => {
-    if (update && s?.connected && !s.turn && !s.pending && !busy && !section && !draft && !images.length)
+    if (update && s?.connected && !s.turn && !s.pending && !busy && !section && !draft && !attachments.length)
       update()
-  }, [update, s, busy, section, draft, images])
+  }, [update, s, busy, section, draft, attachments])
   const stop = !!s?.turn && !hasDraft
   const enabled =
     online &&
@@ -68,13 +101,14 @@ export function Composer({
     (stop ? s.canStop : hasDraft && (s.idle || (!!s.turn && s.features.includes("steer"))))
   async function attach(files: File[]) {
     if (!files.length || busy || !s?.features.includes("attachments")) return
-    if (images.length + files.length > 3) return error("Attach up to three images")
+    if (attachments.length + files.length > 3) return error("Attach up to three files")
     setBusy(true)
     try {
-      const results = await Promise.all(files.map(encode))
-      setImages((prev) => prev.concat(results))
-    } catch {
-      error("Couldn’t prepare that image")
+      const next = attachments.concat(await Promise.all(files.map(prepare)))
+      if (next.reduce((size, file) => size + file.size, 0) > byteLimit) return error(tooLarge)
+      setAttachments(next)
+    } catch (e) {
+      error((e as Error).message)
     } finally {
       setBusy(false)
     }
@@ -86,11 +120,14 @@ export function Composer({
       if (stop) await call("stop", { key: s.turn })
       else {
         if (phone) input.current?.blur()
-        const result = await call("send", { value: draft, images })
+        const images = attachments.filter((f) => f.image).map((f) => f.data)
+        const files = attachments.filter((f) => !f.image).map(({ name, data }) => ({ name, data }))
+        if (files.length && !s.features.includes("files")) return error("This server only supports images")
+        const result = await call("send", { value: draft, images, files })
         if (result.section) setSection(result.section)
         if (result.section || result.accepted) {
           setDraft((v) => (v === draft ? "" : v))
-          setImages([])
+          setAttachments([])
         }
       }
     } catch (e) {
@@ -166,15 +203,23 @@ export function Composer({
               ))}
             </div>
           )}
-          {images.length > 0 && (
+          {attachments.length > 0 && (
             <div className="attachments">
-              {images.map((v, i) => (
+              {attachments.map((file, i) => (
                 <div key={i}>
-                  <img alt="Attachment" src={"data:image/jpeg;base64," + v} />
+                  {file.image ? (
+                    <img alt="Attachment" src={"data:image/jpeg;base64," + file.data} />
+                  ) : (
+                    <div className="attached-file" title={file.name}>
+                      <FileIcon size={18} />
+                      <span className="truncate">{file.name}</span>
+                    </div>
+                  )}
                   <Icon
-                    label="Remove image"
+                    label={file.image ? "Remove image" : "Remove " + file.name}
                     icon={X}
-                    action={() => setImages(images.filter((_, j) => j !== i))}
+                    disabled={busy}
+                    action={() => setAttachments(attachments.filter((_, j) => j !== i))}
                   />
                 </div>
               ))}
@@ -222,7 +267,6 @@ export function Composer({
             <input
               hidden
               type="file"
-              accept="image/*"
               multiple
               ref={picker}
               onChange={(e) => {
@@ -231,9 +275,9 @@ export function Composer({
               }}
             />
             <Icon
-              label="Add photos"
+              label="Add files"
               icon={Plus}
-              disabled={busy || images.length >= 3 || !s?.features.includes("attachments")}
+              disabled={busy || attachments.length >= 3 || !s?.features.includes("attachments")}
               action={() => picker.current?.click()}
             />
             {!phone && workspace}

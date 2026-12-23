@@ -778,9 +778,21 @@ textarea::placeholder {
 }
 .attachments {
   padding: 6px;
+  overflow-x: auto;
 }
 .attachments > div {
   position: relative;
+  flex: none;
+}
+.attached-file {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  max-width: min(210px, 70cqw);
+  background: var(--hover);
+  border-radius: 12px;
+  padding: 12px 24px 12px 12px;
+  font-size: 14px;
 }
 .attachments img {
   border-radius: 12px;

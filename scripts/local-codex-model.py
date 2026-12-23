@@ -31,6 +31,11 @@ class FixtureModel(BaseHTTPRequestHandler):
         images = sum(part.get("type") == "input_image" for part in latest_user.get("content", []))
         if images:
             text = "Dexy fixture received an image." if images == 1 else f"Dexy fixture received {images} images."
+        if "attachment-fixture.bin" in prompt:
+            uploads = Path(config).parent / "roxy-uploads"
+            if any(str(file) in prompt and file.read_bytes() == b"\x00\xff\x80X"
+                   for file in uploads.glob("*attachment-fixture.bin")):
+                text += " The attached binary matches."
         if "Show the preview fixture." in prompt:
             text = (
                 "Here are the [fixture report](preview.txt), [fixture image](preview.png), "

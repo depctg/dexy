@@ -31,7 +31,7 @@ test.beforeEach(async ({ page, isMobile }) => {
     throw e
   })
   await page.goto("/")
-  await expect(button(page, "Add photos")).toBeEnabled()
+  await expect(button(page, "Add files")).toBeEnabled()
 })
 
 test("file previews and folding preserve the chat", async ({ page: p, isMobile }) => {
@@ -221,10 +221,10 @@ test("remember the selected server while it is assigned", async ({ page: p, isMo
     })
   })
   await p.reload()
-  await expect(button(p, "Add photos")).toBeEnabled()
+  await expect(button(p, "Add files")).toBeEnabled()
   removed = false
   await p.reload()
-  await expect(button(p, "Add photos")).toBeEnabled()
+  await expect(button(p, "Add files")).toBeEnabled()
   if (isMobile) await button(p, "Open sidebar").click()
   await expect(profile).toContainText("Workspace")
   await profile.click()
@@ -261,6 +261,72 @@ test("web app manifest and no backend credentials or native frames", async ({ pa
     ).toBe(sizes)
   }
   expect(await p.evaluate(async () => !!(await navigator.serviceWorker.ready).active)).toBe(true)
+})
+
+test("the native picker sends arbitrary files alone or with photos", async ({ page: p, isMobile }) => {
+  const opened = p.waitForEvent("filechooser")
+  await button(p, "Add files").click()
+  const chooser = await opened
+  expect(chooser.isMultiple()).toBe(true)
+  expect(await chooser.element().getAttribute("accept")).toBeNull()
+  const binary = { name: "attachment-fixture.bin", mimeType: "", buffer: Buffer.from([0, 255, 128, 88]) }
+  const empty = { name: "empty.txt", mimeType: "text/plain", buffer: Buffer.alloc(0) }
+  await chooser.setFiles([binary, empty])
+  await expect(p.getByText(binary.name, { exact: true })).toBeVisible()
+  await button(p, "Remove " + empty.name).click()
+  if (isMobile) {
+    for (const width of [466, 669, 466]) {
+      await p.setViewportSize({ width, height: width === 466 ? 678 : 951 })
+      await expect(button(p, "Remove " + binary.name)).toBeInViewport({ ratio: 1 })
+      await expect(button(p, "Send")).toBeInViewport({ ratio: 1 })
+    }
+  }
+  await button(p, "Send").click()
+  await expect(p.locator(".final")).toContainText("The attached binary matches.")
+  await expect(p.locator(".attachments")).toHaveCount(0)
+  await expect(p.locator("article.user .file")).toHaveText(binary.name)
+  await expect(p.locator("article.user")).not.toContainText(empty.name)
+
+  const picker = p.locator("input[type=file]")
+  await picker.setInputFiles([binary, empty])
+  await expect(p.locator(".attached-file")).toHaveCount(2)
+  await picker.setInputFiles("public/icon-180.png")
+  await expect(p.locator(".attachments img")).toHaveCount(1)
+  await expect(button(p, "Add files")).toBeDisabled()
+  await send(p, "Check the attachments")
+  await expect(p.locator(".final").last()).toContainText("received an image. The attached binary matches.")
+  await expect(p.locator("article.user").last()).toContainText(empty.name)
+})
+
+test("uploaded documents can be opened from chat and Sources", async ({ page: p, isMobile }) => {
+  const note = { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("Read my notes.") }
+  const plain = "Attached file: /repo/roxy-uploads/ordinary.txt"
+  await p.locator("input[type=file]").setInputFiles(note)
+  await expect(p.locator(".attached-file")).toHaveText(note.name)
+  await send(p, plain)
+  await expect(p.locator("article.user")).toContainText(plain)
+  await p.locator("article.user .file").click()
+  await expect(p.locator(".preview-body")).toContainText("Read my notes.")
+  await expect(p.getByRole("link", { name: "Download" })).toHaveAttribute("download", note.name)
+  await button(p, "Close").click()
+  if (isMobile) {
+    await button(p, "Chat menu").click()
+    await button(p, "Outputs and sources").click()
+  }
+  await p.locator(".files").getByText(note.name, { exact: true }).click()
+  await expect(p.locator(".preview-body")).toContainText("Read my notes.")
+})
+
+test("excess files leave existing attachments intact", async ({ page: p }) => {
+  const picker = p.locator("input[type=file]")
+  const file = { name: "notes.md", mimeType: "text/markdown", buffer: Buffer.from("Draft") }
+  await picker.setInputFiles(file)
+  await expect(p.locator(".attached-file")).toHaveText(file.name)
+  await picker.setInputFiles([file, file, file])
+  await expect(p.getByText("Attach up to three files")).toBeVisible()
+  await picker.setInputFiles({ ...file, buffer: Buffer.alloc(6 * 1024 * 1024) })
+  await expect(p.getByText("Attach up to 6 MiB in total")).toBeVisible()
+  await expect(p.locator(".attached-file")).toHaveText(file.name)
 })
 
 test("photo attachments and structured input", async ({ page: p, isMobile }) => {
@@ -852,7 +918,7 @@ test("manual reconnect keeps the draft and ignores another tab's server switch",
   if (isMobile)
     await other.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true }))
   await other.goto("/")
-  await expect(button(other, "Add photos")).toBeEnabled()
+  await expect(button(other, "Add files")).toBeEnabled()
   if (isMobile) await button(other, "Open sidebar").click()
   await button(other, "Profile and servers").click()
   await button(other, "Offline").click()

@@ -68,7 +68,7 @@ export function Files({ rows, attach, close }: { rows: Row[]; attach: () => void
       </button>
       <button onClick={attach}>
         <Paperclip size={17} />
-        Attach images
+        Attach files
       </button>
       {sources.map(item)}
     </aside>
