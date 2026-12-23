@@ -54,7 +54,7 @@ struct CodexSessionPlugin {
 
     private func interpretCommand(_ item: [String: Any]) -> AppMessage? {
         guard let command = item.string("command") else { return nil }
-        let status: CommandRun.Status
+        let status: ActivityStatus
         switch item.string("status") {
         case "inProgress": status = .running
         case "completed": status = .completed

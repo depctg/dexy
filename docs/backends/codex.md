@@ -53,7 +53,8 @@ Codex can omit an unfinished assistant item from saved history after Stop. Dexy 
 | `item/reasoning/summaryTextDelta`, `reasoning`, and `sleep` | Timed block for the latest adjacent summaries and waits, attached to the immediate agent reply |
 | `item/started`, `item/commandExecution/outputDelta`, and completed command items | One Run row per command item, updated in place with status and output. The collapsed header shortens the command. The expanded row shows the full command, output, and exit code when available |
 | `fileChange` items, `item/fileChange/patchUpdated`, and `item/fileChange/outputDelta` | One expandable File Edits row for adjacent changes in a turn, with status and changed-line counts. The expanded row shows each patch and its output |
-| Plans, tools, subagents, hooks, search, and review | Labeled activity, plan checklists, and inline results |
+| `collabAgentToolCall` and `subAgentActivity` | A subagent icon, the action and its status, with a single-line prompt or agent path. Expand to read the full text, model, effort and agent responses when available. Collaboration calls update by item ID. Lifecycle events such as `started` describe individual events and stay distinct from running calls |
+| Plans, tools, hooks, search, and review | Labeled activity, plan checklists, and inline results |
 | Image viewing and generation | Image activity with a preview when bytes or a server path are available |
 | `item/commandExecution/requestApproval` and `item/fileChange/requestApproval` | Native approval controls for supported one-time decisions |
 | `item/tool/requestUserInput` | Native options and free-form input where the question allows it |

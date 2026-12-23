@@ -83,7 +83,7 @@ export type Message =
     }
   | { kind: "reasoning"; steps: string[]; running: boolean; start?: number; duration?: number }
   | { kind: "edits"; batches: { changes: Change[]; output?: string; status: string }[] }
-  | { kind: "detail"; title: string; category: string; summary?: string; body?: Message }
+  | { kind: "detail"; title: string; category: string; summary?: string; status?: string; body?: Message }
   | { kind: "plan"; title: string; text?: string; steps: { title: string; state: string }[] }
   | {
       kind: "approval"
@@ -158,7 +158,7 @@ export function messageText(m: Message): string {
     case "activities":
       return m.rows.map((r) => messageText(r.message)).join("\n")
     case "detail":
-      return [m.title, m.summary, m.body && messageText(m.body)].join("\n")
+      return [m.title, m.status, m.summary, m.body && messageText(m.body)].join("\n")
     case "run":
       return [m.command, m.output, m.status].join("\n")
     case "approval":

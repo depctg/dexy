@@ -22,16 +22,8 @@ extension CodexSessionPlugin {
         case "dynamicToolCall":
             return detail(.tool, item.string("tool") ?? "Tool call", summary: labeled(item.string("status")),
                           output: toolOutput(item["contentItems"]))
-        case "collabAgentToolCall":
-            let states = item["agentsStates"] as? [String: [String: Any]] ?? [:]
-            let progress = states.keys.sorted().compactMap { key -> String? in
-                guard let agent = states[key] else { return nil }
-                return agent.string("message") ?? labeled(agent.string("status"))
-            }
-            return detail(.agent, labeled(item.string("tool")) ?? "Agent activity", summary: labeled(item.string("status")),
-                          output: textBlock(([item.string("prompt")].compactMap { $0 } + progress).joined(separator: "\n\n")))
-        case "subAgentActivity":
-            return detail(.agent, item.string("agentPath") ?? "Agent", summary: labeled(item.string("kind")))
+        case "collabAgentToolCall", "subAgentActivity":
+            return agentActivity(item)
         case "webSearch":
             let action = item["action"] as? [String: Any] ?? [:]
             let title = switch action.string("type") {
@@ -62,6 +54,33 @@ extension CodexSessionPlugin {
         default:
             return nil
         }
+    }
+
+    private func agentActivity(_ item: [String: Any]) -> AppMessage? {
+        let lifecycle = item.string("type") == "subAgentActivity"
+        let status: ActivityStatus
+        switch item.string(lifecycle ? "kind" : "status") {
+        case "inProgress": status = .running
+        case "started": status = .started
+        case "interacted": status = .interacted
+        case "completed": status = .completed
+        case "interrupted": status = .interrupted
+        case "failed": status = .failed
+        default: return nil
+        }
+        let title = lifecycle ? "Subagent" : labeled(item.string("tool")) ?? "Agent activity"
+        let summary = item.string(lifecycle ? "agentPath" : "prompt")
+        let model = [item.string("model"), labeled(item.string("reasoningEffort")).map { "\($0) effort" }]
+            .compactMap { $0 }.joined(separator: " · ")
+        let states = item["agentsStates"] as? [String: [String: Any]] ?? [:]
+        let progress = states.keys.sorted().compactMap { key -> String? in
+            guard let agent = states[key] else { return nil }
+            let state = labeled(agent.string("status"))
+            let heading = states.count > 1 ? [key, state].compactMap { $0 }.joined(separator: " · ") : state
+            return [heading, agent.string("message")].compactMap { $0 }.joined(separator: "\n")
+        }
+        let output = ([model] + progress).filter { !$0.isEmpty }.joined(separator: "\n\n")
+        return .detail(.init(kind: .agent, title: title, summary: summary, output: textBlock(output), status: status))
     }
 
     func patches(_ changes: [[String: Any]], status: String?) -> AppMessage {

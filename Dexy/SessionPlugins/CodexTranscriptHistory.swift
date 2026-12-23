@@ -50,6 +50,7 @@ struct CodexTranscriptHistory {
         entries.first { entry in
             switch entry.message {
             case let .run(run): run.status == .running
+            case let .detail(detail): detail.status == .running
             case let .fileEdits(batches): batches.first?.status == .editing
             default: false
             }
@@ -280,7 +281,8 @@ struct CodexTranscriptHistory {
     mutating func upsert(_ entry: TranscriptEntry, turnID: String? = nil) {
         if let turnID, activityTurns[entry.id] != turnID { activityTurns[entry.id] = turnID }
         if let index = entries.lastIndex(where: { $0.id == entry.id }) {
-            if entries[index] != entry { entries[index] = entry }
+            let next = reconcileActivity(entry, previous: entries[index])
+            if entries[index] != next { entries[index] = next }
         } else {
             entries.append(entry)
         }
@@ -356,12 +358,26 @@ struct CodexTranscriptHistory {
             case var .run(run) where run.status == .running:
                 run.status = completed ? .completed : .interrupted
                 entries[index].message = .run(run)
+            case var .detail(detail) where detail.status == .running:
+                detail.status = completed ? .completed : .interrupted
+                entries[index].message = .detail(detail)
             case var .fileEdits(batches) where batches.first?.status == .editing:
                 batches[0].status = completed ? .completed : .interrupted
                 entries[index].message = .fileEdits(batches)
             default: break
             }
         }
+    }
+
+    private func reconcileActivity(_ next: TranscriptEntry, previous: TranscriptEntry) -> TranscriptEntry {
+        guard case var .detail(detail) = next.message, detail.kind == .agent,
+              case let .detail(earlier) = previous.message, earlier.kind == .agent else { return next }
+        if detail.status == .running, earlier.status != .running { return previous }
+        detail.summary = detail.summary ?? earlier.summary
+        detail.output = detail.output ?? earlier.output
+        var entry = next
+        entry.message = .detail(detail)
+        return entry
     }
 
     private func reconcile(saved: TranscriptEntry, live: TranscriptEntry, preferSaved: Bool) -> TranscriptEntry {
@@ -373,6 +389,8 @@ struct CodexTranscriptHistory {
             if run.status == .running, !preferSaved || previous.status != .running { return live }
             if run.output?.isEmpty != false { run.output = previous.output }
             return .init(id: saved.id, message: .run(run))
+        case (.detail, .detail):
+            return preferSaved ? reconcileActivity(saved, previous: live) : reconcileActivity(live, previous: saved)
         case let (.fileEdits(batches), .fileEdits(previous)):
             guard let batch = batches.first, let earlier = previous.first else { return preferSaved ? saved : live }
             let updates = preferSaved || batch.status != .editing ? batch.merging(earlier) : earlier.merging(batch)

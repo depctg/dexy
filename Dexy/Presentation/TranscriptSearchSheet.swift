@@ -100,7 +100,7 @@ private extension AppMessage {
             }
                 .joined(separator: "\n")
         case let .detail(detail):
-            [detail.title, detail.summary, detail.output?.searchableText].compactMap { $0 }.joined(separator: "\n")
+            [detail.title, detail.status?.rawValue, detail.summary, detail.output?.searchableText].compactMap { $0 }.joined(separator: "\n")
         case let .plan(title, explanation, steps):
             ([title, explanation].compactMap { $0 } + steps.map(\.title)).joined(separator: "\n")
         case let .approval(command, reason, prompt):

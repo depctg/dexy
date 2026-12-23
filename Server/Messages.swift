@@ -56,7 +56,7 @@ extension AppMessage {
             return ["kind": "group", "items": [reply.reasoning.web(duration: reply.reasoningDuration), reply.body.web]]
         case let .detail(detail):
             return ["kind": "detail", "category": String(describing: detail.kind), "title": detail.title,
-                    "summary": detail.summary as Any, "body": detail.output?.web as Any]
+                    "summary": detail.summary as Any, "status": detail.status?.rawValue as Any, "body": detail.output?.web as Any]
         case let .plan(title, explanation, steps):
             return ["kind": "plan", "title": title, "text": explanation as Any,
                     "steps": steps.map { ["title": $0.title, "state": String(describing: $0.state)] }]
