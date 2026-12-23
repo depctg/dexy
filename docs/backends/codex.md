@@ -68,6 +68,10 @@ Codex can omit an unfinished assistant item from saved history after Stop. Dexy 
 | Transport, catalog, and raw response notifications | Background handling for metadata and duplicate envelopes |
 | Unknown method, unknown item type, or unsupported shape | An identifiable label and readable JSON |
 
+Codex CLI 0.180.0 can send both `item/started` and `item/completed` for a single `subAgentActivity` whose `kind` is `started`. A follow-up can produce `interacted` for the same `agentThreadId`. Roxy tracks each child by that ID and uses the event kind to update its status. For `collabAgentToolCall`, a completed spawn call can still report a child in `pendingInit`. Roxy uses `agentsStates` and receiver IDs to track the recipients. When a turn ends, any remaining running entries in that turn become idle.
+
+Roxy opens a selected child's conversation with `thread/read` and follows its saved history without resuming the thread. If only an agent path is available, Roxy shows the matching activity from the parent transcript.
+
 The plugin attaches consecutive reasoning and waits to the next agent message in the same turn, including commentary. An intervening Run, tool, or user message clears the pending reasoning from presentation. A trailing reasoning block shows elapsed time and its latest available summary.
 
 The plugin reconciles file patch and output notifications by item ID. Added and deleted files carry their contents, while updates carry a unified diff and an optional move destination. The plugin shows `turn/diff/updated` as a fallback for turns without detailed file items. [Codex 0.172.0 item builders](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/app-server-protocol/src/protocol/item_builders.rs#L329-L368)

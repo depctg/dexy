@@ -23,7 +23,8 @@ struct CodexAgentActivityTests {
         #expect(transcript.oldestUnfinishedActivityID == nil)
         #expect(transcript.entries.map(\.message) == [
             .detail(.init(kind: .agent, title: "Spawn Agent", summary: "Review changes",
-                          output: .codeBlock("Running\nReviewing"), status: .completed))
+                          output: .codeBlock("Running\nReviewing"), status: .completed,
+                          agents: [.init(id: "child", status: .running)]))
         ])
     }
 
@@ -37,11 +38,34 @@ struct CodexAgentActivityTests {
         #expect(transcript.oldestUnfinishedActivityID == "turn/wait")
         transcript.loadTurnTimings([BackendTurn(id: "turn", status: .interrupted, completedAt: .now)])
         #expect(transcript.oldestUnfinishedActivityID == nil)
+        let check = Subagent(id: "/root/check", name: "check", status: .running, hasThread: false)
         #expect(transcript.entries.prefix(3).map(\.message) == [
             .detail(.init(kind: .agent, title: "Subagent", summary: "/root/check",
-                          output: .codeBlock("example · High effort"), status: .started)),
-            .detail(.init(kind: .agent, title: "Subagent", summary: "/root/check", status: .interacted)),
+                          output: .codeBlock("example · High effort"), status: .started, agents: [check])),
+            .detail(.init(kind: .agent, title: "Subagent", summary: "/root/check", status: .interacted, agents: [check])),
             .detail(.init(kind: .agent, title: "Wait", status: .interrupted))
         ])
+    }
+
+    @Test func rosterCombinesChildEventsAndCollaborationTargetsAcrossRefreshes() throws {
+        var transcript = CodexTranscript()
+        let spawn = try frame(#"{"id":"spawn","type":"collabAgentToolCall","tool":"spawnAgent","status":"completed","receiverThreadIds":["a"],"agentsStates":{"a":{"status":"pendingInit"}}}"#)
+        let started = try frame(#"{"id":"start","type":"subAgentActivity","kind":"started","agentThreadId":"a","agentPath":"/root/check"}"#)
+        let wait = try frame(#"{"id":"wait","type":"collabAgentToolCall","tool":"wait","status":"completed","senderThreadId":"session","agentsStates":{"a":{"status":"running"},"b":{"status":"errored"},"session":{"status":"running"}}}"#)
+        let ended = try frame(#"{"id":"end","type":"subAgentActivity","kind":"completed","agentThreadId":"a","agentPath":"/root/check"}"#)
+        transcript.prepend([spawn, started])
+        transcript.receive(wait, sessionID: "session")
+        transcript.receive(ended, sessionID: "session")
+        transcript.refreshSavedHistory([spawn, started, wait, ended])
+        #expect(Subagent.roster(in: transcript.entries, working: true) == [
+            .init(id: "a", name: "check", status: .completed),
+            .init(id: "b", status: .failed)
+        ])
+        let followup = try frame(#"{"id":"followup","type":"subAgentActivity","kind":"interacted","agentThreadId":"a","agentPath":"/root/check"}"#)
+        transcript.receive(followup, sessionID: "session")
+        #expect(Subagent.roster(in: transcript.entries, working: true).map(\.status) == [.running, .failed])
+        #expect(Subagent.roster(in: transcript.entries, working: false).map(\.status) == [.idle, .failed])
+        transcript.loadTurnTimings([BackendTurn(id: "turn", status: .completed, completedAt: .now)])
+        #expect(Subagent.roster(in: transcript.entries, working: true).map(\.status) == [.idle, .failed])
     }
 }

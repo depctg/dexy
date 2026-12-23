@@ -55,8 +55,10 @@ extension AppMessage {
         case let .reply(reply):
             return ["kind": "group", "items": [reply.reasoning.web(duration: reply.reasoningDuration), reply.body.web]]
         case let .detail(detail):
-            return ["kind": "detail", "category": String(describing: detail.kind), "title": detail.title,
-                    "summary": detail.summary as Any, "status": detail.status?.rawValue as Any, "body": detail.output?.web as Any]
+            var result: Object = ["kind": "detail", "category": String(describing: detail.kind), "title": detail.title,
+                                  "summary": detail.summary as Any, "status": detail.status?.rawValue as Any, "body": detail.output?.web as Any]
+            if !detail.agents.isEmpty { result["agentIDs"] = detail.agents.map(\.id) }
+            return result
         case let .plan(title, explanation, steps):
             return ["kind": "plan", "title": title, "text": explanation as Any,
                     "steps": steps.map { ["title": $0.title, "state": String(describing: $0.state)] }]
@@ -96,6 +98,10 @@ extension LiveSession {
 
     var web: Object {
         let info = displayStatus
+        let agents = Subagent.roster(in: entries, working: activeTurnID != nil).enumerated().map { index, agent -> Object in
+            ["id": agent.id, "name": agent.name ?? "Subagent \(index + 1)", "status": agent.status.rawValue,
+             "hasThread": agent.hasThread]
+        }
         let flags: [(String, BackendCapabilities)] = [
             ("attachments", .imageAttachments), ("files", .fileAttachments), ("steer", .turnSteering), ("models", .modelSelection),
             ("permissions", .permissionProfiles), ("directory", .workingDirectory), ("resources", .fileResources),
@@ -106,7 +112,7 @@ extension LiveSession {
             "connected": connected, "connecting": connecting, "readOnly": readOnly, "earlier": hasEarlierHistory,
             "loadingEarlier": loadingEarlier, "refreshFailed": savedRefreshFailed,
             "issue": openIssue.map { $0.title + ". " + $0.detail } as Any, "notice": notice as Any,
-            "turn": activeTurnID as Any, "start": workingSince?.timeIntervalSince1970 as Any,
+            "agents": agents, "turn": activeTurnID as Any, "start": workingSince?.timeIntervalSince1970 as Any,
             "pending": finishingSubmission || updatingWorkspace, "canStop": canStop, "idle": canChangeWorkspace,
             "features": flags.compactMap { capabilities.contains($1) ? $0 : nil },
             "model": selectedModel as Any, "effort": selectedEffort as Any, "provider": info.modelProvider as Any,

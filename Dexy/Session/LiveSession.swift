@@ -16,6 +16,7 @@ final class LiveSession {
     private(set) var archived: Bool
     private var deleted = false
 
+    let observeOnly: Bool
     private let initialThreadID: String?
     private let initialTitle: String
     private let initialDirectory: String?
@@ -80,7 +81,8 @@ final class LiveSession {
     @ObservationIgnored private var submittingTurn = false
 
     init(target: TargetServer, threadID: String?, title: String, archived: Bool, directory: String? = nil,
-         newChatOptions: BackendTurnOptions? = nil) {
+         newChatOptions: BackendTurnOptions? = nil, observeOnly: Bool = false) {
+        self.observeOnly = observeOnly
         self.target = target
         self.archived = archived
         initialThreadID = threadID
@@ -118,7 +120,7 @@ final class LiveSession {
 
     var title: String { threadName ?? thread?.previewTitle ?? initialTitle }
     var sessionID: String? { thread?.id ?? initialThreadID }
-    var readOnly: Bool { archived || deleted || savedHistoryOnly }
+    var readOnly: Bool { observeOnly || archived || deleted || savedHistoryOnly }
     var followsSavedHistory: Bool { connected && savedHistoryOnly }
     var hasEarlierHistory: Bool { nextCursor != nil || !earlierBuffer.isEmpty }
     var workingSince: Date? { connected && !archived && !deleted ? activeTurnStartedAt : nil }
@@ -572,8 +574,11 @@ final class LiveSession {
             var savedHistoryOnly = false
             var observesExternalWriter = false
             if let previousID {
-                if archived {
+                if archived || observeOnly {
+                    // An agent thread belongs to its writer. Follow saved changes without resuming it.
                     thread = try await backend.readSession(id: previousID)
+                    savedHistoryOnly = observeOnly
+                    observesExternalWriter = observeOnly
                 } else {
                     do {
                         thread = try await backend.resumeSession(id: previousID)

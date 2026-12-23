@@ -66,6 +66,41 @@ struct ActivityDetail: Equatable, Sendable {
     var summary: String? = nil
     var output: AppMessage? = nil
     var status: ActivityStatus? = nil
+    var agents: [Subagent] = []
+}
+
+struct Subagent: Equatable, Sendable {
+    enum Status: String, Sendable {
+        case running, completed, interrupted, failed, closed, unavailable, idle
+    }
+
+    let id: String
+    var name: String?
+    var status: Status
+    var hasThread = true
+
+    // Reduce the reconciled transcript before folding. Replaying history or an
+    // updated tool call must never add another copy of the same agent.
+    static func roster(in entries: [TranscriptEntry], working: Bool) -> [Subagent] {
+        var agents: [Subagent] = []
+        var indices: [String: Int] = [:]
+        for entry in entries {
+            guard case let .detail(detail) = entry.message, detail.kind == .agent else { continue }
+            for var agent in detail.agents {
+                if agent.status == .running && (!working || entry.completedTurnID != nil) {
+                    agent.status = .idle
+                }
+                if let index = indices[agent.id] {
+                    agent.name = agent.name ?? agents[index].name
+                    agents[index] = agent
+                } else {
+                    indices[agent.id] = agents.count
+                    agents.append(agent)
+                }
+            }
+        }
+        return agents
+    }
 }
 
 struct PlanStep: Equatable, Sendable {
