@@ -9,6 +9,8 @@ private struct CodexThread: Decodable, Sendable {
     let updatedAt: TimeInterval
     let status: Status?
     let originator: String?
+    let ephemeral: Bool?
+    let forkedFromId: String?
     let historyMode: String?
     let cwd: String?
     let model: String?
@@ -55,6 +57,70 @@ extension CodexBackend {
         struct Params: Encodable { let cwd: String? }
         let result = try await connection.request("thread/start", params: Params(cwd: workingDirectory), as: ThreadReply.self)
         return result.session
+    }
+
+    public func forkSession(id: String, temporary: Bool, options: BackendTurnOptions, provider: String?) async throws -> BackendSession {
+        struct Params: Encodable {
+            let threadId: String
+            let ephemeral: Bool
+            let threadSource: String
+            let excludeTurns = true
+            let deferGoalContinuation: Bool
+            let model: String?
+            let modelProvider: String?
+            let config: [String: String]?
+        }
+        let params = Params(threadId: id, ephemeral: temporary, threadSource: temporary ? "tui_side_chat" : "user",
+                            deferGoalContinuation: !temporary, model: options.model, modelProvider: provider,
+                            config: options.reasoningEffort.map { ["model_reasoning_effort": $0] })
+        do {
+            let result = try await connection.request("thread/fork", params: params, as: ThreadReply.self)
+            let child = result.thread
+            guard !child.id.isEmpty, child.id != id, child.forkedFromId == nil || child.forkedFromId == id else {
+                throw BackendConnectionError.invalidResponse
+            }
+            // Never send side-chat instructions or turns to a saved fallback on older servers.
+            guard (child.ephemeral ?? false) == temporary else { throw BackendContentError.unsupportedOperation }
+            if temporary { try await markSideConversation(id: child.id) }
+            return result.session
+        } catch BackendConnectionError.rejected(-32601) {
+            throw BackendContentError.unsupportedOperation
+        }
+    }
+
+    private func markSideConversation(id: String) async throws {
+        struct Message: Encodable {
+            struct Text: Encodable {
+                let type = "input_text"
+                let text: String
+            }
+            let type = "message"
+            let role: String
+            let content: [Text]
+        }
+        struct Params: Encodable { let threadId: String; let items: [Message] }
+        struct EmptyReply: Decodable {}
+
+        // Match the TUI's developer policy and user boundary without replacing server instructions.
+        // Injecting context does not start a turn.
+        let policy = """
+        <side_conversation>
+        This is a temporary side conversation. Use inherited history only as context. Wait for a new question.
+        Answer independently, using read-only exploration unless the user explicitly requests a change here.
+        Leave the parent task, its tools and approvals alone. Do not engage subagents, create a worktree,
+        or schedule updates in this temporary chat.
+        </side_conversation>
+        """
+        let boundary = """
+        Side conversation boundary.
+
+        Earlier messages belong to the parent chat. Act only on requests made after this boundary.
+        """
+        let items = [
+            Message(role: "developer", content: [.init(text: policy)]),
+            Message(role: "user", content: [.init(text: boundary)])
+        ]
+        _ = try await connection.request("thread/inject_items", params: Params(threadId: id, items: items), as: EmptyReply.self)
     }
 
     public func resumeSession(id: String) async throws -> BackendSession {

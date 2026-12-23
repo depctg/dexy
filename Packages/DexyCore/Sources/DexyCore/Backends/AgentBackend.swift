@@ -7,6 +7,7 @@ public protocol AgentBackend: Sendable {
 
     func listSessions(_ query: BackendSessionQuery) async throws -> BackendPage<BackendSession>
     func createSession(workingDirectory: String?) async throws -> BackendSession
+    func forkSession(id: String, temporary: Bool, options: BackendTurnOptions, provider: String?) async throws -> BackendSession
     func resumeSession(id: String) async throws -> BackendSession
     func readSession(id: String) async throws -> BackendSession
     func manageSession(_ action: BackendSessionAction, id: String) async throws
@@ -29,6 +30,10 @@ public protocol AgentBackend: Sendable {
 }
 
 public extension AgentBackend {
+    func forkSession(id: String, temporary: Bool, options: BackendTurnOptions, provider: String?) async throws -> BackendSession {
+        throw BackendContentError.unsupportedOperation
+    }
+
     func recentTurns(sessionID: String, limit: Int) async throws -> [BackendTurn] { [] }
 
     func initialStatus(sessionID: String) async -> [BackendStatusUpdate] { [] }
@@ -81,6 +86,7 @@ public struct BackendCapabilities: OptionSet, Sendable {
     public static let permissionProfiles = Self(rawValue: 1 << 11)
     public static let fileAttachments = Self(rawValue: 1 << 12)
     public static let renameSessions = Self(rawValue: 1 << 13)
+    public static let forkSessions = Self(rawValue: 1 << 14)
 }
 
 public enum BackendSessionAction: Sendable { case archive, delete, rename(String) }

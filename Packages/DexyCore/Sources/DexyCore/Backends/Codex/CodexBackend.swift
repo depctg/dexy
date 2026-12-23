@@ -9,7 +9,7 @@ public struct CodexBackend: AgentBackend {
     public var capabilities: BackendCapabilities {
         var result: BackendCapabilities = [
             .archivedSessions, .deleteSessions, .renameSessions, .interrupt, .approvals, .structuredInput, .fileResources, .imageAttachments,
-            .compactContext, .modelSelection, .turnSteering, .workingDirectory, .permissionProfiles
+            .compactContext, .modelSelection, .turnSteering, .workingDirectory, .permissionProfiles, .forkSessions
         ]
         if uploadDirectory != nil { result.insert(.fileAttachments) }
         return result
