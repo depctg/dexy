@@ -1,4 +1,4 @@
-import { useState, useRef, useContext, useEffect, type RefObject } from "react"
+import { useState, useRef, useContext, useEffect, useImperativeHandle, type RefObject } from "react"
 import {
   ArrowUp,
   Plus,
@@ -17,6 +17,7 @@ import { Actions } from "./actions"
 import { SessionDialog, SessionTools } from "./SessionSettings"
 
 type Attachment = { image: boolean; name: string; data: string; size: number }
+export type Draft = { draft: string; attachments: Attachment[]; busy: boolean; hidden?: boolean }
 const byteLimit = 6 * 1024 * 1024
 const tooLarge = "Attach up to 6 MiB in total"
 
@@ -61,6 +62,10 @@ async function prepare(file: File): Promise<Attachment> {
 }
 
 export function Composer({
+  ref,
+  initialDraft,
+  autoFocus,
+  hidden,
   phone,
   s,
   picker,
@@ -69,6 +74,10 @@ export function Composer({
   offline,
   update,
 }: {
+  ref?: RefObject<Draft | null>
+  initialDraft?: Draft
+  autoFocus?: boolean
+  hidden?: boolean
   update?: () => void
   phone: boolean
   offline: boolean
@@ -79,10 +88,11 @@ export function Composer({
 }) {
   const { call, error } = useContext(Actions)
   const [section, setSection] = useState("")
-  const [draft, setDraft] = useState(""),
-    [attachments, setAttachments] = useState<Attachment[]>([])
+  const [draft, setDraft] = useState(initialDraft?.draft || ""),
+    [attachments, setAttachments] = useState<Attachment[]>(initialDraft?.attachments || [])
   const [busy, setBusy] = useState(false),
     [show, setShow] = useState(true)
+  useImperativeHandle(ref, () => ({ draft, attachments, busy, hidden }), [draft, attachments, busy, hidden])
   const input = useRef<HTMLTextAreaElement>(null)
   const commands =
     s && show && draft.startsWith("/") && !/\s/.test(draft) && !attachments.length
@@ -166,6 +176,7 @@ export function Composer({
       )}
     </div>
   )
+  if (hidden) return null
   return (
     <footer
       className={"column " + (empty ? "empty" : "")}
@@ -263,6 +274,7 @@ export function Composer({
           )}
           <textarea
             ref={input}
+            autoFocus={autoFocus}
             rows={1}
             className="message"
             aria-label={offline && !s ? "Offline draft" : "Message"}

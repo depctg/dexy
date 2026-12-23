@@ -31,6 +31,7 @@ import {
   X,
 } from "lucide-react"
 import { useChat } from "./useChat"
+import { useSideChat } from "./useSideChat"
 import { Actions } from "./actions"
 import { Transcript } from "./Transcript"
 import { Files } from "./Files"
@@ -117,15 +118,19 @@ function App() {
     ready,
     online,
     lost,
-    error,
-    setError,
+    error: mainError,
+    setError: setMainError,
     version,
     diagnostic,
-    session,
-    rows,
+    session: mainSession,
+    rows: mainRows,
     generation,
+    composer,
+    initialDraft,
+    forking,
+    forkChat,
     open,
-    call,
+    call: mainCall,
     alert,
     toggleAlert,
     history,
@@ -138,6 +143,16 @@ function App() {
   } = useChat()
   const { updateReady, appStatus } = useAppUpdate(ready)
   const picker = useRef<HTMLInputElement>(null)
+  const [btw, setBtw] = useState<{ target: string; thread: string }>()
+  const [btwError, setBtwError] = useState("")
+  const side = useSideChat("btw", btw?.target, btw?.thread)
+  const failure = side.error || side.state?.issue
+  const session = btw ? side.state : mainSession
+  const rows = btw ? side.rows || [] : mainRows
+  const call = btw ? side.call : mainCall
+  const error = btw ? btwError : mainError
+  const setError = btw ? setBtwError : setMainError
+  const connected = btw ? !!session?.id && !failure : ready
   const [copyText, setCopyText] = useState<string>()
   const [drawerOverride, setDrawer] = useState<boolean>()
   const [filesOverride, setFiles] = useState<boolean>()
@@ -178,6 +193,8 @@ function App() {
   const [pins, setPins] = useState<string[]>(() => JSON.parse(localStorage.pins || "[]"))
 
   function showChat() {
+    setBtw(undefined)
+    setBtwError("")
     selectAgent(undefined)
     setCopyText(undefined)
     setSheet("")
@@ -227,9 +244,20 @@ function App() {
       share,
       preview: (file: FileRef) => setPreview({ file, owner: previewOwner }),
       error: setError,
-      locked: !!agent || !ready || !session?.connected || session.readOnly,
+      locked: !!agent || !connected || !session?.connected || session.readOnly,
     }),
-    [call, child.call, !!agent, copy, share, previewOwner, ready, session?.connected, session?.readOnly],
+    [
+      call,
+      child.call,
+      !!agent,
+      copy,
+      share,
+      previewOwner,
+      setError,
+      connected,
+      session?.connected,
+      session?.readOnly,
+    ],
   )
   useEffect(() => {
     function keys(event: KeyboardEvent) {
@@ -250,7 +278,7 @@ function App() {
     return () => window.removeEventListener("keydown", keys)
   }, [phone])
   function selectThread(t: Thread) {
-    if (session?.id === t.id && session.connected && session.archived === !!t.archived) showChat()
+    if (mainSession?.id === t.id && mainSession.connected && mainSession.archived === !!t.archived) showChat()
     else open({ thread: t.id, title: t.title, archived: t.archived })
   }
   function threadRow(t: Thread, detail = false) {
@@ -301,10 +329,33 @@ function App() {
     !session?.earlier &&
     !session?.turn &&
     rows.every(({ message, role }) => !role && message.kind === "unsupported")
-  const displayTitle =
-    session?.title === "New Session"
+  const displayTitle = btw
+    ? "BTW"
+    : session?.title === "New Session"
       ? history.items.find((t) => t.id === session.id)?.title || session.title
       : session?.title
+  const canFork =
+    !btw &&
+    !!target &&
+    !!session?.id &&
+    session.features.includes("fork") &&
+    !session.archived &&
+    !actions.locked &&
+    !empty &&
+    !forking
+  const canBtw = canFork
+  function openBtw() {
+    if (!canBtw || !session?.id || !target) return
+    setPreview(undefined)
+    setSearch(false)
+    setBtw({ target: target.id, thread: session.id })
+  }
+  function welcome() {
+    if (btw) return failure ? "BTW unavailable" : session?.connected ? "Ask a side question" : "Opening BTW…"
+    if (session?.issue) return "Couldn’t open chat"
+    if (lost) return "Write a draft"
+    return session?.connecting || !session ? "Connecting…" : "What can I help with?"
+  }
   function shareChat() {
     const text = displayed
       .filter((r) => r.role === "user" || r.final)
@@ -326,7 +377,7 @@ function App() {
         action: toggleAlert,
         active: alert,
         disabled: alertDisabled,
-        hidden: !!agent,
+        hidden: !!agent || !!btw,
       },
       { icon: Upload, label: "Share chat", action: shareChat, hidden: empty },
       {
@@ -531,7 +582,7 @@ function App() {
               !drawer && <Icon icon={PanelLeft} label="Open sidebar" action={openSidebar} />
             )}
             <button className={empty ? "title" : "title titled"} onClick={() => setSheet("Settings")}>
-              <span className="truncate">{empty ? "Roxy" : displayTitle}</span>
+              <span className="truncate">{empty && !btw ? "Roxy" : displayTitle}</span>
               {!phone && <ChevronDown size={13} />}
             </button>
             {!phone && (
@@ -544,6 +595,12 @@ function App() {
           </header>
           <div className="content">
             <div className="chat" data-observing={agent ? true : undefined}>
+              {btw && (
+                <div className="banner" role="status">
+                  <span>Temporary chat</span>
+                  <button onClick={showChat}>← Original chat</button>
+                </div>
+              )}
               {agent && (
                 <AgentHeader
                   agent={agent}
@@ -560,7 +617,12 @@ function App() {
                   <Icon icon={X} label="Dismiss" action={() => setError("")} />
                 </div>
               )}
-              {lost && (
+              {btw && failure && (
+                <div className="banner" role="alert">
+                  {failure}
+                </div>
+              )}
+              {!btw && lost && (
                 <div className="banner" role="status">
                   {lost === "sign-in" ? (
                     <>
@@ -578,20 +640,12 @@ function App() {
               {empty && !search ? (
                 <div className="welcome">
                   {phone && <img src="/icon.svg" alt="Roxy" width="46" height="46" />}
-                  <h1>
-                    {session?.issue
-                      ? "Couldn’t open chat"
-                      : lost
-                        ? "Write a draft"
-                        : session?.connecting || !session
-                          ? "Connecting…"
-                          : "What can I help with?"}
-                  </h1>
+                  <h1>{welcome()}</h1>
                 </div>
               ) : (
                 <Transcript
                   phone={phone}
-                  key={agent?.id || generation}
+                  key={agent?.id || (btw ? "btw" : generation)}
                   rows={displayed}
                   earlier={!!reading?.earlier}
                   loading={!!reading?.loadingEarlier}
@@ -600,14 +654,19 @@ function App() {
                 />
               )}
               <Composer
+                ref={composer}
+                hidden={!!btw}
+                initialDraft={initialDraft}
                 phone={phone}
                 key={"draft" + generation}
-                s={session}
+                s={mainSession}
                 picker={picker}
                 online={ready}
                 offline={!!lost}
                 update={
                   updateReady &&
+                  !forking &&
+                  !btw &&
                   !agent &&
                   !file &&
                   !sheet &&
@@ -619,6 +678,17 @@ function App() {
                 }
                 empty={empty && !search}
               />
+              {btw && (
+                <Composer
+                  autoFocus
+                  phone={phone}
+                  s={failure ? undefined : session}
+                  picker={picker}
+                  online={connected}
+                  offline={!!failure}
+                  empty={empty && !search}
+                />
+              )}
             </div>
             {files && !file && !empty && (
               <>

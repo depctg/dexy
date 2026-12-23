@@ -1,6 +1,7 @@
 import { useState, useRef, useCallback, useEffect } from "react"
 import { needsSignIn } from "./access"
 import { Connection } from "./connection"
+import type { Draft } from "./Composer"
 import { messageText, type Call, type Row, type Session, type Target, type Thread } from "./types"
 
 type Page = { items: Thread[]; cursor?: string }
@@ -14,6 +15,7 @@ const listState = () => ({
   refresh: false,
 })
 const preferredServer = "roxy.lastServer"
+const draftKey = (target: string, thread: string) => JSON.stringify([target, thread])
 
 // Only an update resumes this window's chat, including its original server.
 const resumeUpdate = window.history.state?.roxyUpdate
@@ -50,11 +52,25 @@ export function useChat() {
   const lastUser = useRef<{ thread?: string; row?: string }>({ thread: selection.current.thread })
   const [generation, setGeneration] = useState(0)
   const [reconnectAttempt, setReconnectAttempt] = useState(0)
+  const [forking, setForking] = useState(false)
+  const composer = useRef<Draft>(null)
+  const forkDrafts = useRef(new Map<string, Draft>())
+  const [initialDraft, setInitialDraft] = useState<Draft>()
 
   const [alert, setAlert] = useState(false)
-  const resetChat = useCallback((next: Selection = {}) => {
+  const resetChat = useCallback((next: Selection = {}, fork = false) => {
     view.current++
     setGeneration(view.current)
+    setForking(false)
+    // Keep a parent's latest edits when forking or leaving from BTW. Ordinary
+    // explicit switches retain the existing behavior of clearing the draft.
+    const draft = composer.current
+    const parent = latest.current?.id || selection.current.thread
+    if (parent && draft && (fork || draft.hidden) && (draft.draft || draft.attachments.length))
+      forkDrafts.current.set(draftKey(activeServer.current, parent), draft)
+    const key = next.thread ? draftKey(activeServer.current, next.thread) : ""
+    setInitialDraft(forkDrafts.current.get(key))
+    forkDrafts.current.delete(key)
     depth.current = 0
     selection.current = next
     lastUser.current = { thread: next.thread }
@@ -156,14 +172,43 @@ export function useChat() {
     }
   }, [load])
 
-  function open(next: Selection = {}) {
-    resetChat(next)
+  function open(next: Selection = {}, fork = false) {
+    resetChat(next, fork)
     call("open", { view: view.current, ...next, fold: localStorage.fold === "true" }).catch((e) =>
       setError(e.message),
     )
   }
+  async function forkChat() {
+    const thread = latest.current?.id
+    if (!thread || forking) return
+    const client = connection.current
+    const token = view.current
+    const current = () =>
+      client === connection.current && token === view.current && latest.current?.id === thread
+    setForking(true)
+    setError("")
+    try {
+      const { id } = await call("fork", { thread })
+      if (client === connection.current) refreshLists()
+      if (!current()) return
+      if (!id || id === thread) throw Error("Couldn’t open the fork.")
+      if (composer.current?.busy) return setError("Fork saved in Recents. Finish your upload or send before switching.")
+      open({ thread: id }, true)
+    } catch (e) {
+      if (current()) setError((e as Error).message)
+    } finally {
+      if (token === view.current) setForking(false)
+    }
+  }
   function reloadForUpdate() {
-    if (!target || unsentSettings.current || latest.current?.plan || window.history.state?.roxyUpdate) return
+    if (
+      !target ||
+      forkDrafts.current.size ||
+      unsentSettings.current ||
+      latest.current?.plan ||
+      window.history.state?.roxyUpdate
+    )
+      return
     const { thread, archived } = selection.current
     window.history.replaceState({ roxyUpdate: { target: target.id, selection: { thread, archived } } }, "")
     window.location.reload()
@@ -447,6 +492,10 @@ export function useChat() {
     session,
     rows,
     generation,
+    composer,
+    initialDraft,
+    forking,
+    forkChat,
     open,
     call,
     alert,

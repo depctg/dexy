@@ -122,6 +122,7 @@ type Results = {
   models: { items: Model[]; error?: string }
   profiles: { items: Profile[] }
   send: { accepted?: boolean; section?: string }
+  fork: { id: string }
   preview: FileRef
 }
 export type Operation =

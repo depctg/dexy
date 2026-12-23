@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react"
 import { Bot, UsersRound } from "lucide-react"
-import { isRunningAgent, type Agent, type Call, type Row, type Session } from "./types"
-import { Connection } from "./connection"
+import { isRunningAgent, type Agent, type Row, type Session } from "./types"
+import { useSideChat } from "./useSideChat"
 
 export function Agents({
   session,
@@ -51,59 +50,8 @@ export function agentEvents(rows: Row[], id: string): Row[] {
   })
 }
 
-type Observation = { thread: string; state?: Session; rows: Row[]; error?: string }
-
-// Observe the child in a separate read-only session. The parent continues to
-// receive updates and retains its composer and pending interactions.
 export function useAgent(target?: string, thread?: string) {
-  const [data, setData] = useState<Observation>()
-  const [attempt, setAttempt] = useState(0)
-  const connection = useRef<Connection | null>(null)
-  useEffect(() => {
-    if (!target || !thread) {
-      setData(undefined)
-      return
-    }
-    setData({ thread, rows: [] })
-    function failed() {
-      if (connection.current === client)
-        setData((current) => current && { ...current, error: "Couldn’t open the agent conversation." })
-    }
-    const client = new Connection(
-      (packet) => {
-        if (connection.current !== client || packet.event !== "state") return
-        setData((current) => {
-          const rows = packet.reset || !current ? [] : current.rows.slice()
-          rows.splice(packet.at, packet.remove, ...packet.rows)
-          return { thread, state: packet.state, rows }
-        })
-      },
-      async () => {
-        try {
-          await client.call("select", { target })
-          if (connection.current === client) await client.call("observe", { thread })
-        } catch {
-          failed()
-        }
-      },
-      failed,
-    )
-    connection.current = client
-    return () => {
-      connection.current = null
-      client.ws.close()
-    }
-  }, [target, thread, attempt])
-  const call = useCallback<Call>(
-    (op, fields) => {
-      if (!connection.current || (op !== "earlier" && op !== "preview"))
-        return Promise.reject(new Error("This conversation is read-only."))
-      return connection.current.call(op, { ...fields, thread })
-    },
-    [thread],
-  )
-  const current = data?.thread === thread ? data : undefined
-  return { ...current, call, retry: () => setAttempt((n) => n + 1) }
+  return useSideChat("observe", target, thread)
 }
 
 export function AgentHeader({
