@@ -18,6 +18,15 @@ For a new web chat, Roxy checks the configured model and reasoning effort agains
 
 A state event carries a view identifier and a contiguous transcript replacement. Opening or retrying starts with a reset. The browser drops events for stale views and reapplies loaded history depth on reconnect. On CLI 0.178.0, a newly started thread can have an ID before a resumable history exists. Until the first turn, reconnect by opening a new session in the same directory and retaining the draft. Model selection and reasoning limits come from the backend model catalog. Browser file requests use the same resource resolution and size checks as iOS.
 
+## Forks and temporary side chats
+
+Roxy uses the same `thread/fork` operation for Fork and BTW. Both take the current thread ID, omit turn bodies with `excludeTurns`, and pass the source model, provider and reasoning effort. Codex can otherwise choose the server’s default model. A writable parent with a saved turn can continue working during either fork. On CLI 0.180.0, forking an empty new chat fails with `-32600` because it has no saved history.
+
+* Fork uses `ephemeral: false`, `threadSource: "user"` and `deferGoalContinuation: true`. The browser opens the returned ID like any saved conversation. The fork can resume independently and appears in Recents.
+* BTW uses `ephemeral: true` and `threadSource: "tui_side_chat"`. The server rejects deferred goal continuation for ephemeral threads. Roxy follows the [Codex side chat flow](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/tui/src/app_server_session.rs) in temporary mode and leaves `attachToSource` unset. A separate socket on the same target owns the child. Roxy verifies the ephemeral flag, adds the [side conversation policy and history boundary](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/context-fragments/src/side_conversation.rs) through `thread/inject_items` on the child, and checks the reported workspace and permissions before accepting a question.
+
+The model sees the parent history as reference context. The BTW transcript starts empty. Each question and follow-up goes directly to the child on its original connection. CLI 0.180.0 omits the child from `thread/list` and rejects paginated item reads. Roxy skips history hydration, reconnect and local interrupted-reply storage for this chat. Closing it leaves the parent socket and turn intact.
+
 ## Shared sessions
 
 Home requests the five newest entries per target with `thread/list` and shows the five newest across all targets. Sessions uses each recorded `cwd` as the project directory and follows server cursors. Dexy leaves the source filter at the app-server default for interactive sessions. A local TUI can persist a thread with source `vscode` and originator `codex-tui` on CLI 0.172.0, so the client avoids classifying TUI sessions by the source field. The same history store supplies both Dexy and the TUI.

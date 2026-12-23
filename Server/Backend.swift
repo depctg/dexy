@@ -4,6 +4,7 @@ import Crypto
 
 enum WebError: String, LocalizedError {
     case invalid = "Invalid request."
+    case changedWorkspace = "Couldn’t open BTW with the same workspace and permissions."
     case disconnected = "Reconnect to the session first."
     case stale = "The session changed. Check the latest state before trying again."
     var errorDescription: String? { rawValue }
@@ -24,6 +25,16 @@ final class AssignedBackend: SessionEnvironment {
     let interruptedReplies: InterruptedReplyStore
     private let credentials: TargetCredentials
     private(set) var diagnostic: String?
+
+    // A side socket must refer to a writable parent still open on this same target.
+    private var sessions: [ObjectIdentifier: LiveSession] = [:]
+
+    func register(_ session: LiveSession) { sessions[ObjectIdentifier(session)] = session }
+    func unregister(_ session: LiveSession) { sessions[ObjectIdentifier(session)] = nil }
+
+    func forkSource(_ id: String) -> LiveSession? {
+        sessions.values.first { $0.sessionID == id && $0.canFork }
+    }
 
     private struct Configuration: Decodable {
         let name: String

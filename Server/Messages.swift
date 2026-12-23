@@ -115,7 +115,7 @@ extension LiveSession {
             "issue": openIssue.map { $0.title + ". " + $0.detail } as Any, "notice": notice as Any,
             "agents": agents, "turn": activeTurnID as Any, "start": workingSince?.timeIntervalSince1970 as Any,
             "pending": finishingSubmission || updatingWorkspace, "canStop": canStop, "idle": canChangeWorkspace,
-            "features": flags.compactMap { capabilities.contains($1) ? $0 : nil },
+            "features": flags.compactMap { capabilities.contains($1) ? $0 : nil } + (canFork ? ["fork"] : []),
             "model": selectedModel as Any, "effort": selectedEffort as Any, "provider": info.modelProvider as Any,
             "context": info.contextUsage as Any, "weekly": info.weeklyUsage as Any, "account": info.account as Any,
             "directory": info.workingDirectory as Any, "profile": info.access?.profileID as Any,
