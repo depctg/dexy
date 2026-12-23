@@ -75,6 +75,8 @@ The plugin recognizes absolute server paths, local-form `file:` links, and paths
 
 The composer uses `turn/start` with text and image inputs. The native Photos picker accepts up to three images per draft. Dexy sends images as base64 data URLs and can render supported image items in the saved transcript.
 
+Codex CLI 0.178.0 and 0.180.0 have no generic file variant in `UserInput`. For [web attachments](../web.md#chat-and-work) beyond images, DexyCore uses `codexHome` from `initialize` and calls `fs/createDirectory` and `fs/writeFile` on that app-server. Each file receives a unique, sanitized name under `$CODEX_HOME/roxy-uploads`. The absolute paths are sent as text in `turn/start` or `turn/steer`. The agent needs read access there. A failed write prevents submission and the browser keeps the draft.
+
 Codex CLI 0.172.0 has no app-server RPC for enumerating TUI slash commands. The Codex adapter advertises `/compact`, `/review`, `/rename`, `/goal`, `/clean`, `/stop`, `/plan`, `/status`, `/model`, `/permissions` (and `/approvals`), `/cd`, and `/pwd`. Dexy routes these to session controls or app-server operations. `/goal` accepts an objective and `pause`, `resume`, or `clear`. The Codex TUI also has terminal and navigation commands specific to its interface.
 
 Opening the status sheet loads options from the thread provider’s paginated `model/list` catalog. `turn/start` sends the selected `model` and `effort` on the next message. The session then follows settings reported by Codex and reloads the catalog when the provider changes while the controls are open. [Codex app-server protocol](https://github.com/openai/codex/blob/main/codex-rs/app-server/README.md)

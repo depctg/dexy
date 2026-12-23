@@ -152,7 +152,7 @@ extension CodexBackend {
         struct TurnReply: Decodable { let turn: CodexTurn }
         let reply = try await connection.request(
             "turn/start",
-            params: Params(threadId: sessionID, input: Self.turnInput(input), model: options.model, effort: options.reasoningEffort),
+            params: Params(threadId: sessionID, input: turnInput(input), model: options.model, effort: options.reasoningEffort),
             as: TurnReply.self
         )
         let turn = reply.turn.turn
@@ -167,7 +167,7 @@ extension CodexBackend {
         }
         struct Reply: Decodable { let turnId: String }
         let reply = try await connection.request(
-            "turn/steer", params: Params(threadId: sessionID, expectedTurnId: turnID, input: Self.turnInput(input)), as: Reply.self
+            "turn/steer", params: Params(threadId: sessionID, expectedTurnId: turnID, input: turnInput(input)), as: Reply.self
         )
         guard reply.turnId == turnID else { throw BackendConnectionError.invalidResponse }
     }
@@ -179,9 +179,13 @@ extension CodexBackend {
         let url: String?
     }
 
-    private static func turnInput(_ input: [BackendInput]) throws -> [TurnInput] {
+    private func turnInput(_ input: [BackendInput]) async throws -> [TurnInput] {
+        struct Directory: Encodable { let path: String }
+        struct Upload: Encodable { let path: String; let dataBase64: Data }
+        struct Empty: Decodable {}
+        var files: [Upload] = []
         var attachmentBytes = 0
-        return try input.map { item in
+        let parts = try input.map { item -> TurnInput in
             switch item {
             case let .text(text):
                 return TurnInput(type: "text", text: text, text_elements: [], url: nil)
@@ -189,13 +193,33 @@ extension CodexBackend {
                 guard ["image/png", "image/jpeg", "image/gif", "image/webp"].contains(mimeType), !data.isEmpty else {
                     throw BackendContentError.invalidImage
                 }
-                guard data.count <= 6 * 1024 * 1024 - attachmentBytes else {
-                    throw BackendContentError.attachmentTooLarge
-                }
                 attachmentBytes += data.count
                 return TurnInput(type: "image", text: nil, text_elements: nil, url: "data:\(mimeType);base64,\(data.base64EncodedString())")
+            case let .file(name, data):
+                guard let uploadDirectory else { throw BackendContentError.unsupportedOperation }
+                attachmentBytes += data.count
+                let path = uploadDirectory + "/" + Self.uploadName(name)
+                files.append(Upload(path: path, dataBase64: data))
+                return TurnInput(type: "text", text: "Attached file: \(path)", text_elements: [], url: nil)
             }
         }
+        guard attachmentBytes <= 6 * 1024 * 1024 else { throw BackendContentError.attachmentTooLarge }
+        // Generic files have no inline turn input. Write to the selected app-server
+        // only after validating the entire draft, before starting or steering a turn.
+        if let uploadDirectory, !files.isEmpty {
+            _ = try await connection.request("fs/createDirectory", params: Directory(path: uploadDirectory), as: Empty.self)
+            for file in files {
+                _ = try await connection.request("fs/writeFile", params: file, as: Empty.self)
+            }
+        }
+        return parts
+    }
+
+    static func uploadName(_ name: String) -> String {
+        // Bound a single path component, keep the extension and avoid collisions.
+        let suffix = String(decoding: name.utf8.suffix(200), as: UTF8.self)
+            .replacingOccurrences(of: #"[^\p{L}\p{N}_.-]"#, with: "_", options: .regularExpression)
+        return UUID().uuidString + "-" + suffix
     }
 
     public func readResource(locator: String) async throws -> Data {

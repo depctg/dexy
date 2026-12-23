@@ -4,10 +4,15 @@ public struct CodexBackend: AgentBackend {
     let connection: CodexConnection
     private let makeTransport: @Sendable () throws -> any BackendTransport
     private let clientVersion: String
+    let uploadDirectory: String?
     public let serverVersion: String?
     public var capabilities: BackendCapabilities {
-        [.archivedSessions, .deleteSessions, .interrupt, .approvals, .structuredInput, .fileResources, .imageAttachments,
-         .compactContext, .modelSelection, .turnSteering, .workingDirectory, .permissionProfiles]
+        var result: BackendCapabilities = [
+            .archivedSessions, .deleteSessions, .interrupt, .approvals, .structuredInput, .fileResources, .imageAttachments,
+            .compactContext, .modelSelection, .turnSteering, .workingDirectory, .permissionProfiles
+        ]
+        if uploadDirectory != nil { result.insert(.fileAttachments) }
+        return result
     }
 
     public static func connect(
@@ -17,8 +22,9 @@ public struct CodexBackend: AgentBackend {
         try Task.checkCancellation()
         let connection = CodexConnection(transport: try makeTransport())
         do {
-            let serverVersion = try await initialize(connection, clientVersion: clientVersion)
-            return Self(connection: connection, makeTransport: makeTransport, clientVersion: clientVersion, serverVersion: serverVersion)
+            let reply = try await initialize(connection, clientVersion: clientVersion)
+            return Self(connection: connection, makeTransport: makeTransport, clientVersion: clientVersion,
+                        uploadDirectory: reply.uploadDirectory, serverVersion: reply.serverVersion)
         } catch {
             await connection.close()
             throw error
@@ -44,12 +50,12 @@ public struct CodexBackend: AgentBackend {
         return try result.get()
     }
 
-    private static func initialize(_ connection: CodexConnection, clientVersion: String) async throws -> String? {
+    private static func initialize(_ connection: CodexConnection, clientVersion: String) async throws -> InitializeReply {
         await connection.start()
         let params = InitializeParams(clientInfo: .init(name: "dexy", title: "Dexy", version: clientVersion))
         let reply = try await connection.request("initialize", params: params, as: InitializeReply.self)
         try await connection.notify("initialized", params: EmptyParams())
-        return reply.serverVersion
+        return reply
     }
 
     public var events: AsyncThrowingStream<BackendMessage, any Error> { connection.events }
@@ -87,6 +93,12 @@ public struct CodexBackend: AgentBackend {
 
     private struct InitializeReply: Decodable {
         let userAgent: String
+        let codexHome: String?
+
+        var uploadDirectory: String? {
+            guard let codexHome, !codexHome.isEmpty else { return nil }
+            return codexHome + "/roxy-uploads"
+        }
 
         var serverVersion: String? {
             guard let product = userAgent.split(separator: " ").first,

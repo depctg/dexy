@@ -79,6 +79,7 @@ public struct BackendCapabilities: OptionSet, Sendable {
     public static let deleteSessions = Self(rawValue: 1 << 9)
     public static let workingDirectory = Self(rawValue: 1 << 10)
     public static let permissionProfiles = Self(rawValue: 1 << 11)
+    public static let fileAttachments = Self(rawValue: 1 << 12)
 }
 
 public enum BackendSessionAction: Sendable { case archive, delete }
@@ -214,6 +215,7 @@ public enum BackendInteractionReply: Sendable {
 public enum BackendInput: Sendable {
     case text(String)
     case image(data: Data, mimeType: String)
+    case file(name: String, data: Data)
 }
 
 public enum BackendCommand: Hashable, Sendable {
@@ -234,7 +236,7 @@ public enum BackendContentError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .invalidImage: "Dexy couldn’t read the image attachment."
-        case .attachmentTooLarge: "The attached images are too large to send."
+        case .attachmentTooLarge: "The attachments are too large to send."
         case .resourceTooLarge: "This file is too large to preview."
         case .invalidResource: "The server returned an unreadable file."
         case .unavailableResource: "Connect to the server to open this file."

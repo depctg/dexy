@@ -56,7 +56,9 @@ actor CodexConnection {
     func requestFrame<Params: Encodable & Sendable>(_ method: String, params: Params) async throws -> Data {
         if let failure { throw failure }
         let id = BackendRequestID.string(UUID().uuidString)
-        let frame = try JSONEncoder().encode(Request(id: id, method: method, params: params))
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .withoutEscapingSlashes
+        let frame = try encoder.encode(Request(id: id, method: method, params: params))
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (reply: CheckedContinuation<Data, any Error>) in
                 if Task.isCancelled {

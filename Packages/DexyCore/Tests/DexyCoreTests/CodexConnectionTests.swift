@@ -4,6 +4,17 @@ import Testing
 @testable import DexyCore
 
 struct CodexConnectionTests {
+    @Test func uploadNamesStayInOneComponentAndPreserveTheExtension() {
+        let name = String(repeating: "📁", count: 100) + "../../.config\\file\n\u{0}résumé.pdf"
+        let first = CodexBackend.uploadName(name)
+        #expect(first != CodexBackend.uploadName(name))
+        #expect(first.hasSuffix("résumé.pdf"))
+        #expect(first.utf8.count <= 255)
+        #expect(!first.contains("/") && !first.contains("\\"))
+        #expect(!first.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains))
+        #expect(CodexBackend.uploadName("..") != "..")
+    }
+
     @Test func closingTheSessionClosesItsActiveReaderOnlyOnce() async throws {
         let sessionTransport = CloseTrackingTransport()
         let readerTransport = CloseTrackingTransport()
