@@ -7,6 +7,12 @@ type Page = { items: Thread[]; cursor?: string }
 type Selection = { thread?: string; archived?: boolean; title?: string; value?: string }
 const notificationKey = (target: string, id: string) => "alert." + target + "." + id
 const emptyPage = { items: [] }
+const listState = () => ({
+  history: { pages: 1, request: 0 },
+  archives: { pages: 0, request: 0 },
+  pending: 0,
+  refresh: false,
+})
 const preferredServer = "roxy.lastServer"
 
 // Only an update resumes this window's chat, including its original server.
@@ -32,6 +38,7 @@ export function useChat() {
     [archives, setArchives] = useState<Page>(emptyPage)
   const [listing, setListing] = useState(false)
   const [canRename, setCanRename] = useState(false)
+  const lists = useRef(listState())
   const [session, setSession] = useState<Session>(),
     [rows, setRows] = useState<Row[]>([])
   const latest = useRef<Session | undefined>(undefined),
@@ -60,6 +67,7 @@ export function useChat() {
   }, [])
   const resetTarget = useCallback(() => {
     resetChat()
+    lists.current = listState()
     setHistory(emptyPage)
     setArchives(emptyPage)
     setCanRename(false)
@@ -84,32 +92,69 @@ export function useChat() {
       )
     return request
   }, [])
-  const load = useCallback(async (archived = false, cursor?: string) => {
+  const load = useCallback(async function load(archived = false, cursor?: string, refresh = false) {
     const client = connection.current
     if (!client) return
-    setListing(true)
+    const state = lists.current
+    const list = archived ? state.archives : state.history
+    const request = ++list.request
+    const current = () => client === connection.current && state === lists.current
+    state.pending++
+    if (!refresh) setListing(true)
     try {
-      const page = await client.call("list", { archived, cursor })
-      if (client !== connection.current) return
-      const items = page.items.map((item) => ({ ...item, archived }))
+      // Reconcile the loaded pages atomically so a change to Recents never
+      // removes an older search result just because it is off the first page.
+      const items: Thread[] = []
+      let next = cursor
+      let page
+      let count = 0
+      do {
+        page = await client.call("list", { archived, cursor: next })
+        if (!current()) return
+        if (request !== list.request) {
+          state.refresh = true
+          return
+        }
+        items.push(...page.items.map((item) => ({ ...item, archived })))
+        next = page.cursor
+        count++
+      } while (refresh && next && count < list.pages)
+      list.pages = cursor ? list.pages + 1 : count
       const put = archived ? setArchives : setHistory
       put((prev) => ({
         items: [...new Map([...(cursor ? prev.items : []), ...items].map((t) => [t.id, t])).values()],
-        cursor: page.cursor,
+        cursor: next,
       }))
       setOnline(true)
       setCanRename(page.canRename)
       setVersion(page.version || "")
       setDiagnostic(page.diagnostic || "")
     } catch (e) {
-      if (client === connection.current) {
+      if (current() && request === list.request) {
         setOnline(false)
         setError((e as Error).message)
       }
     } finally {
-      if (client === connection.current) setListing(false)
+      state.pending--
+      if (current() && !state.pending) {
+        setListing(false)
+        if (state.refresh) {
+          state.refresh = false
+          load(false, undefined, true)
+          if (state.archives.pages) load(true, undefined, true)
+        }
+      }
     }
   }, [])
+
+  const refreshLists = useCallback(() => {
+    const state = lists.current
+    if (state.pending) state.refresh = true
+    else {
+      load(false, undefined, true)
+      if (state.archives.pages) load(true, undefined, true)
+    }
+  }, [load])
 
   function open(next: Selection = {}) {
     resetChat(next)
@@ -131,7 +176,7 @@ export function useChat() {
       setReconnectAttempt((n) => n + 1)
       return
     }
-    load()
+    refreshLists()
     call("retry").catch((e) => setError(e.message))
   }
   function switchTo(id: string) {
@@ -157,9 +202,19 @@ export function useChat() {
       signIn = undefined
       let opened = false
       let restore = depth.current
+      const previous = lists.current
+      lists.current = listState()
+      lists.current.history.pages = previous.history.pages
+      lists.current.archives.pages = previous.archives.pages
       const client = new Connection(
         (packet) => {
-          if (connection.current !== client || packet.view !== view.current) return
+          if (connection.current !== client) return
+          if (packet.event === "sessions") {
+            if (packet.target !== activeServer.current) return
+            refreshLists()
+            return
+          }
+          if (packet.view !== view.current) return
           if (packet.event === "finished") {
             const prev = latest.current
             if (
@@ -177,6 +232,7 @@ export function useChat() {
             return
           }
           const s = packet.state
+          if (s.id && s.id === selection.current.thread) selection.current.archived = s.archived
           // A new thread can have an ID before its first turn has been persisted.
           // Reopen an empty workspace as new so an unsent draft stays editable.
           if (s.id && s.connected) {
@@ -240,7 +296,7 @@ export function useChat() {
               ...selection.current,
               fold: localStorage.fold === "true",
             })
-            if (connection.current === client) load()
+            if (connection.current === client) refreshLists()
           } catch (e) {
             if (connection.current === client) setError((e as Error).message)
           }
@@ -298,7 +354,7 @@ export function useChat() {
       connection.current?.ws.close()
       connection.current = null
     }
-  }, [reconnectAttempt, call, load, resetTarget])
+  }, [reconnectAttempt, call, refreshLists, resetTarget])
   const userRow = rows.findLast((row) => row.role === "user")?.id
   useEffect(() => {
     if (!session?.connected || !session.id || !userRow || session.archived) return
@@ -370,8 +426,7 @@ export function useChat() {
       await call(op, { thread })
       if (client !== connection.current) return
       if (view.current === token && thread === latest.current?.id) open()
-      load()
-      setArchives(emptyPage)
+      refreshLists()
     } catch (e) {
       if (client === connection.current) setError((e as Error).message)
     }

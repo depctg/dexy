@@ -35,6 +35,8 @@ struct CodexTranscript: SessionPlugin {
             supportsRemotePreviews: capabilities.contains(.fileResources),
             workingDirectory: session?.workingDirectory
         )
+        threadName = session?.name?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if threadName?.isEmpty == true { threadName = nil }
         status.workingDirectory = session?.workingDirectory
         status.model = session?.model
         status.modelProvider = session?.modelProvider
@@ -220,9 +222,13 @@ struct CodexTranscript: SessionPlugin {
             }
             return
         case let .sessionNameChanged(name):
-            threadName = name
+            guard received.sessionID == sessionID else { return }
+            threadName = name?.trimmingCharacters(in: .whitespacesAndNewlines)
+            if threadName?.isEmpty == true { threadName = nil }
             return
-        case .metadata:
+        case .sessionLifecycle(.reverted):
+            break
+        case .sessionLifecycle, .metadata:
             return
         case let .statusChanged(update):
             let field = StatusField(update)

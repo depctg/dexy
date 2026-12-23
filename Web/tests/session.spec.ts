@@ -1194,3 +1194,46 @@ test("long runs keep their entire status on one line and leave the composer visi
   await expect(runs.nth(1)).toContainText("Example output")
   await expect(runs.nth(1)).toContainText("Exit code 0")
 })
+
+test("another window updates Recents, open titles and Archives without disturbing drafts", async ({
+  page,
+  context,
+  isMobile,
+}) => {
+  const writer = await context.newPage()
+  if (isMobile)
+    await writer.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true }))
+  await writer.goto("/")
+  await expect(button(writer, "Add files")).toBeEnabled()
+  const title = "Shared " + Date.now()
+  const updated = title + " renamed"
+  const draft = page.getByLabel("Message", { exact: true })
+  await draft.fill("Still drafting")
+  await draft.blur()
+  if (isMobile) await button(page, "Open sidebar").click()
+  await send(writer, title)
+  await expect(writer.locator(".final")).toBeVisible()
+  const row = page.locator("nav .thread").filter({ hasText: title })
+  await expect(row).toHaveCount(1)
+  await expect(draft).toHaveValue("Still drafting")
+  await row.locator("button").first().click()
+  await expect(page.locator("article.user")).toContainText(title)
+  await send(writer, "/rename " + updated)
+  await expect(page.locator("main header .truncate").first()).toHaveText(updated)
+  if (isMobile) {
+    await button(page, "Open sidebar").click()
+    await button(writer, "Open sidebar").click()
+  }
+  await expect(row).toContainText(updated)
+  await button(page, "Archives").click()
+  const archive = page.getByRole("dialog").locator(".thread").filter({ hasText: updated })
+  await expect(archive).toHaveCount(0)
+  await button(writer, "Options for " + updated).click()
+  await button(writer, "Archive").click()
+  await expect(archive).toHaveCount(1)
+  await expect(row).toHaveCount(0)
+  await page.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).click()
+  if (isMobile) await button(page, "Close sidebar").click()
+  await expect(page.getByText("Archived · Session details")).toBeVisible()
+  await writer.close()
+})

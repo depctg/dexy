@@ -1,0 +1,48 @@
+import DexyCore
+import Foundation
+
+// The list socket also receives changes to sessions owned by other clients.
+// Coalesce a burst into one reload, retaining one more if a change arrives
+// while a paginated snapshot is being read.
+@MainActor
+extension SessionEnvironment {
+    func observeSessions(on target: TargetServer, startingWith initial: any AgentBackend,
+                         refresh: (any AgentBackend) async -> Void) async {
+        var backend = initial
+        while true {
+            let (changes, output) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+            let reader = Task { [backend] in
+                defer { output.finish() }
+                do {
+                    for try await frame in backend.events where frame.sessionID != nil {
+                        switch frame.event {
+                        case .sessionLifecycle, .sessionNameChanged: output.yield(())
+                        default: break
+                        }
+                    }
+                } catch {
+                    if let problem = error as? BackendConnectionError, !Task.isCancelled {
+                        recordProtocolError(problem, for: target)
+                    }
+                }
+            }
+            for await _ in changes {
+                do { try await Task.sleep(for: .milliseconds(200)) } catch { break }
+                await refresh(backend)
+            }
+            reader.cancel()
+            await backend.close()
+            var delay = 1
+            while true {
+                do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+                do {
+                    backend = try await connect(to: target)
+                    break
+                } catch {
+                    delay = min(30, delay * 2)
+                }
+            }
+            if !Task.isCancelled { await refresh(backend) }
+        }
+    }
+}

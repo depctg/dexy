@@ -3,6 +3,27 @@ import Testing
 @testable import DexyCore
 
 struct CodexMessageTests {
+    @Test func scopesSessionLifecycleEventsIncludingNestedStartIdentity() throws {
+        let changes: [(String, BackendSessionLifecycle)] = [
+            ("thread/started", .started), ("thread/status/changed", .statusChanged),
+            ("thread/readState/changed", .readStateChanged), ("thread/archived", .archived),
+            ("thread/unarchived", .restored), ("thread/closed", .closed),
+            ("thread/reverted", .reverted), ("thread/deleted", .deleted)
+        ]
+        for (method, expected) in changes {
+            let params = expected == .started ? #"{"thread":{"id":"other"}}"# : #"{"threadId":"other"}"#
+            let frame = Data(#"{"method":"\#(method)","params":\#(params)}"#.utf8)
+            let message = try CodexMessage(frame: frame).backendMessage()
+            #expect(message.sessionID == "other")
+            #expect(message.payload == frame)
+            guard case let .sessionLifecycle(change) = message.event else {
+                Issue.record("Expected a session lifecycle event for \(method)")
+                continue
+            }
+            #expect(change == expected)
+        }
+    }
+
     @Test func carriesServerTurnTimingFromLifecycleNotifications() throws {
         let frame = Data(#"{"method":"turn/completed","params":{"threadId":"session","turn":{"id":"turn","status":"completed","startedAt":1800000000,"completedAt":1800000060,"durationMs":60450}}}"#.utf8)
         guard case let .turnCompleted(turn, _) = try CodexMessage(frame: frame).backendMessage().event else {

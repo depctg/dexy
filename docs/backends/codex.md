@@ -8,7 +8,7 @@ The transport creates its ephemeral system-proxy URL session on first use and sh
 
 ## Browser sessions
 
-The Swift web executable runs the same `LiveSession` and plugin projection as the native app. A browser connects to `/ws` and requests Dexy operations such as `open`, `send`, `stop` and `preview`. Only the Swift backend speaks app-server. Each browser connection owns a session, with separate short-lived backend readers for history, lists and files. Disconnecting cancels the session task.
+The Swift web executable runs the same `LiveSession` and plugin projection as the native app. A browser connects to `/ws` and requests Dexy operations such as `open`, `send`, `stop` and `preview`. Only the Swift backend speaks app-server. Each browser connection owns a session and a list connection to its selected server. History and files use short-lived readers. Disconnecting cancels the session and the list observer.
 
 For multiple app-server processes, set each process’s `CODEX_HOME` to its own Codex configuration and login directory. The [web host](../web.md#compose-with-local-codex-servers) can read each server’s capability token from the same file supplied to `codex app-server --ws-token-file`. The browser remembers only the selected assignment ID.
 
@@ -23,6 +23,12 @@ A state event carries a view identifier and a contiguous transcript replacement.
 Home requests the five newest entries per target with `thread/list` and shows the five newest across all targets. Sessions uses each recorded `cwd` as the project directory and follows server cursors. Dexy leaves the source filter at the app-server default for interactive sessions. A local TUI can persist a thread with source `vscode` and originator `codex-tui` on CLI 0.172.0, so the client avoids classifying TUI sessions by the source field. The same history store supplies both Dexy and the TUI.
 
 Dexy creates sessions with `thread/start` and opens existing sessions with `thread/resume` and `excludeTurns: true`. The transcript reads `thread/items/list` in descending pages for paginated history and `thread/turns/list` with full items for legacy history. Archived sessions use `thread/read` and are displayed read-only.
+
+Codex CLI 0.180.0 broadcasts `thread/started`, `thread/status/changed`, `thread/readState/changed`, `thread/name/updated`, `thread/archived`, `thread/unarchived` and `thread/deleted` across connections to one app-server. The start event uses `thread.id` while the other events use `threadId`. A list connection can see status changes without receiving turn details. A new thread can start before it appears in `thread/list`.
+
+The native browser observes each visible target while foregrounded. Roxy observes the selected target independently of its open chat. Lifecycle events, including `thread/closed` and `thread/reverted`, trigger a coalesced refresh of loaded pages from the server, preserving server order and filtering. Reconnecting reloads the list to recover missed changes. A focused session follows its own name changes and becomes read-only when another client archives or deletes it.
+
+Rename in Chat options, the native swipe action and `/rename` use `thread/name/set` with `threadId` and `name`. The corresponding notification reports the new name as `threadName`. When the name is cleared, the session title falls back to its preview.
 
 Swipe actions call `thread/archive` or `thread/delete` for the selected thread ID. Codex moves archived history into Archives and permanently deletes the selected thread when deletion succeeds. Dexy reloads the lists after the server acknowledges the action. [Codex app-server protocol](https://github.com/openai/codex/blob/main/codex-rs/app-server/README.md)
 

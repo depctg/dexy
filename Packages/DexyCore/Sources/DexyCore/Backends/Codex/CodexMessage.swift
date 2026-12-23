@@ -43,9 +43,10 @@ public struct CodexMessage {
     func backendMessage(historyTurn: BackendTurn?) -> BackendMessage {
         let params = params ?? [:]
         let item = params["item"] as? [String: Any]
+        let startedID = method == "thread/started" ? (params["thread"] as? [String: Any])?["id"] as? String : nil
         return BackendMessage(
             backend: .codex, payload: rawFrame, event: event(params),
-            sessionID: params["threadId"] as? String ?? params["conversationId"] as? String,
+            sessionID: startedID ?? params["threadId"] as? String ?? params["conversationId"] as? String,
             turnID: params["turnId"] as? String,
             itemID: (item?["id"] ?? params["itemId"]) as? String,
             historyTurn: historyTurn
@@ -83,6 +84,14 @@ public struct CodexMessage {
                 let error = (fields["error"] as? [String: Any])?["message"] as? String
                 return .turnCompleted(turn, error: error)
             }
+        case "thread/started": return .sessionLifecycle(.started)
+        case "thread/status/changed": return .sessionLifecycle(.statusChanged)
+        case "thread/readState/changed": return .sessionLifecycle(.readStateChanged)
+        case "thread/archived": return .sessionLifecycle(.archived)
+        case "thread/deleted": return .sessionLifecycle(.deleted)
+        case "thread/unarchived": return .sessionLifecycle(.restored)
+        case "thread/closed": return .sessionLifecycle(.closed)
+        case "thread/reverted": return .sessionLifecycle(.reverted)
         case "thread/name/updated": return .sessionNameChanged(params["threadName"] as? String)
         case "serverRequest/resolved":
             if let resolved = try? JSONDecoder().decode(Resolution.self, from: rawFrame) {
@@ -90,8 +99,7 @@ public struct CodexMessage {
             }
         case "warning":
             if let text = params["message"] as? String { return .notice(text) }
-        case "thread/started", "thread/status/changed", "thread/readState/changed",
-             "remoteControl/status/changed", "item/reasoning/summaryPartAdded", "item/reasoning/textDelta":
+        case "remoteControl/status/changed", "item/reasoning/summaryPartAdded", "item/reasoning/textDelta":
             return .metadata
         default:
             if let status = CodexStatus.event(method: method, frame: rawFrame) { return status }

@@ -34,6 +34,8 @@ final class WebClient {
     private let writes = WriteBudget()
     private let stores: [AssignedBackend]
     private var store: AssignedBackend
+    private var listBackend: (any AgentBackend)?
+    private var listWatcher: Task<Void, Never>?
     private var live: LiveSession?
     private var runner: Task<Void, Never>?
     private var fold = false
@@ -60,7 +62,7 @@ final class WebClient {
         }
         let task = Task { @MainActor in
             let client = WebClient(socket: socket, stores: stores)
-            defer { client.close() }
+            defer { client.close(); client.closeList() }
             for await text in messages {
                 incoming.release(text.utf8.count)
                 guard !Task.isCancelled, !socket.isClosed else { break }
@@ -90,6 +92,26 @@ final class WebClient {
         let done = socket.eventLoop.makePromise(of: Void.self)
         done.futureResult.whenComplete { [writes] _ in writes.release(count) }
         socket.send(String(decoding: data, as: UTF8.self), promise: done)
+    }
+
+    private func closeList() {
+        listWatcher?.cancel()
+        listWatcher = nil
+        listBackend = nil
+    }
+
+    private func listConnection() async throws -> any AgentBackend {
+        if let listBackend { return listBackend }
+        let connection = try await store.connect(to: store.server)
+        listBackend = connection
+        listWatcher = Task { [store, weak self] in
+            await store.observeSessions(on: store.server, startingWith: connection) { backend in
+                guard !Task.isCancelled, let self, self.store === store else { return }
+                self.listBackend = backend
+                self.send(["event": "sessions", "target": store.server.id.uuidString])
+            }
+        }
+        return connection
     }
 
     private func close() {
@@ -138,12 +160,14 @@ final class WebClient {
         case "select":
             guard let backend = stores.first(where: { $0.server.id == action.target }) else { throw WebError.invalid }
             close()
+            closeList()
             store = backend
         case "list":
             let query = BackendSessionQuery(cursor: action.cursor, archived: action.archived == true)
-            let (page, version, canRename) = try await store.withConnection { backend in
-                (try await backend.listSessions(query), backend.serverVersion, backend.capabilities.contains(.renameSessions))
-            }
+            let backend = try await listConnection()
+            let page = try await backend.listSessions(query)
+            let version = backend.serverVersion
+            let canRename = backend.capabilities.contains(.renameSessions)
             let items = page.items.map { thread -> Object in
                 ["id": thread.id, "title": thread.displayTitle, "directory": thread.workingDirectory as Any,
                  "time": thread.updatedAt, "status": String(describing: thread.status)]

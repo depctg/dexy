@@ -13,7 +13,8 @@ protocol SessionEnvironment: AnyObject {
 @Observable
 final class LiveSession {
     let target: TargetServer
-    let archived: Bool
+    private(set) var archived: Bool
+    private var deleted = false
 
     private let initialThreadID: String?
     private let initialTitle: String
@@ -115,12 +116,12 @@ final class LiveSession {
         if hasEntries != !updated.isEmpty { hasEntries = !updated.isEmpty }
     }
 
-    var title: String { threadName ?? thread?.displayTitle ?? initialTitle }
+    var title: String { threadName ?? thread?.previewTitle ?? initialTitle }
     var sessionID: String? { thread?.id ?? initialThreadID }
-    var readOnly: Bool { archived || savedHistoryOnly }
+    var readOnly: Bool { archived || deleted || savedHistoryOnly }
     var followsSavedHistory: Bool { connected && savedHistoryOnly }
     var hasEarlierHistory: Bool { nextCursor != nil || !earlierBuffer.isEmpty }
-    var workingSince: Date? { connected && !archived ? activeTurnStartedAt : nil }
+    var workingSince: Date? { connected && !archived && !deleted ? activeTurnStartedAt : nil }
     var openIssue: SessionOpenIssue? {
         openingIssue ?? activeTurnCheckError.map { .init(title: "Couldn’t check the active turn", detail: $0) }
     }
@@ -679,7 +680,7 @@ final class LiveSession {
                     selectEffort(options.reasoningEffort)
                 }
             }
-            if savedHistoryOnly {
+            if self.savedHistoryOnly {
                 savedUpdates = Task {
                     await followSavedHistory(backend, session: thread, generation: id,
                                              previousSnapshot: initialSnapshot, previousTurns: initialTurns)
@@ -850,6 +851,27 @@ final class LiveSession {
                 }
                 if frame.sessionID == threadID {
                     switch frame.event {
+                    case .sessionLifecycle(.archived), .sessionLifecycle(.deleted):
+                        stopSavedUpdates()
+                        savedHistoryOnly = false
+                        savedRefreshFailed = false
+                        openingIssue = nil
+                        if case .sessionLifecycle(.deleted) = frame.event {
+                            deleted = true
+                            notice = "Session deleted."
+                        } else {
+                            archived = true
+                            notice = "Session archived."
+                        }
+                        continue
+                    case .sessionLifecycle(.restored) where archived:
+                        archived = false
+                        notice = nil
+                        openingIssue = .init(title: "Session restored", detail: "Reconnect to continue.")
+                        return
+                    case .sessionLifecycle(.closed) where !readOnly:
+                        openingIssue = .init(title: "Session closed", detail: "Reconnect to continue.")
+                        return
                     case let .turnStarted(turn):
                         #if os(iOS)
                         turnAlert.started(turn)
