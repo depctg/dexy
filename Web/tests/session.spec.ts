@@ -1132,6 +1132,14 @@ test("another window updates Recents, open titles and Archives without disturbin
   await expect(page.locator("article.user")).toContainText(title)
   await send(writer, "/rename " + updated)
   await expect(page.locator("main header .truncate").first()).toHaveText(updated)
+  await draft.fill("Rescue this draft")
+  await draft.blur()
+  await page.locator("input[type=file]").setInputFiles({
+    name: "notes.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("Keep this attachment"),
+  })
+  await expect(button(page, "Remove notes.txt")).toBeVisible()
   if (isMobile) {
     await button(page, "Open sidebar").click()
     await button(writer, "Open sidebar").click()
@@ -1147,5 +1155,25 @@ test("another window updates Recents, open titles and Archives without disturbin
   await page.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).click()
   if (isMobile) await button(page, "Close sidebar").click()
   await expect(page.getByText("Archived · Session details")).toBeVisible()
+  const unsent = page.getByLabel("Unsent draft")
+  await expect(unsent).toHaveValue("Rescue this draft")
+  await expect(unsent).not.toBeEditable()
+  await unsent.selectText()
+  await expect(unsent.evaluate((el: HTMLTextAreaElement) => el.selectionEnd - el.selectionStart)).resolves.toBe(
+    "Rescue this draft".length,
+  )
+  await expect(page.getByText("notes.txt")).toBeVisible()
+  await expect(button(page, "Send")).toHaveCount(0)
+
+  await expect(writer.locator(".welcome")).toBeVisible()
+  if (isMobile) await button(writer, "Open sidebar").click()
+  await button(writer, "Archives").click()
+  await button(writer, "Options for " + updated).click()
+  await button(writer, "Delete").click()
+  await button(writer, "Delete").click()
+  await expect(page.getByText("Session deleted.")).toBeVisible()
+  await expect(unsent).toHaveValue("Rescue this draft")
+  await expect(page.getByText("notes.txt")).toBeVisible()
+  await expect(button(page, "Send")).toHaveCount(0)
   await writer.close()
 })

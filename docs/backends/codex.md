@@ -26,7 +26,7 @@ Dexy creates sessions with `thread/start` and opens existing sessions with `thre
 
 Codex CLI 0.180.0 broadcasts `thread/started`, `thread/status/changed`, `thread/readState/changed`, `thread/name/updated`, `thread/archived`, `thread/unarchived` and `thread/deleted` across connections to one app-server. The start event uses `thread.id` while the other events use `threadId`. A list connection can see status changes without receiving turn details. A new thread can start before it appears in `thread/list`.
 
-The native browser observes each visible target while foregrounded. Roxy observes the selected target independently of its open chat. Lifecycle events, including `thread/closed` and `thread/reverted`, trigger a coalesced refresh of loaded pages from the server, preserving server order and filtering. Reconnecting reloads the list to recover missed changes. A focused session follows its own name changes and becomes read-only when another client archives or deletes it.
+The native browser observes each visible target while foregrounded. Roxy observes the selected target independently of its open chat. Lifecycle events, including `thread/closed` and `thread/reverted`, trigger a coalesced refresh of loaded pages from the server, preserving server order and filtering. Reconnecting reloads the list to recover missed changes. A focused session follows its own name changes and becomes read-only when another client archives or deletes it. Any unsent draft stays available to copy, with its attachments visible.
 
 Rename in Chat options, the native swipe action and `/rename` use `thread/name/set` with `threadId` and `name`. The corresponding notification reports the new name as `threadName`. When the name is cleared, the session title falls back to its preview.
 
@@ -46,7 +46,7 @@ When loading earlier history, explicit final replies and user messages are page 
 
 `turn/interrupt` returns an empty acknowledgement. Dexy uses `turn/completed` with status `interrupted` to show the end-of-turn marker and attributes it to the current user when it matches a pending local Stop. Interruptions loaded solely from server history use a neutral marker because the saved turn carries no stopper identity.
 
-Codex can omit an unfinished assistant item from saved history after Stop. Dexy saves the observed Markdown for a confirmed interrupted reply on the device. It restores the reply when its turn is loaded, uses the saved server reply when available, and displays the interruption on the final reply. Local copies belong to a server target and session. Permanent session deletion or removal of a server clears the corresponding copies.
+Codex can omit an unfinished assistant item from saved history after Stop. Dexy saves the observed Markdown for a confirmed interrupted reply on the device. It restores the reply when its turn is loaded, uses the saved server reply when available, and displays the interruption on the final reply. Local copies belong to a server target and session. Permanent session deletion, including deletion observed on another client, or removal of a server clears the corresponding copies. Archiving preserves them.
 
 ## Transcript
 

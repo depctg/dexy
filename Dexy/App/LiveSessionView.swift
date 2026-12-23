@@ -174,6 +174,20 @@ private struct SessionFooter: View {
             }
             if !session.readOnly && (session.thread != nil || session.openIssue == nil) {
                 SessionComposer(session: session)
+            } else if session.readOnly && (!session.draft.isEmpty || !session.images.isEmpty || !session.files.isEmpty) {
+                Text("Unsent draft").font(.caption).foregroundStyle(.secondary)
+                if !session.images.isEmpty { DraftPhotos(session: session) }
+                ForEach(session.files.indices, id: \.self) { index in
+                    Label(session.files[index].name, systemImage: "doc").font(.footnote).textSelection(.enabled)
+                }
+                if !session.draft.isEmpty {
+                    let draft = Text(session.draft).textSelection(.enabled)
+                    ViewThatFits(in: .vertical) {
+                        draft.fixedSize(horizontal: false, vertical: true)
+                        ScrollView { draft }
+                    }
+                    .frame(maxHeight: 132, alignment: .leading)
+                }
             }
         }
         .padding(.horizontal, 12)

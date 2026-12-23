@@ -173,9 +173,26 @@ export function Composer({
       {s?.notice && <div className="issue">{s.notice}</div>}
       {phone && !s?.readOnly && workspace}
       {s?.readOnly ? (
-        <button className="pill" onClick={() => setSection("overview")}>
-          {s.archived ? "Archived" : "Read only"} · Session details
-        </button>
+        <>
+          <button className="pill" onClick={() => setSection("overview")}>
+            {s.archived ? "Archived" : "Read only"} · Session details
+          </button>
+          {(draft || attachments.length > 0) && (
+            <div className="composer" data-draft>
+              {attachments.length > 0 && (
+                <div className="attachments">
+                  {attachments.map((file, i) => (
+                    <div className="attached-file" key={i} title={file.name}>
+                      <FileIcon size={18} />
+                      <span className="truncate">{file.name}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {draft && <textarea className="message" aria-label="Unsent draft" readOnly value={draft} />}
+            </div>
+          )}
+        </>
       ) : (
         <div
           className="composer"

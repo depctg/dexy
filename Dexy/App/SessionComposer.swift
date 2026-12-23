@@ -28,7 +28,7 @@ struct SessionComposer: View {
             }
 
             VStack(alignment: .leading, spacing: 4) {
-                if !session.images.isEmpty { attachments }
+                if !session.images.isEmpty { DraftPhotos(session: session) }
                 if photosPending {
                     ProgressView("Importing photos…")
                         .font(.caption)
@@ -132,41 +132,6 @@ struct SessionComposer: View {
         .accessibilityLabel(title)
     }
 
-    private var attachments: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 8) {
-                ForEach(session.images) { attachment in
-                    ZStack(alignment: .topTrailing) {
-                        if let image = UIImage(data: attachment.jpeg) {
-                            Image(uiImage: image)
-                                .resizable()
-                                .scaledToFill()
-                                .frame(width: 60, height: 60)
-                                .clipShape(.rect(cornerRadius: 10))
-                                .accessibilityHidden(true)
-                        }
-                        Button {
-                            session.removeImage(attachment.id)
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .symbolRenderingMode(.palette)
-                                .foregroundStyle(.white, .black.opacity(0.75))
-                                .frame(width: 44, height: 44, alignment: .topTrailing)
-                                .contentShape(.rect)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Remove photo")
-                    }
-                }
-            }
-            .padding(.horizontal, 8)
-            .padding(.top, 6)
-        }
-        .scrollIndicators(.hidden)
-        .scrollBounceBehavior(.basedOnSize)
-        .accessibilityIdentifier("composerPhotoDrafts")
-    }
-
     private var photosPending: Bool { !pickedPhotos.isEmpty }
 
     private func importPhotos() async {
@@ -197,6 +162,48 @@ struct SessionComposer: View {
         guard !Task.isCancelled else { return }
         do { try session.addImages(jpegs) } catch { failure = error }
         if let failure { session.report(failure) }
+    }
+}
+
+struct DraftPhotos: View {
+    let session: LiveSession
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                ForEach(session.images) { attachment in
+                    ZStack(alignment: .topTrailing) {
+                        if let image = UIImage(data: attachment.jpeg) {
+                            Image(uiImage: image)
+                                .resizable()
+                                .scaledToFill()
+                                .frame(width: 60, height: 60)
+                                .clipShape(.rect(cornerRadius: 10))
+                                .accessibilityLabel("Unsent photo")
+                                .accessibilityHidden(!session.readOnly)
+                        }
+                        if !session.readOnly {
+                            Button {
+                                session.removeImage(attachment.id)
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .symbolRenderingMode(.palette)
+                                    .foregroundStyle(.white, .black.opacity(0.75))
+                                    .frame(width: 44, height: 44, alignment: .topTrailing)
+                                    .contentShape(.rect)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Remove photo")
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.top, 6)
+        }
+        .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.basedOnSize)
+        .accessibilityIdentifier("composerPhotoDrafts")
     }
 }
 
