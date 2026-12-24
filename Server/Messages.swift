@@ -119,7 +119,7 @@ extension LiveSession {
             "features": flags.compactMap { capabilities.contains($1) ? $0 : nil } + (source == nil ? [] : ["fork"]),
             "forkSource": source as Any,
             "model": selectedModel as Any, "effort": selectedEffort as Any, "provider": info.modelProvider as Any,
-            "context": info.contextUsage as Any, "weekly": info.weeklyUsage as Any, "account": info.account as Any,
+            "context": info.contextUsage as Any, "weekly": info.weeklyUsage as Any, "account": info.accountEmail as Any,
             "directory": info.workingDirectory as Any, "profile": info.access?.profileID as Any,
             "mode": info.access?.mode as Any, "approval": info.access?.approvalPolicy as Any,
             "plan": info.interactionMode == .plan, "goal": info.goal.map { ["text": $0.objective, "state": $0.state] } as Any,

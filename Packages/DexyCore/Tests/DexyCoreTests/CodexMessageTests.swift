@@ -3,6 +3,26 @@ import Testing
 @testable import DexyCore
 
 struct CodexMessageTests {
+    @Test func accountReadKeepsTheEmailSeparateFromThePlan() throws {
+        func read(_ account: String) throws -> BackendAccount {
+            let result = Data(#"{"account":\#(account)}"#.utf8)
+            return try JSONDecoder().decode(CodexBackend.AccountReply.self, from: result).status
+        }
+
+        let user = try read(#"{"type":"chatgpt","email":" user@example.com ","planType":"sci"}"#)
+        #expect(user == .authenticated(method: "chatgpt", plan: "sci", email: "user@example.com"))
+        for account in [#"{"type":"chatgpt","email":null}"#, #"{"type":"chatgpt","email":" "}"#,
+                        #"{"type":"chatgpt","planType":"sci"}"#, #"{"type":"apiKey"}"#, "null"] {
+            #expect(try read(account).email == nil)
+        }
+
+        let routing = Data(#"{"method":"account/updated","params":{"authMode":"chatgpt","planType":"sci","reason":"workspaceRoutingReady"}}"#.utf8)
+        guard case .metadata = try CodexMessage(frame: routing).backendMessage().event else {
+            Issue.record("Workspace discovery must preserve the current identity and usage")
+            return
+        }
+    }
+
     @Test func scopesSessionLifecycleEventsIncludingNestedStartIdentity() throws {
         let changes: [(String, BackendSessionLifecycle)] = [
             ("thread/started", .started), ("thread/status/changed", .statusChanged),

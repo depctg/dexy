@@ -70,5 +70,10 @@ public struct BackendGoal: Sendable, Equatable {
 
 public enum BackendAccount: Sendable, Equatable {
     case signedOut
-    case authenticated(method: String, plan: String?)
+    case authenticated(method: String, plan: String?, email: String? = nil)
+
+    public var email: String? {
+        guard case let .authenticated(_, _, email) = self else { return nil }
+        return email
+    }
 }

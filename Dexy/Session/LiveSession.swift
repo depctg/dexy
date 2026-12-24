@@ -877,8 +877,10 @@ final class LiveSession {
     }
 
     private func receiveEvents(from backend: any AgentBackend, threadID: String, generation id: UUID) async {
+        var accountRefresh: Task<Void, Never>?
         var quotaRefresh: Task<Void, Never>?
         defer {
+            accountRefresh?.cancel()
             quotaRefresh?.cancel()
             if generation == id {
                 eventStreamEnded = true
@@ -967,15 +969,16 @@ final class LiveSession {
                 guard frame.sessionID == nil else { continue }
                 switch frame.event {
                 case let .statusChanged(.account(account, invalidatesUsage: true)):
+                    accountRefresh?.cancel()
                     quotaRefresh?.cancel()
+                    guard case .authenticated = account else { continue }
+                    accountRefresh = Task {
+                        guard let current = await backend.currentAccount(), isCurrent(id) else { return }
+                        applyAccountStatus(.account(current))
+                    }
                     quotaRefresh = Task {
                         guard let weekly = await backend.weeklyUsage(for: account), isCurrent(id) else { return }
-                        let update = BackendStatusUpdate.weeklyUsage(weekly)
-                        if stagedTranscript != nil {
-                            stagedTranscript?.applyStatus(update)
-                        } else {
-                            transcript.applyStatus(update)
-                        }
+                        applyAccountStatus(.weeklyUsage(weekly))
                     }
                 case .statusChanged(.weeklyUsage):
                     quotaRefresh?.cancel()
@@ -985,6 +988,14 @@ final class LiveSession {
             }
         } catch {
             if isCurrent(id) { report(error) }
+        }
+    }
+
+    private func applyAccountStatus(_ update: BackendStatusUpdate) {
+        if stagedTranscript != nil {
+            stagedTranscript?.applyStatus(update)
+        } else {
+            transcript.applyStatus(update)
         }
     }
 

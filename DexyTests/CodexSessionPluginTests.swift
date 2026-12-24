@@ -309,6 +309,21 @@ struct CodexSessionPluginTests {
         #expect(transcript.entries.last?.workDuration == nil)
     }
 
+    @Test func accountChangesClearTheEmailUntilTheNewIdentityArrives() throws {
+        var transcript = CodexTranscript()
+        let original = BackendStatusUpdate.account(.authenticated(method: "chatgpt", plan: "sci", email: "first@example.com"))
+        transcript.loadInitialStatus([original])
+        #expect(transcript.status.accountEmail == "first@example.com")
+        let changed = #"{"method":"account/updated","params":{"authMode":"chatgpt","planType":"sci"}}"#
+        transcript.receive(try decode(changed).backendMessage(), sessionID: "current")
+        transcript.loadInitialStatus([original])
+        #expect(transcript.status.accountEmail == nil)
+        transcript.applyStatus(.account(.authenticated(method: "chatgpt", plan: "sci", email: "second@example.com")))
+        #expect(transcript.status.accountEmail == "second@example.com")
+        transcript.applyStatus(.account(.signedOut))
+        #expect(transcript.status.accountEmail == nil)
+    }
+
     @Test func sessionStatusRejectsForeignThreadsAndPreservesLiveUpdatesOverInitialReads() throws {
         var transcript = CodexTranscript()
         let messages = [

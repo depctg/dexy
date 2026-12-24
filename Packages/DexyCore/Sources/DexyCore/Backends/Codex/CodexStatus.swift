@@ -5,11 +5,10 @@ extension CodexBackend {
         async let goal = try? connection.request(
             "thread/goal/get", params: SessionParams(threadId: sessionID), as: GoalReply.self
         )
-        let account = try? await connection.request("account/read", params: Empty(), as: AccountReply.self)
         var updates: [BackendStatusUpdate] = []
-        if let account {
-            updates.append(.account(account.status))
-            if let weekly = await weeklyUsage(for: account.status) {
+        if let account = await currentAccount() {
+            updates.append(.account(account))
+            if let weekly = await weeklyUsage(for: account) {
                 updates.append(.weeklyUsage(weekly))
             }
         }
@@ -19,8 +18,12 @@ extension CodexBackend {
         return updates
     }
 
+    public func currentAccount() async -> BackendAccount? {
+        try? await connection.request("account/read", params: Empty(), as: AccountReply.self).status
+    }
+
     public func weeklyUsage(for account: BackendAccount) async -> Double? {
-        guard case let .authenticated(method, _) = account, ["chatgpt", "chatgptAuthTokens"].contains(method) else { return nil }
+        guard case let .authenticated(method, _, _) = account, ["chatgpt", "chatgptAuthTokens"].contains(method) else { return nil }
         let limits = try? await connection.request("account/rateLimits/read", params: Empty(), as: LimitsReply.self)
         return limits?.weeklyUsage
     }
@@ -29,17 +32,19 @@ extension CodexBackend {
     private struct Empty: Encodable {}
     private struct GoalReply: Decodable { let goal: CodexGoal? }
 
-    private struct AccountReply: Decodable {
+    struct AccountReply: Decodable {
         struct Account: Decodable {
             let type: String
             let planType: String?
+            let email: String?
         }
 
         let account: Account?
 
         var status: BackendAccount {
             guard let account else { return .signedOut }
-            return .authenticated(method: account.type, plan: account.planType)
+            let email = account.type == "chatgpt" ? account.email?.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+            return .authenticated(method: account.type, plan: account.planType, email: email == "" ? nil : email)
         }
     }
 
@@ -80,7 +85,9 @@ enum CodexStatus {
             return .statusChanged(.weeklyUsage(weekly))
         case "account/updated":
             guard let account = try? decoder.decode(Notification<AccountUpdate>.self, from: frame).params else { return nil }
-            return .statusChanged(.account(account.status, invalidatesUsage: account.reason != "workspaceRoutingReady"))
+            // Workspace discovery retains the same owner and carries no email.
+            if account.reason == "workspaceRoutingReady" { return .metadata }
+            return .statusChanged(.account(account.status, invalidatesUsage: true))
         default:
             return nil
         }

@@ -15,6 +15,7 @@ public protocol AgentBackend: Sendable {
     func latestTurn(sessionID: String) async throws -> BackendTurn?
     func recentTurns(sessionID: String, limit: Int) async throws -> [BackendTurn]
     func initialStatus(sessionID: String) async -> [BackendStatusUpdate]
+    func currentAccount() async -> BackendAccount?
     func weeklyUsage(for account: BackendAccount) async -> Double?
     func listModels(for session: BackendSession, provider: String?) async throws -> [BackendModel]
     func permissionProfiles(workingDirectory: String?) async throws -> [BackendPermissionProfile]
@@ -38,6 +39,7 @@ public extension AgentBackend {
 
     func initialStatus(sessionID: String) async -> [BackendStatusUpdate] { [] }
 
+    func currentAccount() async -> BackendAccount? { nil }
     func weeklyUsage(for account: BackendAccount) async -> Double? { nil }
 
     func listModels(for session: BackendSession, provider: String?) async throws -> [BackendModel] { [] }

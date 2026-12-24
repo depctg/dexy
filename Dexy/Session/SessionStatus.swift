@@ -15,6 +15,7 @@ struct SessionStatus: Equatable {
     var weeklyUsage: Double?
     var contextUsage: Double?
     var account: String?
+    var accountEmail: String?
     var access: BackendSessionAccess?
     var interactionMode: BackendInteractionMode?
 

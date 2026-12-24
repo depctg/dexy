@@ -470,6 +470,7 @@ struct CodexTranscript: SessionPlugin {
         case let .contextUsage(fraction): status.contextUsage = fraction
         case let .account(account, invalidatesUsage):
             status.account = Self.accountLabel(account)
+            status.accountEmail = account.email
             if invalidatesUsage { status.weeklyUsage = nil }
         }
     }
@@ -485,7 +486,7 @@ struct CodexTranscript: SessionPlugin {
     private static func accountLabel(_ account: BackendAccount) -> String {
         switch account {
         case .signedOut: "Signed Out"
-        case let .authenticated(method, plan):
+        case let .authenticated(method, plan, _):
             switch method.lowercased() {
             case "chatgpt", "chatgptauthtokens": plan.map { "ChatGPT \($0.capitalized)" } ?? "ChatGPT"
             case "apikey": "API Key"
