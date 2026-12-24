@@ -524,9 +524,6 @@ details[open] > summary > svg:last-child {
 .banner,
 .find,
 .option,
-dl div,
-.settings label,
-.settings form,
 .tools,
 .attachments {
   display: flex;
@@ -938,18 +935,12 @@ dialog header strong {
   height: auto;
   min-height: 44px;
 }
-.option,
-.settings label,
-.settings form,
-dl div {
+.option {
   justify-content: space-between;
-  padding: 10px 4px;
+  padding: 10px 9px;
   min-height: 44px;
   width: 100%;
-}
-.option {
   border-radius: 10px;
-  padding-inline: 9px;
 }
 .sheet > button.option {
   justify-content: flex-start;
@@ -958,25 +949,34 @@ dl div {
   display: flex;
   gap: 6px;
 }
-.app-settings,
+.grouped-sheet,
 .choice-sheet {
   background: light-dark(#f6f6f8, #101011);
 }
-.app-settings header,
+.grouped-sheet header,
 .choice-sheet header {
   font-size: 18px;
 }
-.app-settings .sheet {
+.grouped-sheet .sheet,
+.settings {
   display: flex;
   flex-direction: column;
-  gap: 1.6em;
+  gap: 1.2em;
+}
+.settings {
+  flex: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.grouped-sheet .sheet > * {
+  width: min(100%, 38rem);
+  margin: 0 auto;
 }
 .setting-group {
   --row-gap: 14px;
   --row-padding: 16px;
   --glyph: 20px;
-  width: min(100%, 38rem);
-  margin-inline: auto;
   flex: none;
   background: light-dark(white, #222224);
   border: 1px solid var(--border);
@@ -987,6 +987,7 @@ dl div {
   min-height: 3.2em;
   padding: 0.65em var(--row-padding);
   text-align: left;
+  line-height: 1.3;
   border-radius: 0;
   gap: var(--row-gap);
   position: relative;
@@ -996,36 +997,78 @@ dl div {
   width: var(--glyph);
   height: var(--glyph);
 }
-.setting-group .option + .option::before {
+.setting-group .option:not(:first-child)::before {
   position: absolute;
   content: "";
-  inset: 0 0 auto calc(var(--row-padding) + var(--glyph) + var(--row-gap));
+  inset: 0 0 auto var(--row-padding);
   border-top: 1px solid var(--border);
 }
-.setting-group select,
-.setting-group .option .truncate {
-  color: var(--muted);
-  max-width: 55%;
+.setting-group .option:has(> svg:first-child)::before {
+  left: calc(var(--row-padding) + var(--glyph) + var(--row-gap));
 }
-.setting-group .option small {
+dl.setting-group .option {
+  flex-wrap: wrap;
+  row-gap: 0.25em;
+}
+.setting-group label.option .grow {
+  overflow-wrap: normal;
+  min-width: min-content;
+}
+.setting-group dd {
+  margin: 0;
+  color: var(--muted);
+}
+.setting-group button.option {
+  justify-content: flex-start;
+}
+.setting-group small {
   display: block;
   margin-top: 0.1em;
   color: var(--muted);
   font-size: 0.84em;
   line-height: 1.3;
 }
+.setting-group > small {
+  padding: 0 var(--row-padding) 1em calc(var(--row-padding) + var(--glyph) + var(--row-gap));
+}
 .setting-group .option.risk,
 .setting-group .risk small {
   color: light-dark(#af4100, #ff9855);
 }
 .setting-group select {
+  color: var(--muted);
+  max-width: 58%;
   border: 0;
   background: transparent;
-  padding: 6px;
+  padding: 5px 0;
+  text-align: right;
+  text-overflow: ellipsis;
 }
 .setting-group input[type="checkbox"] {
   flex: none;
   accent-color: var(--accent);
+}
+.setting-group input:not([type="checkbox"]) {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  padding: 0;
+  color: var(--muted);
+  text-overflow: ellipsis;
+}
+.setting-group .buttons {
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.setting-group form button,
+.setting-group .buttons button {
+  min-height: 44px;
+  min-width: 44px;
+  padding-inline: 4px;
+  color: var(--accent);
 }
 .choice-intro {
   font-size: 1em;
@@ -1041,68 +1084,6 @@ dl div {
 }
 .choice-intro p {
   font-size: 0.9em;
-  color: var(--muted);
-}
-.choice-sheet .setting-group {
-  border: 0;
-  background: light-dark(white, #292929);
-}
-.choice-sheet .setting-group .option {
-  line-height: 1.25;
-}
-.choice-sheet .setting-group small {
-  font-size: 0.9em;
-}
-.choice-sheet .settings .workspace-form {
-  padding: 0;
-  display: block;
-}
-.choice-sheet .workspace-form .option {
-  display: flex;
-  align-items: center;
-}
-.choice-sheet .workspace-form input {
-  border: 0;
-  background: transparent;
-  padding: 0;
-  color: var(--muted);
-  text-overflow: ellipsis;
-}
-.choice-sheet .workspace-form button {
-  margin: 0;
-  justify-content: center;
-  color: var(--blue, var(--accent));
-}
-.settings {
-  border: 0;
-  padding: 0;
-}
-.settings label {
-  min-width: 0;
-}
-.settings select {
-  max-width: 60%;
-}
-.settings form label {
-  display: block;
-}
-.settings input:not([type="checkbox"]) {
-  display: block;
-  width: 100%;
-  margin-top: 5px;
-}
-.settings form {
-  align-items: flex-end;
-  padding: 0 0 6px;
-}
-.settings form button {
-  margin-bottom: 12px;
-}
-dl div {
-  border-top: 1px solid var(--border);
-}
-dd {
-  margin: 0;
   color: var(--muted);
 }
 .pdf {

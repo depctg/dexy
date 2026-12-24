@@ -39,7 +39,7 @@ import { Transcript } from "./Transcript"
 import { Files } from "./Files"
 import { AgentHeader, Agents, agentEvents, useAgent } from "./Agents"
 import { Composer } from "./Composer"
-import { Dialog, Icon } from "./ui"
+import { accountLabel, Dialog, Icon, SettingDetails, SettingField } from "./ui"
 import { messageText, folder, type FileRef, type Thread } from "./types"
 import { useViewport } from "./viewport"
 import { useSwipe } from "./useSwipe"
@@ -737,7 +737,7 @@ function App() {
       )}
       {sheet && (
         <Dialog
-          className={sheet === "Settings" ? "app-settings" : undefined}
+          className={["Settings", "App information", "Servers"].includes(sheet) ? "grouped-sheet" : undefined}
           title={sheet}
           actions={
             sheet === "Settings" && (
@@ -748,42 +748,30 @@ function App() {
         >
           {sheet === "Servers" ? (
             <>
-              {serverOptions()}
-              <hr />
-              {settingsButton()}
+              <div className="setting-group">{serverOptions()}</div>
+              <div className="setting-group">{settingsButton()}</div>
             </>
           ) : sheet === "App information" ? (
             <>
-              <dl>
-                <div>
-                  <dt>Server</dt>
-                  <dd>
-                    {target?.name} · {availability}
-                  </dd>
-                </div>
-                <div>
-                  <dt>Version</dt>
-                  <dd>{version || "—"}</dd>
-                </div>
-                <div>
-                  <dt>Account</dt>
-                  <dd>{session?.account || "—"}</dd>
-                </div>
-                <div>
-                  <dt>Provider</dt>
-                  <dd>{session?.provider || "—"}</dd>
-                </div>
-              </dl>
+              <SettingDetails
+                items={{
+                  Server: target && `${target.name} · ${availability}`,
+                  Version: version,
+                  Account: accountLabel(session),
+                  Provider: session?.provider,
+                }}
+              />
               {diagnostic && <p>{diagnostic}</p>}
-              {settingsButton()}
+              <div className="setting-group">{settingsButton()}</div>
             </>
           ) : sheet === "Settings" ? (
             <>
               <div className="setting-group">
                 <button className="option" onClick={() => setSheet("App information")}>
                   <BriefcaseBusiness size={19} />
-                  <span className="grow">Account</span>
-                  <span className="truncate">{session?.account || target?.name}</span>
+                  <span className="grow">
+                    Account<small>{accountLabel(session)}</small>
+                  </span>
                   <ChevronRight size={17} />
                 </button>
                 <button className="option" onClick={() => setSheet("Servers")}>
@@ -793,9 +781,7 @@ function App() {
                 </button>
               </div>
               <div className="setting-group">
-                <label className="option">
-                  <Moon size={19} />
-                  <span className="grow">Appearance</span>
+                <SettingField icon={Moon} label="Appearance">
                   <select value={theme} onChange={(e) => setTheme(e.target.value)}>
                     {["system", "light", "dark"].map((t) => (
                       <option key={t} value={t}>
@@ -803,12 +789,8 @@ function App() {
                       </option>
                     ))}
                   </select>
-                </label>
-              </div>
-              <div className="setting-group">
-                <label className="option">
-                  <PanelsTopLeft size={19} />
-                  <span className="grow">Fold completed turn activities</span>
+                </SettingField>
+                <SettingField icon={PanelsTopLeft} label="Fold completed turn activities">
                   <input
                     type="checkbox"
                     checked={fold}
@@ -818,7 +800,7 @@ function App() {
                       if (session?.id) call("fold", { fold: !fold }).catch((e) => setError(e.message))
                     }}
                   />
-                </label>
+                </SettingField>
                 <button
                   className="option"
                   disabled={!!btw || !session?.id || session.archived}
@@ -828,7 +810,7 @@ function App() {
                   <span className="grow">
                     Notifications<small>When this chat finishes a turn</small>
                   </span>
-                  <span className="truncate">{alert ? "On" : "Off"}</span>
+                  <span>{alert ? "On" : "Off"}</span>
                 </button>
               </div>
               <div className="setting-group">
