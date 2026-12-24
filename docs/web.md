@@ -150,6 +150,7 @@ The [web app manifest](https://www.w3.org/TR/appmanifest/#updating-the-manifest)
 
 ## Chat and work
 
+- The browser tab shows **Roxy** for a new chat and **Roxy - chat name** when a conversation is open. The title follows chat switches and renames.
 - The desktop toolbar shows **Fork**, **Find in chat**, **BTW**, **Outputs and sources**, turn alerts, sharing and **Session settings** when space allows. On phones and in narrow chat panes, **Fork** and **Find in chat** stay visible and the other actions move into the **Chat menu** (…). Start a **New chat** from the sidebar.
 - Choose **Fork** to continue a saved conversation in a separate chat. The fork opens with the original history and appears in Recents. Any unsent text and attachments stay with the original chat in this window. Open the original to pick up that draft.
 - Choose **BTW** to ask a side question while the original chat keeps working. The new chat starts with an empty transcript, uses the original conversation as context and shows a **Temporary chat** note. Ask follow-ups there, then choose **← Original chat** to return to your draft. Leaving BTW ends the temporary conversation. It stays out of the sidebar and cannot reconnect after a disconnection. Uploaded files can still remain on the server.

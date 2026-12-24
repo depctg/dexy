@@ -328,6 +328,10 @@ function App() {
     : session?.title === "New Session"
       ? history.items.find((t) => t.id === session.id)?.title || session.title
       : session?.title
+  const chatTitle = empty && !btw ? undefined : displayTitle
+  useEffect(() => {
+    document.title = chatTitle ? `Roxy - ${chatTitle}` : "Roxy"
+  }, [chatTitle])
   const canFork =
     !btw &&
     !!target &&
@@ -578,7 +582,7 @@ function App() {
               {functionButtons}
             </div>
             <div className={empty ? "title" : "title titled"}>
-              <span className="truncate">{empty && !btw ? "Roxy" : displayTitle}</span>
+              <span className="truncate">{chatTitle || "Roxy"}</span>
             </div>
           </header>
           <div className="content">
