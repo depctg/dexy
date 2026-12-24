@@ -1,7 +1,10 @@
 import { Popover } from "./Popover"
 import { useState, useEffect, useContext, type CSSProperties } from "react"
 import {
+  Brain,
   Check,
+  ClipboardList,
+  Cpu,
   Folder,
   RotateCcw,
   Zap,
@@ -15,7 +18,7 @@ import {
   ChevronDown,
 } from "lucide-react"
 import { folder, type Model, type Profile, type Session } from "./types"
-import { Icon, Dialog } from "./ui"
+import { accountLabel, Icon, Dialog, SettingDetails, SettingField } from "./ui"
 import { Actions } from "./actions"
 
 const percent = (n?: number) => (n == null ? "—" : Math.round(n * 100) + "%")
@@ -314,32 +317,28 @@ function Controls({ s, close, section }: { s: Session; close: () => void; sectio
     }
   }, [call, canLoad, quick, s.directory, setError])
   useEffect(() => setDirectory(s.directory || ""), [s.directory])
+  const description = profiles.find((p) => p.id === s.profile)?.description
   const workspace = (
     <form
-      className="workspace-form"
+      className="option"
       onSubmit={(e) => {
         e.preventDefault()
         apply("directory", directory)
       }}
     >
-      <label className={quick ? "option" : undefined}>
-        {quick && <Folder />}
-        <span className="grow">
-          {quick && s.directory ? folder(s.directory) : "Working directory"}
-          <input
-            aria-label="Working directory"
-            autoCapitalize="none"
-            autoCorrect="off"
-            spellCheck={false}
-            value={directory}
-            onChange={(e) => setDirectory(e.target.value)}
-          />
-        </span>
+      <Folder />
+      <label className="grow">
+        {quick && s.directory ? folder(s.directory) : "Working directory"}
+        <input
+          aria-label="Working directory"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          value={directory}
+          onChange={(e) => setDirectory(e.target.value)}
+        />
       </label>
-      <button
-        className={quick ? "option" : "pill"}
-        disabled={!directory.trim() || directory === s.directory || !s.features.includes("directory")}
-      >
+      <button disabled={!directory.trim() || directory === s.directory || !s.features.includes("directory")}>
         Apply
       </button>
     </form>
@@ -384,63 +383,65 @@ function Controls({ s, close, section }: { s: Session; close: () => void; sectio
     )
   }
   return (
-    <Dialog title="Session settings" close={close}>
+    <Dialog title="Session settings" className="grouped-sheet" close={close}>
       <fieldset className="settings" disabled={!s.idle || busy}>
-        <label>
-          Model
-          {modelSelect}
-        </label>
-        <label>
-          Reasoning effort
-          <select
-            disabled={!efforts.length}
-            value={s.effort || ""}
-            onChange={(e) => apply("effort", e.target.value)}
-          >
-            {!efforts.includes(s.effort || "") && (
-              <option value={s.effort || ""}>{level(s.effort) || "Default"}</option>
-            )}
-            {efforts.map((v) => (
-              <option value={v} key={v}>
-                {level(v)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Permissions
-          <select
-            disabled={!profiles.length}
-            value={s.profile || ""}
-            onChange={(e) => apply("profile", e.target.value)}
-          >
-            {!profiles.some((p) => p.id === s.profile) && (
-              <option value={s.profile || ""}>{s.profile || s.mode || "Default"}</option>
-            )}
-            {profiles.map((p) => (
-              <option key={p.id} disabled={!p.allowed} value={p.id}>
-                {p.id}
-              </option>
-            ))}
-          </select>
-        </label>
-        <small>{profiles.find((p) => p.id === s.profile)?.description}</small>
-        {workspace}
-        {s.commands.some((c) => c.name === "/plan") && (
-          <label>
-            Plan mode
-            <input type="checkbox" checked={s.plan} onChange={() => apply("send", "/plan")} />
-          </label>
-        )}
+        <div className="setting-group">
+          <SettingField icon={Cpu} label="Model">
+            {modelSelect}
+          </SettingField>
+          <SettingField icon={Brain} label="Reasoning effort">
+            <select
+              disabled={!efforts.length}
+              value={s.effort || ""}
+              onChange={(e) => apply("effort", e.target.value)}
+            >
+              {!efforts.includes(s.effort || "") && (
+                <option value={s.effort || ""}>{level(s.effort) || "Default"}</option>
+              )}
+              {efforts.map((v) => (
+                <option value={v} key={v}>
+                  {level(v)}
+                </option>
+              ))}
+            </select>
+          </SettingField>
+          {s.commands.some((c) => c.name === "/plan") && (
+            <SettingField icon={ClipboardList} label="Plan mode">
+              <input type="checkbox" checked={s.plan} onChange={() => apply("send", "/plan")} />
+            </SettingField>
+          )}
+        </div>
+        <div className="setting-group">
+          <SettingField icon={Shield} label="Permissions">
+            <select
+              disabled={!profiles.length}
+              value={s.profile || ""}
+              onChange={(e) => apply("profile", e.target.value)}
+            >
+              {!profiles.some((p) => p.id === s.profile) && (
+                <option value={s.profile || ""}>{s.profile || s.mode || "Default"}</option>
+              )}
+              {profiles.map((p) => (
+                <option key={p.id} disabled={!p.allowed} value={p.id}>
+                  {permissionModes.find((mode) => mode.id === p.id)?.mode || p.id}
+                </option>
+              ))}
+            </select>
+          </SettingField>
+          {description && <small>{description}</small>}
+          {workspace}
+        </div>
         {s.commands.some((c) => c.name === "/goal") && (
-          <>
+          <div className="setting-group">
             <form
+              className="option"
               onSubmit={(e) => {
                 e.preventDefault()
                 apply("send", "/goal " + goal)
               }}
             >
-              <label>
+              <Target />
+              <label className="grow">
                 Goal
                 <input
                   autoFocus={section === "goal"}
@@ -449,15 +450,17 @@ function Controls({ s, close, section }: { s: Session; close: () => void; sectio
                   onChange={(e) => setGoal(e.target.value)}
                 />
               </label>
-              <button className="pill" disabled={!goal.trim()}>
-                Set
-              </button>
+              <button disabled={!goal.trim()}>Set</button>
             </form>
             {s.goal && (
               <>
-                <p>
-                  {s.goal.state} · {s.goal.text}
-                </p>
+                <div className="option">
+                  <Target />
+                  <span className="grow">
+                    {s.goal.state}
+                    <small>{s.goal.text}</small>
+                  </span>
+                </div>
                 <div className="buttons">
                   {["Pause", "Resume", "Clear"].map((op) => (
                     <button key={op} onClick={() => apply("send", "/goal " + op.toLowerCase())}>
@@ -467,24 +470,23 @@ function Controls({ s, close, section }: { s: Session; close: () => void; sectio
                 </div>
               </>
             )}
-          </>
+          </div>
         )}
       </fieldset>
-      {error && <p className="error">{error}</p>}
-      <dl>
-        {Object.entries({
+      {error && (
+        <p role="alert" className="error">
+          {error}
+        </p>
+      )}
+      <SettingDetails
+        items={{
           "Approval policy": s.approval,
-          Account: s.account,
+          Account: accountLabel(s),
           Provider: s.provider,
           "Context used": percent(s.context),
           "Weekly usage": percent(s.weekly),
-        }).map(([key, v]) => (
-          <div key={key}>
-            <dt>{key}</dt>
-            <dd>{v || "—"}</dd>
-          </div>
-        ))}
-      </dl>
+        }}
+      />
     </Dialog>
   )
 }

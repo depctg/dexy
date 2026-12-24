@@ -491,7 +491,7 @@ Use Apple Music as the visual reference:
 
 # 11. Settings
 
-Keep Settings small.
+Keep Settings small. Roxy uses the same grouped sheets, rows and controls for global and session settings on the desktop and phone. Let long account details wrap. Keep the sheet header visible and scroll its contents within the space above the keyboard.
 
 ### Servers
 

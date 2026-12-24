@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode, type ComponentType } from "react"
 import { X } from "lucide-react"
 import { useSwipe } from "./useSwipe"
-import { duration } from "./types"
+import { duration, type Session } from "./types"
 
 export function Icon({
   icon: Glyph,
@@ -66,6 +66,39 @@ export function Dialog({
         <div className="sheet">{children}</div>
       </section>
     </dialog>
+  )
+}
+
+export const accountLabel = (s?: Session) => s?.account || "No account"
+
+export function SettingField({
+  icon: Glyph,
+  label,
+  children,
+}: {
+  icon: ComponentType<{ size: number }>
+  label: string
+  children: ReactNode
+}) {
+  return (
+    <label className="option">
+      <Glyph size={20} />
+      <span className="grow">{label}</span>
+      {children}
+    </label>
+  )
+}
+
+export function SettingDetails({ items }: { items: Record<string, string | undefined> }) {
+  return (
+    <dl className="setting-group">
+      {Object.entries(items).map(([label, value]) => (
+        <div className="option" key={label}>
+          <dt>{label}</dt>
+          <dd>{value || "—"}</dd>
+        </div>
+      ))}
+    </dl>
   )
 }
 

@@ -72,7 +72,7 @@
   .profile-controls,
   .latest,
   .composer,
-  dialog.app-settings header .icon {
+  dialog.grouped-sheet header .icon {
     border: none;
     background: var(--glass);
     box-shadow: var(--shine);
@@ -83,7 +83,7 @@
   .chat-actions button,
   .drawer-controls > .icon,
   .profile-controls button,
-  dialog.app-settings header .icon {
+  dialog.grouped-sheet header .icon {
     width: var(--control);
     height: var(--control);
     flex: none;
@@ -684,9 +684,9 @@
     --dialog-gutter: var(--compact-gutter);
     outline: none;
   }
-  dialog.app-settings {
-    top: max(var(--top), var(--compact-gutter));
-    bottom: 0;
+  dialog.grouped-sheet {
+    top: max(var(--dialog-top), var(--compact-gutter));
+    bottom: max(0px, 100dvh - var(--visible-top, 0px) - var(--visible-height, 100dvh));
     width: auto;
     height: auto;
     max-height: none;
@@ -694,19 +694,19 @@
     background: light-dark(#fafafa, #191919);
     border-radius: 36px 36px 0 0;
   }
-  dialog.app-settings::backdrop {
+  dialog.grouped-sheet::backdrop {
     background: var(--bg);
   }
-  dialog.app-settings section {
+  dialog.grouped-sheet section {
     max-height: 100%;
     height: 100%;
   }
-  dialog.app-settings header {
+  dialog.grouped-sheet header {
     height: auto;
     padding: var(--gutter) 16px 0;
     font-size: 19px;
   }
-  dialog.app-settings .sheet {
+  dialog.grouped-sheet .sheet {
     padding: 20px 16px var(--bottom-gap);
   }
   dialog.choice-sheet {
@@ -756,11 +756,12 @@
   .choice-intro {
     font-size: 0.91em;
   }
-  .choice-sheet .setting-group {
-    --glyph: 1.35em;
-    line-height: 1.25;
+  .setting-group {
+    --glyph: 1.3em;
+    --row-padding: clamp(10px, 4vw, 16px);
+    --row-gap: var(--compact-gutter);
   }
-  .app-settings .sheet,
+  .grouped-sheet .sheet,
   .choice-sheet .sheet {
     font-size: 17px;
   }
@@ -845,7 +846,7 @@
     .chat-toolbar,
     .nav-actions,
     .preview header > .icon:last-child,
-    dialog.app-settings .sheet-actions {
+    dialog.grouped-sheet .sheet-actions {
       position: fixed;
       inset: var(--top) var(--side-gap) var(--bottom) auto;
       display: flex;
@@ -897,7 +898,8 @@
       height: var(--control);
       margin-block: auto;
     }
-    dialog.app-settings .sheet-actions {
+    dialog.grouped-sheet .sheet-actions {
+      inset-block: var(--dialog-top) var(--dialog-bottom);
       height: fit-content;
       margin-block: auto;
     }

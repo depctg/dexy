@@ -166,6 +166,7 @@ test("menus and sheets follow changing safe areas and the visible viewport", asy
   await expect.poll(() => rightEdge(".more-menu")).toBeLessThanOrEqual(side)
   await button(p, "Session settings").click()
   await expect.poll(() => rightEdge("dialog")).toBeLessThanOrEqual(side)
+  await expect.poll(async () => (await button(p, "Close").boundingBox())!.x).toBeGreaterThanOrEqual(side)
   await button(p, "Close").click()
   await send(p, "Show the preview fixture.")
   await button(p, "fixture image").click()
@@ -1604,3 +1605,40 @@ test("another window updates Recents, open titles and Archives without disturbin
   await expect(button(page, "Send")).toHaveCount(0)
   await writer.close()
 })
+
+for (const email of ["a.long.name.for.testing+notifications@example.com", undefined]) {
+  test(`settings show ${email ? "the full email" : "No account"} across sheets`, async ({ page: p, isMobile }) => {
+    await p.routeWebSocket("**/ws", (socket) => {
+      const server = socket.connectToServer()
+      server.onMessage((raw) => {
+        const packet = JSON.parse(String(raw))
+        if (packet.state) packet.state.account = email
+        socket.send(JSON.stringify(packet))
+      })
+    })
+    await p.reload()
+    await expect(button(p, "Add files")).toBeEnabled()
+    await send(p, "/model")
+    const dialog = p.getByRole("dialog")
+    const account = dialog.getByText(email || "No account", { exact: true })
+    const checkAccount = async () => {
+      await expect(account).toBeVisible()
+      expect(await account.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+    }
+    await checkAccount()
+    if (isMobile && email) {
+      await p.getByRole("textbox", { name: "Working directory" }).focus()
+      await setVisible(p, 360, 54)
+      await expect
+        .poll(() => dialog.evaluate((el) => el.getBoundingClientRect().bottom))
+        .toBeLessThanOrEqual(414)
+      await setVisible(p, p.viewportSize()!.height, 0)
+    }
+    await button(p, "Close").click()
+    await settings(p)
+    await checkAccount()
+    await dialog.getByRole("button", { name: /^Account/ }).click()
+    await expect(p.getByRole("dialog", { name: "App information" })).toBeVisible()
+    await checkAccount()
+  })
+}
