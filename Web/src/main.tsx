@@ -14,7 +14,6 @@ import {
   Bell,
   BellRing,
   Check,
-  ChevronDown,
   Ellipsis,
   Folder,
   FolderOpen,
@@ -39,6 +38,7 @@ import { Transcript } from "./Transcript"
 import { Files } from "./Files"
 import { AgentHeader, Agents, agentEvents, useAgent } from "./Agents"
 import { Composer } from "./Composer"
+import { SessionDialog } from "./SessionSettings"
 import { Dialog, Icon } from "./ui"
 import { messageText, folder, type FileRef, type Thread } from "./types"
 import { useViewport } from "./viewport"
@@ -380,8 +380,13 @@ function App() {
       hidden: !!agent || !!btw,
     },
     { icon: Upload, label: "Share chat", action: shareChat, hidden: empty },
+    {
+      icon: Settings2,
+      label: "Session settings",
+      action: () => setSheet("Session settings"),
+      disabled: !session || !connected || !!agent,
+    },
   ].filter(({ hidden }) => !hidden)
-  const openSettings = () => setSheet("Settings")
   const functionButtons = (
     <div className="chat-actions" role="group" aria-label="Chat actions">
       <Icon icon={GitFork} label="Fork" action={forkChat} disabled={!canFork} />
@@ -390,7 +395,6 @@ function App() {
         {extraActions.map((tool) => (
           <Icon key={tool.label} {...tool} />
         ))}
-        <Icon icon={Settings2} label="Settings" action={openSettings} />
       </div>
       <Popover className="more" label="Chat menu" trigger={<Ellipsis size={23} />}>
         {(close) => (
@@ -411,8 +415,6 @@ function App() {
                 {active && <Check size={16} />}
               </button>
             ))}
-            <hr />
-            {settingsButton(close)}
           </>
         )}
       </Popover>
@@ -429,7 +431,7 @@ function App() {
         className="option"
         onClick={() => {
           close?.()
-          openSettings()
+          setSheet("Settings")
         }}
       >
         <Settings2 size={18} /> Settings
@@ -476,9 +478,9 @@ function App() {
             <nav hidden={!drawer} inert={!drawer}>
               {!phone && (
                 <header>
-                  <button className="brand" onClick={openSettings}>
-                    <img src="/icon.svg" alt="" width="25" height="25" /> Roxy <ChevronDown size={14} />
-                  </button>
+                  <div className="brand">
+                    <img src="/icon.svg" alt="" width="25" height="25" /> Roxy
+                  </div>
                   <div className="grow" />
                   {chatSearch}
                   <Icon icon={PanelLeft} label="Close sidebar" action={closeSidebar} />
@@ -575,10 +577,9 @@ function App() {
               )}
               {functionButtons}
             </div>
-            <button className={empty ? "title" : "title titled"} onClick={openSettings}>
+            <div className={empty ? "title" : "title titled"}>
               <span className="truncate">{empty && !btw ? "Roxy" : displayTitle}</span>
-              {!phone && <ChevronDown size={13} />}
-            </button>
+            </div>
           </header>
           <div className="content">
             <div className="chat" inert={phone && filesOpen} data-observing={agent ? true : undefined}>
@@ -735,7 +736,9 @@ function App() {
           />
         </Dialog>
       )}
-      {sheet && (
+      {sheet === "Session settings" ? (
+        session && <SessionDialog s={session} section="overview" setSection={() => setSheet("")} />
+      ) : sheet ? (
         <Dialog
           className={sheet === "Settings" ? "app-settings" : undefined}
           title={sheet}
@@ -940,7 +943,7 @@ function App() {
             </>
           )}
         </Dialog>
-      )}
+      ) : null}
     </Actions.Provider>
   )
 }

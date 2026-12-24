@@ -15,7 +15,8 @@ const setVisible = (p: Page, height: number, top: number) =>
   )
 
 async function settings(p: Page) {
-  if (await button(p, "Chat menu").isVisible()) await button(p, "Chat menu").click()
+  if (await button(p, "Open sidebar").isVisible()) await button(p, "Open sidebar").click()
+  await button(p, "Profile and servers").click()
   await button(p, "Settings").click()
 }
 async function send(p: Page, message: string) {
@@ -104,10 +105,16 @@ test("Fork and Find stay in the toolbar and New chat stays in the sidebar", asyn
     await expect(menu.getByRole("button", { name: /Fork|Find in chat|New chat/ })).toHaveCount(0)
   } else {
     await expect(button(p, "Chat menu")).toBeHidden()
+    await expect(p.locator(".brand, .top .title")).toHaveText(["Roxy", "Roxy"])
+    await expect(button(p, "Roxy")).toHaveCount(0)
+    await expect(p.locator(".brand svg, .top .title svg")).toHaveCount(0)
   }
   await expect(button(p, "BTW")).toBeDisabled()
   await expect(button(p, "Share chat")).toBeHidden()
   await expect(button(p, "Outputs and sources")).toBeHidden()
+  await button(p, "Session settings").click()
+  await expect(p.getByRole("dialog", { name: "Session settings" })).toBeVisible()
+  await expect(p.getByRole("textbox", { name: "Working directory" })).toBeVisible()
 })
 
 test("desktop chat actions stay available between two open panes", async ({ page: p, isMobile }) => {
@@ -115,7 +122,7 @@ test("desktop chat actions stay available between two open panes", async ({ page
   await p.setViewportSize({ width: 940, height: 660 })
   await send(p, "Show the preview fixture.")
   await button(p, "fixture image").click()
-  const actions = ["BTW", "Notify when finished", "Share chat", "Outputs and sources", "Settings"]
+  const actions = ["BTW", "Notify when finished", "Share chat", "Outputs and sources", "Session settings"]
   const checkInline = async () => {
     await expect(button(p, "Chat menu")).toBeHidden()
     const group = p.getByRole("group", { name: "Chat actions" })
@@ -157,9 +164,8 @@ test("menus and sheets follow changing safe areas and the visible viewport", asy
   await button(p, "Close").click()
   await button(p, "Chat menu").click()
   await expect.poll(() => rightEdge(".more-menu")).toBeLessThanOrEqual(side)
-  await button(p, "Settings").click()
+  await button(p, "Session settings").click()
   await expect.poll(() => rightEdge("dialog")).toBeLessThanOrEqual(side)
-  await expect.poll(async () => (await button(p, "Close").boundingBox())!.x).toBeGreaterThanOrEqual(side)
   await button(p, "Close").click()
   await send(p, "Show the preview fixture.")
   await button(p, "fixture image").click()
@@ -169,7 +175,10 @@ test("menus and sheets follow changing safe areas and the visible viewport", asy
   await button(p, "Outputs and sources").click()
   await expect.poll(() => rightEdge(".files")).toBeLessThanOrEqual(side)
   await button(p, "Close outputs").click()
-  await button(p, "Open sidebar").click()
+  await settings(p)
+  await expect.poll(() => rightEdge("dialog")).toBeLessThanOrEqual(side)
+  await expect.poll(async () => (await button(p, "Close").boundingBox())!.x).toBeGreaterThanOrEqual(side)
+  await button(p, "Close").click()
   await button(p, "Search chats").click()
   const search = p.getByPlaceholder("Search chats and directories")
   await search.fill("fixture")
@@ -390,13 +399,14 @@ test("photo attachments and structured input", async ({ page: p, isMobile }) => 
   await expect(p.locator(".final").last()).toContainText("response from local Codex")
 })
 
-test("approval and completed activity folding", async ({ page: p }) => {
+test("approval and completed activity folding", async ({ page: p, isMobile }) => {
   await send(p, "Dexy approval fixture")
   await button(p, "Approve").click()
   await expect(p.locator(".final")).toBeVisible()
   await settings(p)
   await p.getByLabel("Fold completed turn activities").check()
   await button(p, "Close").click()
+  if (isMobile) await button(p, "Close sidebar").click()
   await p.getByText(/Activity ·/).click()
   await expect(p.locator(".final")).toBeVisible()
 })
@@ -570,13 +580,14 @@ test("history, search, archive and confirmed deletion", async ({ page: p, isMobi
   await expect(p.locator(".banner")).toHaveCount(0)
 })
 
-test("retry replaces rows and retains the active draft", async ({ page: p }) => {
+test("retry replaces rows and retains the active draft", async ({ page: p, isMobile }) => {
   const text = "Session retry " + Date.now()
   await send(p, text)
   await expect(p.locator(".final")).toBeVisible()
   await p.locator("textarea").fill("Not sent")
   await settings(p)
   await p.getByRole("button", { name: /^Reconnect\b/ }).click()
+  if (isMobile) await button(p, "Close sidebar").click()
   await expect(button(p, "Send")).toBeEnabled()
   await expect(p.locator("article.user")).toHaveCount(1)
   await expect(p.locator(".final")).toHaveCount(1)
@@ -688,7 +699,7 @@ test("composer reasoning menu and profile menu stay anchored", async ({ page: p,
     await button(p, "Reset reasoning effort").click()
     await expect(model).toContainText("High")
   }
-  await button(p, "Session settings").click()
+  await p.getByRole("dialog").getByRole("button", { name: "Session settings" }).click()
   await expect(p.getByRole("textbox", { name: "Working directory" })).toBeVisible()
   await button(p, "Close").click()
   if (isMobile) await button(p, "Open sidebar").click()
@@ -1172,6 +1183,7 @@ test("manual reconnect keeps the draft and ignores another tab's server switch",
   await other.close()
   await settings(p)
   await p.getByRole("button", { name: /^Reconnect\b/ }).click()
+  if (isMobile) await button(p, "Close sidebar").click()
   await expect(button(p, "Send")).toBeEnabled()
   await expect(input).toHaveValue("Waiting for the server")
   expect(attempts).toBe(2)
