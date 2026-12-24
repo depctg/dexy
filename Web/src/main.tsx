@@ -796,6 +796,7 @@ function App() {
                 <SettingField icon={PanelsTopLeft} label="Fold completed turn activities">
                   <input
                     type="checkbox"
+                    role="switch"
                     checked={fold}
                     onChange={() => {
                       localStorage.fold = String(!fold)

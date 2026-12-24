@@ -407,7 +407,7 @@ function Controls({ s, close, section }: { s: Session; close: () => void; sectio
           </SettingField>
           {s.commands.some((c) => c.name === "/plan") && (
             <SettingField icon={ClipboardList} label="Plan mode">
-              <input type="checkbox" checked={s.plan} onChange={() => apply("send", "/plan")} />
+              <input type="checkbox" role="switch" checked={s.plan} onChange={() => apply("send", "/plan")} />
             </SettingField>
           )}
         </div>

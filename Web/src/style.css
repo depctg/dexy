@@ -80,6 +80,7 @@ button:disabled {
   cursor: default;
 }
 button:focus-visible,
+input[role="switch"]:focus-visible,
 select:focus-visible {
   outline: 2px solid var(--accent);
 }
@@ -1050,9 +1051,38 @@ dl.setting-group .option {
   text-align: right;
   text-overflow: ellipsis;
 }
-.setting-group input[type="checkbox"] {
-  flex: none;
-  accent-color: var(--accent);
+@media (forced-colors: none) {
+  input[role="switch"] {
+    appearance: none;
+    flex: none;
+    width: 50px;
+    height: 30px;
+    margin: 0;
+    padding: 3px;
+    border: 0;
+    border-radius: 15px;
+    background: light-dark(#89898f, #69696f);
+    cursor: pointer;
+  }
+  input[role="switch"]::before {
+    content: "";
+    display: block;
+    width: 24px;
+    height: 24px;
+    background: white;
+    border-radius: 50%;
+    box-shadow: 0 1px 3px #0003;
+  }
+  input[role="switch"]:checked {
+    background: #1b994d;
+  }
+  input[role="switch"]:checked::before {
+    translate: 20px;
+  }
+  input[role="switch"]:disabled {
+    opacity: 0.48;
+    cursor: default;
+  }
 }
 .setting-group input:not([type="checkbox"]) {
   display: block;
@@ -1325,6 +1355,12 @@ dl.setting-group .option {
 
 /* Motion stays on the controls. Streaming text and scroll anchors don't animate. */
 @media (prefers-reduced-motion: no-preference) {
+  input[role="switch"] {
+    transition: background-color 0.18s;
+  }
+  input[role="switch"]::before {
+    transition: translate 0.18s ease-out;
+  }
   .tools button {
     transition:
       scale 0.15s ease-out,
