@@ -61,7 +61,7 @@ struct SessionStatusView<ModelControls: View, WorkspaceControls: View>: View {
         if let model = status.model { Text(model).fontWeight(.semibold).foregroundStyle(.primary) }
         if let level = status.reasoningLevel { Label(level, systemImage: "brain").fixedSize() }
         if let usage = status.contextUsage { Label(percentage(usage), systemImage: "text.alignleft").fixedSize() }
-        if let usage = status.weeklyUsage { Label(percentage(usage), systemImage: "calendar").fixedSize() }
+        if let usage = status.weeklyUsage { Label(percentage(usage.fraction), systemImage: "calendar").fixedSize() }
     }
 
     private func details(_ section: SessionStatusSection) -> some View {
@@ -90,7 +90,12 @@ struct SessionStatusView<ModelControls: View, WorkspaceControls: View>: View {
                     }
                     if status.weeklyUsage != nil || status.contextUsage != nil {
                         Section("Usage") {
-                            if let usage = status.weeklyUsage { LabeledContent("Weekly Used", value: percentage(usage)) }
+                            if let usage = status.weeklyUsage {
+                                LabeledContent("Weekly Used", value: percentage(usage.fraction))
+                                if let reset = usage.resetsAt {
+                                    LabeledContent("Weekly Reset", value: reset.formatted(date: .abbreviated, time: .shortened))
+                                }
+                            }
                             if let usage = status.contextUsage { LabeledContent("Context Used", value: percentage(usage)) }
                         }
                     }
@@ -113,7 +118,7 @@ struct SessionStatusView<ModelControls: View, WorkspaceControls: View>: View {
 
     private var accessibilitySummary: String {
         [status.model.map { "Model: \($0)" }, status.reasoningLevel.map { "Reasoning: \($0)" },
-         status.contextUsage.map { "Context used: \(percentage($0))" }, status.weeklyUsage.map { "Weekly used: \(percentage($0))" },
+         status.contextUsage.map { "Context used: \(percentage($0))" }, status.weeklyUsage.map { "Weekly used: \(percentage($0.fraction))" },
          status.goal.map { "Goal \($0.state): \($0.objective)" }, status.workingDirectory,
          (status.access?.profileID ?? status.access?.mode).map { "Permissions: \($0)" },
          status.interactionMode == .plan ? "Plan Mode" : nil,

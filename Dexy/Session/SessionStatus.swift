@@ -12,7 +12,7 @@ struct SessionStatus: Equatable {
     var model: String?
     var modelProvider: String?
     var reasoningEffort: String?
-    var weeklyUsage: Double?
+    var weeklyUsage: BackendWeeklyUsage?
     var contextUsage: Double?
     var account: String?
     var accountEmail: String?

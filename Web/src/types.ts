@@ -35,6 +35,7 @@ export type Session = {
   effort?: string
   context?: number
   weekly?: number
+  weeklyReset?: number
   account?: string
   directory?: string
   profile?: string

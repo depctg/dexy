@@ -1031,6 +1031,7 @@ test("composer shows the weekly quota independently of context and opens permiss
       if (packet.state)
         Object.assign(packet.state, {
           weekly: 0.38,
+          weeklyReset: 1_800_000_000,
           context: 0.83,
           mode: "Full Access",
           profile: "custom",
@@ -1046,7 +1047,14 @@ test("composer shows the weekly quota independently of context and opens permiss
   await expect(p.locator(".tools")).not.toContainText("83%")
   await weekly.click()
   await expect(p.locator(".weekly-menu")).toContainText("38% used")
+  const reset = await p.evaluate(() =>
+    new Date(1_800_000_000_000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }),
+  )
+  await expect(p.locator(".weekly-menu")).toContainText("Resets " + reset)
   await p.keyboard.press("Escape")
+  await send(p, "/status")
+  await expect(p.getByRole("dialog").getByText("Weekly reset").locator("..")).toContainText(reset)
+  await button(p, "Close").click()
   if (isMobile) await p.getByLabel("Message", { exact: true }).focus()
   const permissions = p.getByRole("button", { name: /Permissions .*Full Access/ })
   await permissions.click()
@@ -1629,6 +1637,7 @@ for (const email of ["a.long.name.for.testing+notifications@example.com", undefi
     await expect(button(p, "Add files")).toBeEnabled()
     await send(p, "/model")
     const dialog = p.getByRole("dialog")
+    await expect(dialog.getByText("Weekly reset")).toHaveCount(0)
     const account = dialog.getByText(email || "No account", { exact: true })
     const checkAccount = async () => {
       await expect(account).toBeVisible()

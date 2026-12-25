@@ -61,8 +61,10 @@ struct CodexMessageTests {
              .goal(.init(objective: "Ship UI", state: "active"))),
             (#"{"method":"thread/tokenUsage/updated","params":{"threadId":"session","tokenUsage":{"total":{"totalTokens":94000},"last":{"totalTokens":12000},"modelContextWindow":100000}}}"#,
              .contextUsage(0.12)),
-            (#"{"method":"account/rateLimits/updated","params":{"rateLimits":{"limitId":"codex","primary":{"windowDurationMins":300,"usedPercent":91},"secondary":{"windowDurationMins":10080,"usedPercent":25}}}}"#,
-             .weeklyUsage(0.25)),
+            (#"{"method":"account/rateLimits/updated","params":{"rateLimits":{"limitId":"codex","primary":{"windowDurationMins":300,"usedPercent":91,"resetsAt":1799990000},"secondary":{"windowDurationMins":10080,"usedPercent":25,"resetsAt":1800000000}}}}"#,
+             .weeklyUsage(.init(fraction: 0.25, resetsAt: Date(timeIntervalSince1970: 1_800_000_000)))),
+            (#"{"method":"account/rateLimits/updated","params":{"rateLimits":{"primary":{"windowDurationMins":10080,"usedPercent":105,"resetsAt":null}}}}"#,
+             .weeklyUsage(.init(fraction: 1.05))),
             (#"{"method":"account/updated","params":{"authMode":null,"planType":null}}"#, .account(.signedOut, invalidatesUsage: true)),
             (#"{"method":"thread/settings/updated","params":{"threadId":"session","threadSettings":{"cwd":"/repo","effort":"high","model":"fixture","modelProvider":"local"}}}"#,
              .settings(workingDirectory: "/repo", reasoningLevel: "high", model: "fixture", modelProvider: "local"))

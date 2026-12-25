@@ -335,12 +335,15 @@ struct CodexSessionPluginTests {
         for message in messages { transcript.receive(try decode(message).backendMessage(), sessionID: "current") }
         transcript.loadInitialStatus([
             .goal(.init(objective: "An older goal", state: "active")),
-            .account(.signedOut), .weeklyUsage(0.9)
+            .account(.signedOut), .weeklyUsage(.init(fraction: 0.9))
         ])
         #expect(transcript.status == SessionStatus(workingDirectory: "/repo", reasoningEffort: "high", account: "ChatGPT Plus"))
         #expect(transcript.entries.isEmpty)
-        transcript.applyStatus(.weeklyUsage(0.25))
-        #expect(transcript.status.weeklyUsage == 0.25)
+        let weekly = BackendWeeklyUsage(fraction: 0.25, resetsAt: Date(timeIntervalSince1970: 1_800_000_000))
+        transcript.applyStatus(.weeklyUsage(weekly))
+        #expect(transcript.status.weeklyUsage == weekly)
+        transcript.applyStatus(.account(.signedOut, invalidatesUsage: true))
+        #expect(transcript.status.weeklyUsage == nil)
     }
 
     @Test func preservesTheFullFrameAndRendersUnknownEvents() throws {

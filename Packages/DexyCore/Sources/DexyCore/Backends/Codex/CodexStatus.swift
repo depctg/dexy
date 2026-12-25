@@ -22,7 +22,7 @@ extension CodexBackend {
         try? await connection.request("account/read", params: Empty(), as: AccountReply.self).status
     }
 
-    public func weeklyUsage(for account: BackendAccount) async -> Double? {
+    public func weeklyUsage(for account: BackendAccount) async -> BackendWeeklyUsage? {
         guard case let .authenticated(method, _, _) = account, ["chatgpt", "chatgptAuthTokens"].contains(method) else { return nil }
         let limits = try? await connection.request("account/rateLimits/read", params: Empty(), as: LimitsReply.self)
         return limits?.weeklyUsage
@@ -52,7 +52,7 @@ extension CodexBackend {
         let rateLimits: CodexRateLimits
         let rateLimitsByLimitId: [String: CodexRateLimits]?
 
-        var weeklyUsage: Double? {
+        var weeklyUsage: BackendWeeklyUsage? {
             if let codex = rateLimitsByLimitId?["codex"] { return codex.weeklyUsage }
             return rateLimits.isDefaultBucket ? rateLimits.weeklyUsage : nil
         }
@@ -158,6 +158,7 @@ private struct CodexRateLimits: Decodable {
     struct Window: Decodable {
         let usedPercent: Double
         let windowDurationMins: Int?
+        let resetsAt: Int?
     }
 
     let limitId: String?
@@ -166,10 +167,11 @@ private struct CodexRateLimits: Decodable {
 
     var isDefaultBucket: Bool { limitId == nil || limitId == "codex" }
 
-    var weeklyUsage: Double? {
-        guard let percent = [secondary, primary].compactMap({ $0 })
-            .first(where: { $0.windowDurationMins == 10_080 })?.usedPercent,
-              (0...100).contains(percent) else { return nil }
-        return percent / 100
+    var weeklyUsage: BackendWeeklyUsage? {
+        guard let window = [secondary, primary].compactMap({ $0 })
+            .first(where: { $0.windowDurationMins == 10_080 }),
+              window.usedPercent >= 0 else { return nil }
+        let reset = window.resetsAt.flatMap { $0 > 0 ? Date(timeIntervalSince1970: Double($0)) : nil }
+        return BackendWeeklyUsage(fraction: window.usedPercent / 100, resetsAt: reset)
     }
 }

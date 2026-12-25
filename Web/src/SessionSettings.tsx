@@ -25,8 +25,14 @@ const percent = (n?: number) => (n == null ? "—" : Math.round(n * 100) + "%")
 const level = (value?: string) =>
   value === "xhigh" ? "Extra high" : value ? value[0].toUpperCase() + value.slice(1) : ""
 
+function weeklyReset(s: Session) {
+  if (!s.weeklyReset) return
+  return new Date(s.weeklyReset * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })
+}
+
 function WeeklyUsage({ s }: { s: Session }) {
   const used = percent(s.weekly)
+  const reset = weeklyReset(s)
   return (
     <Popover
       className="weekly"
@@ -59,6 +65,7 @@ function WeeklyUsage({ s }: { s: Session }) {
         <>
           <strong>Weekly limit</strong>
           <p>{s.weekly == null ? "Usage unavailable" : used + " used"}</p>
+          {reset && <p>Resets {reset}</p>}
           <small>Context used · {percent(s.context)}</small>
         </>
       )}
@@ -382,6 +389,7 @@ function Controls({ s, close, section }: { s: Session; close: () => void; sectio
       </Dialog>
     )
   }
+  const reset = weeklyReset(s)
   return (
     <Dialog title="Session settings" className="grouped-sheet" close={close}>
       <fieldset className="settings" disabled={!s.idle || busy}>
@@ -485,6 +493,7 @@ function Controls({ s, close, section }: { s: Session; close: () => void; sectio
           Provider: s.provider,
           "Context used": percent(s.context),
           "Weekly usage": percent(s.weekly),
+          ...(reset && { "Weekly reset": reset }),
         }}
       />
     </Dialog>

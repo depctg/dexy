@@ -466,7 +466,7 @@ struct CodexTranscript: SessionPlugin {
             if let access { status.access = access }
             if let interactionMode { status.interactionMode = interactionMode }
             plugin.workingDirectory = path
-        case let .weeklyUsage(fraction): status.weeklyUsage = fraction
+        case let .weeklyUsage(usage): status.weeklyUsage = usage
         case let .contextUsage(fraction): status.contextUsage = fraction
         case let .account(account, invalidatesUsage):
             status.account = Self.accountLabel(account)

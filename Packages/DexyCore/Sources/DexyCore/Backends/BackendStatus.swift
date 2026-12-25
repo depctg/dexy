@@ -1,8 +1,20 @@
+import Foundation
+
+public struct BackendWeeklyUsage: Sendable, Equatable {
+    public let fraction: Double
+    public let resetsAt: Date?
+
+    public init(fraction: Double, resetsAt: Date? = nil) {
+        self.fraction = fraction
+        self.resetsAt = resetsAt
+    }
+}
+
 public enum BackendStatusUpdate: Sendable, Equatable {
     case goal(BackendGoal?)
     case settings(workingDirectory: String?, reasoningLevel: String?, model: String? = nil, modelProvider: String? = nil,
                   access: BackendSessionAccess? = nil, interactionMode: BackendInteractionMode? = nil)
-    case weeklyUsage(Double?)
+    case weeklyUsage(BackendWeeklyUsage)
     case contextUsage(Double?)
     case account(BackendAccount, invalidatesUsage: Bool = false)
 }
