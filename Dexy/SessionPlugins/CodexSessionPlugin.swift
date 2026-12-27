@@ -11,6 +11,9 @@ struct CodexSessionPlugin {
         switch message.method {
         case "item/started", "item/completed":
             if let item = params["item"] as? [String: Any] {
+                if item.string("type") == "webSearch" {
+                    return webActivity(item, running: message.method == "item/started")
+                }
                 if let rendered = interpretItem(item) { return rendered }
                 if let type = item["type"] as? String {
                     return .unsupported(type: "\(message.type) · \(type)", payload: message.readablePayload)

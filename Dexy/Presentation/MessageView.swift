@@ -33,6 +33,8 @@ struct MessageView: View {
                     Text("No output").font(.caption).foregroundStyle(.secondary)
                 }
             }
+        case let .web(actions):
+            webActivity(actions)
         case let .fileEdits(batches):
             fileEdits(batches)
         case let .turnInterrupted(interruption):
@@ -186,6 +188,19 @@ struct MessageView: View {
 
     private func code(_ text: String, style: TranscriptCode.Style = .plain) -> some View {
         TranscriptCode(text: text, style: style).equatable()
+    }
+
+    private func webActivity(_ actions: [WebActivity]) -> some View {
+        var seen = Set<String>()
+        let sites = actions.flatMap(\.sites).filter { seen.insert($0).inserted }
+        let status = actions.first { $0.status != .completed }?.status ?? .completed
+        return activityRow("\(actions.count)", icon: "globe", tint: .blue, status: status,
+                           summary: sites.isEmpty ? actions.first?.summary : sites.joined(separator: ", ")) {
+            ForEach(actions) { action in
+                Text(action.title).font(.subheadline.weight(.semibold))
+                if let summary = action.summary { Text(summary).textSelection(.enabled) }
+            }
+        }
     }
 
     private func activityRow<Content: View>(_ title: String, icon: String, tint: Color, status: ActivityStatus,
@@ -518,7 +533,6 @@ private extension ActivityDetail.Kind {
         case .file: "doc.text"
         case .tool: "wrench.and.screwdriver"
         case .agent: "person.2"
-        case .search: "magnifyingglass"
         case .image: "photo"
         case .hook: "arrow.triangle.branch"
         case .review: "checkmark.shield"
@@ -528,7 +542,7 @@ private extension ActivityDetail.Kind {
 
     var tint: Color {
         switch self {
-        case .file, .search: .blue
+        case .file: .blue
         case .tool, .hook: .teal
         case .agent, .image: .indigo
         case .review: .orange

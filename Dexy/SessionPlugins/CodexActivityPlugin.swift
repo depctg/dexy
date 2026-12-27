@@ -24,14 +24,6 @@ extension CodexSessionPlugin {
                           output: toolOutput(item["contentItems"]))
         case "collabAgentToolCall", "subAgentActivity":
             return agentActivity(item)
-        case "webSearch":
-            let action = item["action"] as? [String: Any] ?? [:]
-            let title = switch action.string("type") {
-            case "openPage": "Opened web page"
-            case "findInPage": "Searched web page"
-            default: "Web search"
-            }
-            return detail(.search, title, summary: item.string("query") ?? action.string("url") ?? action.string("pattern"))
         case "imageView":
             let preview = item.string("path").flatMap(imagePreview)
             return detail(.image, "Viewed image", summary: preview == nil ? item.string("path") : nil,
@@ -54,6 +46,37 @@ extension CodexSessionPlugin {
         default:
             return nil
         }
+    }
+
+    func webActivity(_ item: [String: Any], running: Bool) -> AppMessage {
+        let action = item["action"] as? [String: Any] ?? [:]
+        let url = action.string("url")
+        let title: String
+        let fields: [String]
+        switch action.string("type") {
+        case "openPage":
+            title = "Open page"
+            fields = [url].compactMap { $0 }
+        case "findInPage":
+            title = "Find in page"
+            fields = [url, action.string("pattern")].compactMap { $0 }
+        default:
+            title = "Search"
+            let queries = (action["queries"] as? [String] ?? []).filter { !$0.isEmpty }
+            fields = queries.isEmpty ? [action.string("query")].compactMap { $0 } : queries
+        }
+        let summary = fields.isEmpty ? item.string("query") : fields.joined(separator: "\n")
+        // A query can mention unrelated domains. Only label explicit web URLs.
+        let results = item["results"] as? [Any] ?? []
+        let links = [url].compactMap { $0 } + results.compactMap { ($0 as? [String: Any])?.string("url") }
+        var seen = Set<String>()
+        let sites = links.compactMap { link -> String? in
+            guard let address = URL(string: link), let scheme = address.scheme?.lowercased(),
+                  scheme == "https" || scheme == "http", let host = address.host?.lowercased(),
+                  !host.isEmpty, seen.insert(host).inserted else { return nil }
+            return host
+        }
+        return .web([.init(title: title, summary: summary, sites: sites, status: running ? .running : .completed)])
     }
 
     private func agentActivity(_ item: [String: Any]) -> AppMessage? {

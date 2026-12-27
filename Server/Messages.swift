@@ -50,6 +50,13 @@ extension AppMessage {
         case let .run(run):
             return ["kind": "run", "command": run.command, "summary": run.summary, "status": String(describing: run.status),
                     "output": run.output as Any, "exit": run.exitCode as Any]
+        case let .web(actions):
+            let details = actions.map { action -> Object in
+                ["id": action.id, "title": action.title, "summary": action.summary as Any, "sites": action.sites,
+                 "status": action.status.rawValue]
+            }
+            return ["kind": "detail", "category": "search", "title": "Web search",
+                    "summary": actions.first?.summary as Any, "actions": details]
         case let .fileEdits(batches):
             let files = batches.map { batch -> Object in
                 let changes = batch.changes.map { file -> Object in
