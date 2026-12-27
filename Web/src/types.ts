@@ -128,7 +128,7 @@ type Results = {
   models: { items: Model[]; error?: string }
   profiles: { items: Profile[] }
   earlier: { advanced?: boolean }
-  output: { outputs: Record<string, string> }
+  output: { outputs: Record<string, string>; split?: false } | { split: true }
   send: { accepted?: boolean; section?: string }
   fork: { id: string }
   preview: FileRef
@@ -154,7 +154,7 @@ export type Call = <K extends Operation>(
   fields?: Record<string, unknown>,
 ) => Promise<K extends keyof Results ? Results[K] : unknown>
 export type Update =
-  | { event: "sessions"; target: string; unavailable?: boolean }
+  | { event: "sessions"; target: string; unavailable?: boolean; deleted?: string }
   | { event: "state"; view: number; reset?: boolean; state: Session; at: number; remove: number; rows: Row[] }
   | { event: "finished"; view: number; turn: string; status: string }
 export const isRunningAgent = (agent: Agent) => agent.status === "running"

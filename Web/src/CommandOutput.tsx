@@ -9,15 +9,21 @@ export function useCommandOutput(rows: Row[], query: string, restoring: boolean)
   const [values, setValues] = useState(new Map<string, string | null>())
   const pending = useRef(new Set<string>())
   const load = useCallback(
-    async (keys: string[]) => {
+    async function load(keys: string[]): Promise<void> {
       const batch = keys.filter((key) => !pending.current.has(key))
       if (!batch.length || restoring) return
       batch.forEach((key) => pending.current.add(key))
       const result = await call("output", { keys: batch }).catch(() => null)
       batch.forEach((key) => pending.current.delete(key))
+      if (result?.split && batch.length > 1) {
+        const half = Math.floor(batch.length / 2)
+        await load(batch.slice(0, half))
+        await load(batch.slice(half))
+        return
+      }
       setValues((old) => {
         const next = new Map(old)
-        for (const key of batch) next.set(key, result?.outputs[key] ?? null)
+        for (const key of batch) next.set(key, result?.split ? null : result?.outputs[key] ?? null)
         return next
       })
     },

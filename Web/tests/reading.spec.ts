@@ -166,12 +166,14 @@ test("reading progress follows a chat across switches and reloads until reaching
   })
   await atEnd("South shared")
   await page.reload()
-  await open("North shared")
+  await whileOpening("North shared", restored)
+  await expect(scroll.locator(".transcript[inert]")).toHaveCount(0)
   await restored()
   await button("Jump to latest").click()
   await expect(button("Jump to latest")).toBeHidden()
   await open("North other")
   await atEnd("North other")
+  await page.reload()
   // At the end we keep only the recent messages and follow the live tail.
   total++
   await whileOpening("North shared", async () => {

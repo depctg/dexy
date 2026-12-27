@@ -21,6 +21,7 @@ test("Home merges independent server lists and routes identical chat IDs to thei
       if (op === "select") server = target
       if (op === "list") {
         if (server === "Remote" && home) remoteList = ws
+        if (server === "Studio" && !home) requests.push("Studio/list")
         if (server === "Remote" && offline) return ws.send(JSON.stringify({ id, error: "Unavailable" }))
         const common = { id: "shared", directory: "/project", status: "idle" }
         if (archived) return reply({ items: [{ ...common, title: "Archive", time: 1 }] })
@@ -102,6 +103,7 @@ test("Home merges independent server lists and routes identical chat IDs to thei
   expect(openCount()).toBe(1)
   await active.close()
   await expect.poll(openCount).toBe(2)
+  expect(requests).not.toContain("Studio/list")
   await expect(draft).toHaveValue("Stay on Studio")
   await sidebar()
   await expect(rows).toHaveCount(32)

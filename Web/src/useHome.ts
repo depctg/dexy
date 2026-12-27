@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react"
+import { forgetReading, readingKey } from "./readingCache"
 import { Connection } from "./connection"
 import type { Target, Thread } from "./types"
 
@@ -8,6 +9,8 @@ type Source = {
   history: Page
   archives: Page
   online?: boolean
+  version?: string
+  diagnostic?: string
   loading?: boolean
   client?: Connection
   request: (refresh: boolean) => void
@@ -19,6 +22,7 @@ type Snapshot = {
   available: Target[]
   unavailable: Target[]
   listing: boolean
+  info: Map<string, Pick<Source, "online" | "version" | "diagnostic">>
 }
 const empty: Snapshot = {
   history: { items: [] },
@@ -26,6 +30,7 @@ const empty: Snapshot = {
   available: [],
   unavailable: [],
   listing: false,
+  info: new Map(),
 }
 const pageSize = 30
 
@@ -75,6 +80,8 @@ function observe(target: Target, limits: { history: number; archives: number }, 
             timer = window.setTimeout(() => disconnected(client), 20000)
             const page = await client.call("list", { archived, cursor, home: true })
             if (source.client !== client) return
+            source.version = page.version
+            source.diagnostic = page.diagnostic
             for (const item of page.items)
               rows.set(item.id, {
                 ...item,
@@ -116,6 +123,7 @@ function observe(target: Target, limits: { history: number; archives: number }, 
     const client = new Connection(
       (event) => {
         if (source.client !== client || event.event !== "sessions" || event.target !== target.id) return
+        if (event.deleted) forgetReading(readingKey(target.id, event.deleted))
         if (event.unavailable) disconnected(client)
         else source.request(true)
       },
@@ -139,7 +147,7 @@ function observe(target: Target, limits: { history: number; archives: number }, 
   return source
 }
 
-export function useHome(targets: Target[], enabled: boolean) {
+export function useHome(targets: Target[], enabled: boolean, selected?: string) {
   const [snapshot, setSnapshot] = useState(empty)
   const sources = useRef<Source[]>([])
   const limits = useRef({ history: pageSize, archives: 0 })
@@ -166,6 +174,7 @@ export function useHome(targets: Target[], enabled: boolean) {
       }
       setSnapshot({
         history: merge("history"),
+        info: new Map(servers.map(({ target, online, version, diagnostic }) => [target.id, { online, version, diagnostic }])),
         archives: merge("archives"),
         available: online.map((s) => s.target),
         unavailable: servers.filter((s) => s.online === false).map((s) => s.target),
@@ -195,5 +204,6 @@ export function useHome(targets: Target[], enabled: boolean) {
     await client.call(op, { thread: thread.id, value })
     if (source.client === client) source.request(true)
   }
-  return { ...snapshot, load, refresh: () => load(), refreshProjects, act }
+  const server = selected ? snapshot.info.get(selected) : undefined
+  return { ...snapshot, server, load, refresh: () => load(), refreshProjects, act }
 }

@@ -45,7 +45,8 @@ export function useChat() {
   const [home, setHome] = useState<boolean>(
     () => resumeUpdate?.home ?? localStorage.getItem(homePreference) === "true",
   )
-  const combined = useHome(targets, home)
+  const combined = useHome(targets, home, target?.id)
+  const homeActive = useRef(home)
   const [lost, setLost] = useState<"offline" | "sign-in" | null>(navigator.onLine ? null : "offline")
   const [ready, setReady] = useState(false),
     [version, setVersion] = useState(""),
@@ -181,7 +182,9 @@ export function useChat() {
   const reading = useMemo(
     () =>
       target && thread && !session?.deleted
-        ? readingFor(readingKey(target.id, thread), shown, !!preview, () => setPreview(undefined))
+        ? readingFor(readingKey(target.id, thread), shown, !!preview, () => {
+            if (latest.current?.connected) setPreview(undefined)
+          })
         : undefined,
     [target, thread, shown, preview, session?.deleted],
   )
@@ -300,6 +303,9 @@ export function useChat() {
   }, [])
 
   const refreshLists = useCallback(() => {
+    // Home already observes this server. A duplicate thread list here
+    // would queue ahead of the next send or history read on the chat socket.
+    if (homeActive.current) return
     const state = lists.current
     if (state.pending) state.refresh = true
     else {
@@ -390,6 +396,7 @@ export function useChat() {
     call("retry").catch((e) => setError(e.message))
   }
   function switchTo(next?: Target) {
+    homeActive.current = !next
     setHome(!next)
     if (!next) {
       localStorage.setItem(homePreference, "true")
@@ -398,6 +405,7 @@ export function useChat() {
     localStorage.removeItem(homePreference)
     localStorage.setItem(preferredServer, next.id)
     if (next.id !== activeServer.current) changeServer(next)
+    else if (home && ready) refreshLists()
   }
   useEffect(() => {
     const events = new AbortController()
@@ -420,6 +428,7 @@ export function useChat() {
           if (connection.current !== client) return
           if (packet.event === "sessions") {
             if (packet.target !== activeServer.current) return
+            if (packet.deleted) forgetReading(readingKey(packet.target, packet.deleted))
             refreshLists()
             return
           }
@@ -668,12 +677,12 @@ export function useChat() {
     reloadForUpdate,
     reconnect,
     ready,
-    online,
+    online: home ? combined.server?.online : online,
     lost,
     error,
     setError,
-    version,
-    diagnostic,
+    version: home ? combined.server?.version : version,
+    diagnostic: home ? combined.server?.diagnostic : diagnostic,
     session,
     selectedThread: selection.current.thread,
     selectedTitle: selection.current.title,
