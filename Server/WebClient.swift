@@ -9,7 +9,7 @@ private struct Action: Decodable {
     let op: String
     let target: UUID?
     let thread, title, cursor, value, key, choice, forkSource: String?
-    let archived, fold, temporary: Bool?
+    let archived, fold, temporary, home: Bool?
     let revision: UUID?
     let answers: [String: String]?
     let images: [Data]?
@@ -100,16 +100,21 @@ final class WebClient {
         listBackend = nil
     }
 
-    private func listConnection() async throws -> any AgentBackend {
+    private func listConnection(home: Bool) async throws -> any AgentBackend {
         if let listBackend { return listBackend }
         let connection = try await store.connect(to: store.server)
         listBackend = connection
         listWatcher = Task { [store, weak self] in
-            await store.observeSessions(on: store.server, startingWith: connection) { backend in
+            await store.observeSessions(on: store.server, startingWith: connection, reconnect: !home) { backend in
                 guard !Task.isCancelled, let self, self.store === store else { return }
                 self.listBackend = backend
                 self.send(["event": "sessions", "target": store.server.id.uuidString])
             }
+            // Home owns a dedicated list socket per assignment. Let the browser
+            // remove its stale rows and own the single retry loop for that socket.
+            guard home, !Task.isCancelled, let self, self.store === store else { return }
+            self.listBackend = nil
+            self.send(["event": "sessions", "target": store.server.id.uuidString, "unavailable": true])
         }
         return connection
     }
@@ -173,7 +178,7 @@ final class WebClient {
             store = backend
         case "list":
             let query = BackendSessionQuery(cursor: action.cursor, archived: action.archived == true)
-            let backend = try await listConnection()
+            let backend = try await listConnection(home: action.home == true)
             let page = try await backend.listSessions(query)
             let version = backend.serverVersion
             let canRename = backend.capabilities.contains(.renameSessions)

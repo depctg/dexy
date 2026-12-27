@@ -7,6 +7,7 @@ import Foundation
 @MainActor
 extension SessionEnvironment {
     func observeSessions(on target: TargetServer, startingWith initial: any AgentBackend,
+                         reconnect: Bool = true,
                          refresh: (any AgentBackend) async -> Void) async {
         var backend = initial
         while true {
@@ -36,6 +37,7 @@ extension SessionEnvironment {
             }
             reader.cancel()
             await backend.close()
+            guard reconnect else { return }
             var delay = 1
             while true {
                 do { try await Task.sleep(for: .seconds(delay)) } catch { return }

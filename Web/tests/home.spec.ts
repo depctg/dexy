@@ -9,16 +9,18 @@ test("Home merges independent server lists and routes identical chat IDs to thei
   const targets = ["Workspace", "Studio", "Remote"].map((name) => ({ id: name, name }))
   const requests: string[] = []
   let active!: WebSocketRoute
+  let remoteList!: WebSocketRoute
   let offline = true
   let studioTitle = "Shared"
   await page.routeWebSocket("**/ws", (ws) => {
     let server = "Workspace"
     ws.onMessage((raw) => {
-      const { id, op, target, thread, view, archived, cursor, value } = JSON.parse(String(raw))
+      const { id, op, target, thread, view, archived, cursor, value, home } = JSON.parse(String(raw))
       const reply = (result = {}) => ws.send(JSON.stringify({ id, result }))
       if (op === "targets") return reply({ items: targets })
       if (op === "select") server = target
       if (op === "list") {
+        if (server === "Remote" && home) remoteList = ws
         if (server === "Remote" && offline) return ws.send(JSON.stringify({ id, error: "Unavailable" }))
         const common = { id: "shared", directory: "/project", status: "idle" }
         if (archived) return reply({ items: [{ ...common, title: "Archive", time: 1 }] })
@@ -115,6 +117,19 @@ test("Home merges independent server lists and routes identical chat IDs to thei
   offline = false
   await sidebar()
   await expect(menu).toContainText("3 of 3 online")
+  // Only the upstream list socket was lost. The active Roxy chat stays connected.
+  const remoteRows = rows.filter({ hasText: "Recovered" })
+  await expect(remoteRows).toHaveCount(1)
+  offline = true
+  remoteList.send(JSON.stringify({ event: "sessions", target: "Remote", unavailable: true }))
+  await expect(menu).toContainText("2 of 3 online")
+  await expect(remoteRows).toHaveCount(0)
+  await button("New chat").click()
+  await expect(page.getByRole("button", { name: /Remote/ })).toBeDisabled()
+  await button("Close").click()
+  offline = false
+  await expect(menu).toContainText("3 of 3 online")
+  await expect(remoteRows).toHaveCount(1)
   await page.reload()
   await sidebar()
   await expect(menu).toContainText("Home")

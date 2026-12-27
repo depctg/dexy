@@ -73,7 +73,7 @@ function observe(target: Target, limits: { history: number; archives: number }, 
           do {
             clearTimeout(timer)
             timer = window.setTimeout(() => disconnected(client), 20000)
-            const page = await client.call("list", { archived, cursor })
+            const page = await client.call("list", { archived, cursor, home: true })
             if (source.client !== client) return
             for (const item of page.items)
               rows.set(item.id, {
@@ -115,8 +115,9 @@ function observe(target: Target, limits: { history: number; archives: number }, 
     selected = false
     const client = new Connection(
       (event) => {
-        if (source.client === client && event.event === "sessions" && event.target === target.id)
-          source.request(true)
+        if (source.client !== client || event.event !== "sessions" || event.target !== target.id) return
+        if (event.unavailable) disconnected(client)
+        else source.request(true)
       },
       async () => {
         try {
