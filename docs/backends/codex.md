@@ -8,7 +8,7 @@ The transport creates its ephemeral system-proxy URL session on first use and sh
 
 ## Browser sessions
 
-The Swift web executable runs the same `LiveSession` and plugin projection as the native app. A browser connects to `/ws` and requests Dexy operations such as `open`, `send`, `stop` and `preview`. Only the Swift backend speaks app-server. Each browser connection owns a session and a list connection to its selected server. History and files use short-lived readers. Disconnecting cancels the session and the list observer.
+The Swift web executable runs the same `LiveSession` and plugin projection as the native app. A browser connects to `/ws` and requests Dexy operations such as `open`, `send`, `stop` and `preview`. Only the Swift backend speaks app-server. Each browser connection can own a session and a list connection to its selected server. Roxy’s Home view uses a separate list-only connection for each assigned server. A slow or unavailable server can reconnect independently while the others continue to show sessions. History and files use short-lived readers. Disconnecting cancels the session and the list observer.
 
 For multiple app-server processes, set each process’s `CODEX_HOME` to its own Codex configuration and login directory. The [web host](../web.md#compose-with-local-codex-servers) can read each server’s capability token from the same file supplied to `codex app-server --ws-token-file`. The browser remembers only the selected assignment ID.
 
@@ -35,7 +35,7 @@ Dexy creates sessions with `thread/start` and opens existing sessions with `thre
 
 Codex CLI 0.180.0 broadcasts `thread/started`, `thread/status/changed`, `thread/readState/changed`, `thread/name/updated`, `thread/archived`, `thread/unarchived` and `thread/deleted` across connections to one app-server. The start event uses `thread.id` while the other events use `threadId`. A list connection can see status changes without receiving turn details. A new thread can start before it appears in `thread/list`.
 
-The native browser observes each visible target while foregrounded. Roxy observes the selected target independently of its open chat. Lifecycle events, including `thread/closed` and `thread/reverted`, trigger a coalesced refresh of loaded pages from the server, preserving server order and filtering. Reconnecting reloads the list to recover missed changes. A focused session follows its own name changes and becomes read-only when another client archives or deletes it. Any unsent draft stays available to copy, with its attachments visible.
+The native browser observes each visible target while foregrounded. Roxy observes the selected target independently of its open chat. Home follows each server’s own cursor, merges sessions by update time and identifies each chat by both server and thread ID. Session actions always go to the originating server. Lifecycle events, including `thread/closed` and `thread/reverted`, trigger a coalesced refresh of loaded pages from the server, preserving server order and filtering. Reconnecting reloads the list to recover missed changes. A focused session follows its own name changes and becomes read-only when another client archives or deletes it. Any unsent draft stays available to copy, with its attachments visible.
 
 Rename in Chat options, the native swipe action and `/rename` use `thread/name/set` with `threadId` and `name`. The corresponding notification reports the new name as `threadName`. When the name is cleared, the session title falls back to its preview.
 
