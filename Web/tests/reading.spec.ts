@@ -132,3 +132,34 @@ test("reading progress follows a chat across switches and reloads until reaching
   await open("North shared")
   await atEnd("North shared")
 })
+
+test("a live message remains anchored when reopened from saved history", async ({ page, isMobile }) => {
+  if (isMobile)
+    await page.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true }))
+  const button = (name: string) => page.getByRole("button", { name, exact: true })
+  const sidebar = async () => {
+    if (isMobile) await button("Open sidebar").click()
+  }
+  await page.goto("/")
+  const title = "Read " + Date.now()
+  await page.getByLabel("Message", { exact: true }).fill(title + "\n" + "older content\n".repeat(80))
+  await button("Send").click()
+  await expect(page.locator(".final")).toBeVisible()
+  const anchor = page.locator("article.user")
+  const offset = () =>
+    anchor.evaluate(
+      (el) => el.getBoundingClientRect().top - el.closest(".scroll")!.getBoundingClientRect().top,
+    )
+  await anchor.evaluate((el) => {
+    const box = el.closest(".scroll")!
+    box.scrollTop += el.getBoundingClientRect().top - box.getBoundingClientRect().top + 85
+  })
+  await expect(button("Jump to latest")).toBeVisible()
+  await sidebar()
+  await button("New chat").click()
+  await expect(page.locator(".final")).toHaveCount(0)
+  await sidebar()
+  await page.locator("nav .thread").filter({ hasText: title }).locator("button").first().click()
+  await expect(page.locator(".transcript:not([inert]) article.user")).toBeVisible()
+  await expect.poll(async () => Math.abs((await offset()) + 85)).toBeLessThan(2)
+})
