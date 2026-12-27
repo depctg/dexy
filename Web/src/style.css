@@ -519,6 +519,13 @@ summary:hover,
 details[open] > summary > svg:last-child {
   transform: rotate(90deg);
 }
+.web-actions {
+  margin: 0;
+  padding-left: 1.5em;
+}
+.web-actions li + li {
+  margin-top: 8px;
+}
 .run-status {
   flex: none;
   white-space: nowrap;

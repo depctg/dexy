@@ -219,6 +219,41 @@ function Interaction({ m }: { m: Extract<Message, { kind: "approval" | "input" }
   )
 }
 
+function WebActivity({ m }: { m: Extract<Message, { kind: "detail" }> }) {
+  // Older snapshots have a single search detail without the actions array.
+  const actions = m.actions ?? [{ title: m.title, summary: m.summary, status: m.status, sites: [] }]
+  const sites = [...new Set(actions.flatMap((a) => a.sites))]
+  const preview = sites.join(", ") || actions.find((a) => a.summary)?.summary
+  return (
+    <Disclosure
+      label={
+        <>
+          <Globe size={16} role="img" aria-label="Web activity" />
+          <span className="activity-label truncate">
+            {actions.length}
+            {preview && " · " + preview}
+          </span>
+          {m.status && m.status !== "completed" && <small className="run-status">{m.status}</small>}
+        </>
+      }
+    >
+      <ol className="web-actions">
+        {actions.map((action, i) => (
+          <li key={i}>
+            <strong>{action.title}</strong> {action.status && <small>{action.status}</small>}
+            {action.summary?.split("\n").map((line, j) => (
+              <div key={j}>
+                {/^https:\/\/\S+$/i.test(line) ? <Link url={line}>{line}</Link> : line}
+              </div>
+            ))}
+            <small>{action.sites.filter((site) => !action.summary?.includes(site)).join(", ")}</small>
+          </li>
+        ))}
+      </ol>
+    </Disclosure>
+  )
+}
+
 function ImageActivity({ file, title }: { file: FileRef; title: string }) {
   const { preview } = useContext(Actions)
   return (
@@ -373,6 +408,7 @@ function Block({ m }: { m: Message }): ReactNode {
         </Disclosure>
       )
     case "detail":
+      if (m.category === "search") return <WebActivity m={m} />
       if (m.category === "image" && m.body?.kind === "preview")
         return <ImageActivity file={m.body} title={m.title} />
       if (m.category === "agent") {

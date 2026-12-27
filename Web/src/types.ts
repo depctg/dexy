@@ -96,6 +96,7 @@ export type Message =
       title: string
       category: string
       agentIDs?: string[]
+      actions?: { title: string; summary?: string; sites: string[]; status?: string }[]
       summary?: string
       status?: string
       body?: Message
@@ -179,6 +180,8 @@ export function messageText(m: Message, output?: (key: string) => string): strin
     case "activities":
       return m.rows.map((r) => messageText(r.message, output)).join("\n")
     case "detail":
+      if (m.actions)
+        return [m.title, ...m.actions.flatMap((a) => [a.title, a.status, a.summary, ...a.sites])].join("\n")
       return [m.title, m.status, m.summary, m.body && messageText(m.body, output)].join("\n")
     case "run":
       return [m.command, m.output ?? (m.outputKey && output?.(m.outputKey)), m.status].join("\n")
