@@ -553,11 +553,13 @@ export function Transcript({
   const match = hits[index % hits.length]
   function trackScroll(el: HTMLElement) {
     if (revealing.current || !el.clientHeight || !rows.length) return
+    const wasAtEnd = end.current
     end.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60
     setAway(!end.current)
     if (!progress || document.hidden) return
-    if (end.current) progress.save()
-    else {
+    if (end.current) {
+      if (!wasAtEnd) progress.save()
+    } else {
       const position = visiblePosition(el)
       if (position) progress.save(position)
     }
@@ -571,7 +573,9 @@ export function Transcript({
     const item = el.querySelector<HTMLElement>(`article[data-row-id="${CSS.escape(saved.id)}"]`)
     if (!item) {
       if (!progress.restoring) {
-        progress.save()
+        // A stalled or failed page may still contain this bookmark. Keep
+        // it for the next attempt unless the whole history was exhausted.
+        if (!earlier) progress.save()
         end.current = true
         el.scrollTop = el.scrollHeight
         setAway(false)

@@ -60,7 +60,7 @@ export function useChat() {
     const thread = selection.current.thread
     return thread ? savedReading(readingKey(initialServer, thread)) : undefined
   })
-  const requested = useRef<{ first: string; count: number } | undefined>(undefined)
+  const requested = useRef<{ first: string; length: number } | undefined>(undefined)
   const view = useRef(0),
     depth = useRef(0)
   // New thread settings are only durable once a turn has started.
@@ -133,19 +133,16 @@ export function useChat() {
   // arrive. Page to the prior boundary, one confirmed prepend at a time.
   useEffect(() => {
     if (!preview || generation !== view.current || !session?.connected || session.loadingEarlier) return
-    // Missing or rolled-back history must not cause an unlimited scan.
-    if (
-      !session.earlier ||
-      rows.some((row) => row.id === preview.first) ||
-      session.notice ||
-      (requested.current?.count ?? 0) >= preview.depth + 30
-    ) {
+    if (!session.earlier || rows.some((row) => row.id === preview.first) || session.notice) {
       setPreview(undefined)
       return
     }
+    // A long live chat can span many pages without an explicit history load.
+    // Only a growing prefix advances restoration. Appends don't count.
     const first = rows[0]?.id ?? ""
-    if (requested.current?.first === first) return
-    const request = { first, count: (requested.current?.count ?? 0) + 1 }
+    const previous = requested.current
+    if (previous && (previous.first === first || rows.length <= previous.length)) return
+    const request = { first, length: rows.length }
     requested.current = request
     const client = connection.current
     function finish(error?: Error) {
@@ -162,10 +159,7 @@ export function useChat() {
   const shown = preview?.rows ?? rows
   const thread = session?.id ?? selection.current.thread
   const reading = useMemo(
-    () =>
-      target && thread
-        ? readingFor(readingKey(target.id, thread), shown, !!preview, depth.current)
-        : undefined,
+    () => (target && thread ? readingFor(readingKey(target.id, thread), shown, !!preview) : undefined),
     [target, thread, shown, preview],
   )
   const load = useCallback(async function load(archived = false, cursor?: string, refresh = false) {

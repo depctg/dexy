@@ -8,7 +8,7 @@ export type Reading = {
   save: (position?: Position) => void
 }
 
-type Bookmark = { position: Position; first: string; depth: number }
+type Bookmark = { position: Position; first: string }
 
 export const readingKey = (target: string, thread: string) =>
   "roxy.reading." + JSON.stringify([target, thread])
@@ -87,8 +87,6 @@ function bookmark(key: string): Bookmark | undefined {
     const mark: Bookmark = JSON.parse(localStorage.getItem(key) || "null")
     if (
       typeof mark?.first === "string" &&
-      Number.isSafeInteger(mark.depth) &&
-      mark.depth >= 0 &&
       typeof mark.position?.id === "string" &&
       Number.isFinite(mark.position.offset) &&
       (mark.position.open === undefined ||
@@ -111,7 +109,7 @@ export function savedReading(key: string) {
   return { ...mark, rows: entry?.rows ?? [] }
 }
 
-export function readingFor(key: string, rows: Row[], restoring: boolean, depth: number): Reading {
+export function readingFor(key: string, rows: Row[], restoring: boolean): Reading {
   let mark = bookmark(key)
   return {
     key,
@@ -127,7 +125,7 @@ export function readingFor(key: string, rows: Row[], restoring: boolean, depth: 
       }
       if (!rows.length) return
       cache(key, rows)
-      mark = { first: rows[0].id, depth: restoring && mark ? mark.depth : depth, position }
+      mark = { first: rows[0].id, position }
       pending.set(key, mark)
       if (!timer) timer = window.setTimeout(flush, 250)
     },

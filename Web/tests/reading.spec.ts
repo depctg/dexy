@@ -34,7 +34,9 @@ test("reading progress follows a chat across switches and reloads until reaching
       if (reset) view = request.view
       const title = thread ? server + " " + thread : "New chat"
       const end = reset ? (thread ? total : 0) : start
-      start = Math.max(0, end - 20)
+      // The host may return only one previous turn per request.
+      const size = !reset && total > 60 ? 1 : 20
+      start = Math.max(0, end - size)
       const rows = Array.from({ length: end - start }, (_, i) => ({
         id: String(start + i),
         role: "user",
@@ -108,16 +110,16 @@ test("reading progress follows a chat across switches and reloads until reaching
 
   await open("North other")
   await atEnd("North other")
-  // Show the loaded page before the server replies. Newer messages now put the
-  // original first row two pages back, even though we only loaded one page.
-  total += 20
+  // The saved position now requires more than 30 prepends. The previous
+  // number of Load earlier clicks doesn't predict the range to restore.
+  total += 40
   hold = true
   await open("North shared")
   await expect.poll(() => !!resume).toBe(true)
   await restored()
   hold = false
   resume!()
-  await expect(scroll.locator("article").last()).toContainText("North shared line 79")
+  await expect(scroll.locator("article").last()).toContainText("North shared line 99")
   await restored()
 
   await open("South shared")
