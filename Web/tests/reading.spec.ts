@@ -8,7 +8,7 @@ test("reading progress follows a chat across switches and reloads until reaching
     await page.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true }))
   const targets = ["North", "South"].map((name) => ({ name, id: name }))
   let total = 60
-  let hold = false
+  let hold = ""
   let resume: (() => void) | undefined
   await page.routeWebSocket("**/ws", (ws) => {
     let server = "North",
@@ -42,30 +42,34 @@ test("reading progress follows a chat across switches and reloads until reaching
         role: "user",
         message: { kind: "text", text: title + " line " + (start + i) },
       }))
-      const deliver = () => {
+      const delayed = reset && title === hold
+      const deliver = (connecting = false) => {
         ws.send(
           JSON.stringify({
             event: "state",
             view,
-            reset,
+            reset: delayed ? connecting : reset,
             at: 0,
             remove: 0,
-            rows,
+            rows: connecting ? [] : rows,
             state: {
               id: thread || "new",
               title,
-              earlier: start > 0,
-              connected: true,
-              idle: true,
+              earlier: !connecting && start > 0,
+              connecting,
+              connected: !connecting,
+              idle: !connecting,
               features: [],
               commands: [],
             },
           }),
         )
-        reply()
+        if (!connecting) reply()
       }
-      if (hold && reset && thread === "shared" && server === "North") resume = deliver
-      else deliver()
+      if (delayed) {
+        deliver(true)
+        resume = deliver
+      } else deliver()
     })
   })
   const button = (name: string) => page.getByRole("button", { name, exact: true })
@@ -75,6 +79,19 @@ test("reading progress follows a chat across switches and reloads until reaching
   const open = async (title: string) => {
     await sidebar()
     await page.locator("nav .thread").filter({ hasText: title }).locator("button").first().click()
+  }
+  const connecting = page.locator("footer .work").filter({ hasText: "Connecting" })
+  const whileOpening = async (title: string, check: () => Promise<void>) => {
+    hold = title
+    resume = undefined
+    await open(title)
+    await expect.poll(() => !!resume).toBe(true)
+    await expect(connecting).toBeVisible()
+    await expect(page.locator(".welcome")).toHaveCount(0)
+    await check()
+    hold = ""
+    resume!()
+    await expect(connecting).toBeHidden()
   }
   const scroll = page.locator(".scroll")
   const atEnd = async (title: string) => {
@@ -113,16 +130,15 @@ test("reading progress follows a chat across switches and reloads until reaching
   // The saved position now requires more than 30 prepends. The previous
   // number of Load earlier clicks doesn't predict the range to restore.
   total += 40
-  hold = true
-  await open("North shared")
-  await expect.poll(() => !!resume).toBe(true)
-  await restored()
-  hold = false
-  resume!()
+  await whileOpening("North shared", restored)
   await expect(scroll.locator("article").last()).toContainText("North shared line 99")
   await restored()
 
-  await open("South shared")
+  // A cold open on another server must not show the same-ID chat from North.
+  await whileOpening("South shared", async () => {
+    await expect(scroll.locator("article")).toHaveCount(0)
+    await expect(button("Send")).toBeDisabled()
+  })
   await atEnd("South shared")
   await page.reload()
   await open("North shared")
@@ -131,8 +147,21 @@ test("reading progress follows a chat across switches and reloads until reaching
   await expect(button("Jump to latest")).toBeHidden()
   await open("North other")
   await atEnd("North other")
-  await open("North shared")
+  // At the end we keep only the recent messages and follow the live tail.
+  total++
+  const message = page.getByLabel("Message", { exact: true })
+  await whileOpening("North shared", async () => {
+    const latest = scroll.locator(".transcript[inert] article").last()
+    await expect(latest).toContainText("North shared line 99")
+    await expect(latest).toBeInViewport()
+    await expect(scroll.getByText("North shared line 20")).toHaveCount(0)
+    await expect(scroll.getByText("North other", { exact: false })).toHaveCount(0)
+    await message.fill("Draft during reconnect")
+    await expect(button("Send")).toBeDisabled()
+  })
   await atEnd("North shared")
+  await expect(message).toHaveValue("Draft during reconnect")
+  await expect(button("Send")).toBeEnabled()
 })
 
 test("a live message remains anchored when reopened from saved history", async ({ page, isMobile }) => {
