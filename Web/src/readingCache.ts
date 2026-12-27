@@ -20,6 +20,7 @@ const recentRows = 32
 const sizes = new WeakMap<Row, number>()
 const snapshots = new Map<string, Snapshot>()
 const deleted = new Set<string>()
+const dirty = new Set<string>()
 function channel() {
   try {
     return new BroadcastChannel("roxy.transcripts")
@@ -37,6 +38,7 @@ changes?.addEventListener("message", ({ data }) => {
 })
 let used = 0
 function evict(key: string) {
+  dirty.delete(key)
   used -= snapshots.get(key)?.bytes ?? 0
   snapshots.delete(key)
 }
@@ -116,7 +118,10 @@ function cache(key: string, rows: Row[], first?: string) {
   }
   const snapshot = { rows, bytes, first }
   remember(key, snapshot)
-  void persist(key, snapshot)
+  // A turn may be streaming below the saved position. Batch those writes
+  // with bookmark updates instead of cloning the transcript for each token.
+  if (first === undefined) void persist(key, snapshot)
+  else dirty.add(key)
 }
 
 const pending = new Map<string, Bookmark>()
@@ -125,6 +130,7 @@ function flush() {
   clearTimeout(timer)
   timer = 0
   for (const [key, bookmark] of pending) {
+    if (dirty.delete(key)) void persist(key, snapshots.get(key))
     try {
       localStorage.setItem(key, JSON.stringify(bookmark))
     } catch {
@@ -210,6 +216,7 @@ export function readingFor(key: string, rows: Row[], restoring: boolean, onLates
       return mark?.position
     },
     saveLatest() {
+      if (pending.has(key)) flush()
       // Switching chats must not clear a bookmark set by another window.
       if (rows.length && !restoring && !mark && !bookmark(key)) cache(key, rows)
     },
