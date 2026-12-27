@@ -526,7 +526,9 @@ struct CodexTranscript: SessionPlugin {
         default: nil
         }
         var rendered = plugin.interpret(message)
-        if saved, case var .run(run) = rendered, let turn = received.turnID, let id = received.itemID,
+        // A read-only session may still stream through saved history refreshes.
+        if saved, case var .run(run) = rendered, run.status != .running,
+           let turn = received.turnID, let id = received.itemID,
            message.params?["outputDeferred"] as? Bool == true || run.output?.isEmpty == false {
             run.savedOutput = .init(turnID: turn, itemID: id)
             rendered = .run(run)
