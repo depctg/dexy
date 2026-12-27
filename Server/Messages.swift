@@ -11,8 +11,18 @@ extension Duration {
 }
 
 extension TranscriptEntry {
-    var web: Object {
-        ["id": id, "message": message.web, "role": role.map { String(describing: $0) } as Any,
+    func web(lazyOutput: Bool) -> Object {
+        let payload: Object
+        switch message {
+        case let .run(run) where lazyOutput && run.savedOutput != nil:
+            payload = ["kind": "run", "command": run.command, "summary": run.summary,
+                       "status": String(describing: run.status), "exit": run.exitCode as Any, "outputKey": id]
+        case let .turnActivities(rows):
+            payload = ["kind": "activities", "rows": rows.map { $0.web(lazyOutput: lazyOutput) }]
+        default:
+            payload = message.web
+        }
+        return ["id": id, "message": payload, "role": role.map { String(describing: $0) } as Any,
          "final": endsTurn, "interruption": interruption?.title as Any,
          "time": timestamp?.timeIntervalSince1970 as Any, "duration": workDuration?.secondsValue as Any]
     }
@@ -49,7 +59,7 @@ extension AppMessage {
                 return ["status": String(describing: batch.status), "changes": changes, "output": batch.output as Any]
             }
             return ["kind": "edits", "batches": files]
-        case let .turnActivities(entries): return ["kind": "activities", "rows": entries.map(\.web)]
+        case let .turnActivities(entries): return ["kind": "activities", "rows": entries.map { $0.web(lazyOutput: false) }]
         case let .turnInterrupted(reason): return ["kind": "interruption", "text": reason.title]
         case let .reasoning(reasoning): return reasoning.web()
         case let .reply(reply):
@@ -112,7 +122,7 @@ extension LiveSession {
         return [
             "id": sessionID as Any, "title": title, "target": target.id.uuidString, "archived": archived,
             "connected": connected, "connecting": connecting, "readOnly": readOnly, "earlier": hasEarlierHistory,
-            "loadingEarlier": loadingEarlier, "refreshFailed": savedRefreshFailed,
+            "deleted": deleted, "loadingEarlier": loadingEarlier, "refreshFailed": savedRefreshFailed,
             "issue": openIssue.map { $0.title + ". " + $0.detail } as Any, "notice": notice as Any,
             "agents": agents, "turn": activeTurnID as Any, "start": workingSince?.timeIntervalSince1970 as Any,
             "pending": finishingSubmission || updatingWorkspace, "canStop": canStop, "idle": canChangeWorkspace,

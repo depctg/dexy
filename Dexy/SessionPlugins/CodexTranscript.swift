@@ -111,7 +111,7 @@ struct CodexTranscript: SessionPlugin {
             guard let message = try? CodexMessage(frame: received.payload) else {
                 return TranscriptEntry(id: UUID().uuidString, message: .error("An earlier message couldn’t be read."))
             }
-            let entry = entry(for: message, received: received)
+            let entry = entry(for: message, received: received, saved: true)
             if let turn = received.historyTurn { recordSavedTurn(turn) }
             recordItemTiming(message, received: received, live: false)
             return entry
@@ -518,14 +518,20 @@ struct CodexTranscript: SessionPlugin {
         }
     }
 
-    private func entry(for message: CodexMessage, received: BackendMessage) -> TranscriptEntry {
+    private func entry(for message: CodexMessage, received: BackendMessage, saved: Bool = false) -> TranscriptEntry {
         let item = message.params?["item"] as? [String: Any]
         let role: TranscriptEntry.Role? = switch item?.string("type") {
         case "userMessage": .user
         case "agentMessage": .assistant
         default: nil
         }
-        return TranscriptEntry(id: itemID(received) ?? UUID().uuidString, message: plugin.interpret(message), role: role)
+        var rendered = plugin.interpret(message)
+        if saved, case var .run(run) = rendered, let turn = received.turnID, let id = received.itemID,
+           message.params?["outputDeferred"] as? Bool == true || run.output?.isEmpty == false {
+            run.savedOutput = .init(turnID: turn, itemID: id)
+            rendered = .run(run)
+        }
+        return TranscriptEntry(id: itemID(received) ?? UUID().uuidString, message: rendered, role: role)
     }
 
     private func lifecycleID(_ category: String, _ scope: [String]) -> String {

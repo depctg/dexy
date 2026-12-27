@@ -14,7 +14,7 @@ protocol SessionEnvironment: AnyObject {
 final class LiveSession {
     let target: TargetServer
     private(set) var archived: Bool
-    private var deleted = false
+    private(set) var deleted = false
 
     // A temporary fork belongs to its original connection and has no resumable history.
     struct TemporaryFork {
@@ -51,6 +51,7 @@ final class LiveSession {
     private(set) var savedRefreshFailed = false
     private(set) var nextCursor: String?
     private var earlierBuffer: [BackendMessage] = []
+    private var earlierTurn: String?
     private(set) var earlierAgents: EarlierAgents?
     private(set) var sendingReplies: Set<String> = []
     private(set) var images: [DraftImage] = []
@@ -394,26 +395,66 @@ final class LiveSession {
     }
 
     func loadEarlier() async {
-        guard connected, !loadingEarlier, hasEarlierHistory, let backend, let thread else { return }
+        _ = await loadEarlier(restoring: false, lazyOutput: false)
+    }
+
+    func loadEarlier(restoring: Bool, lazyOutput: Bool) async -> Bool {
+        guard connected, !loadingEarlier, hasEarlierHistory, let backend, let thread else { return false }
         let id = generation
         loadingEarlier = true
         defer { if generation == id { loadingEarlier = false } }
         do {
+            var turn = earlierTurn
             let batch = try await EarlierHistoryBatch.load(buffer: earlierBuffer, cursor: nextCursor) { messages in
-                transcript.earlierBoundary(in: messages)
+                // A bookmark already identifies the destination. Return a whole
+                // page rather than one WebSocket round trip per visible boundary.
+                if restoring && !messages.isEmpty { return 0 }
+                return transcript.earlierBoundary(in: messages)
             } fetch: { cursor in
-                let page = try await backend.history(for: thread, cursor: cursor, limit: 30)
+                let page = try await backend.history(for: thread, cursor: cursor, limit: 100,
+                                                     deferringOutputIn: lazyOutput ? turn : nil)
                 guard isCurrent(id) else { throw CancellationError() }
+                turn = page.singleTurn
                 return page
             }
-            guard isCurrent(id) else { return }
+            guard isCurrent(id) else { return false }
             transcript.prepend(batch.messages)
             publishEntries()
             earlierBuffer = batch.buffer
+            earlierTurn = turn
             nextCursor = batch.cursor
+            return true
         } catch {
             if isCurrent(id) { report(error) }
+            return false
         }
+    }
+
+    // Only resolve references already projected into this conversation. A
+    // browser-supplied row key is never treated as a turn or item identifier.
+    func commandOutputs(for keys: Set<String>) async throws -> [String: String] {
+        guard connected, let backend, let thread else { throw BackendConnectionError.closed }
+        var result: [String: String] = [:]
+        var bytes = 0
+        func append(_ output: String, for key: String) throws {
+            bytes += output.utf8.count
+            guard bytes <= 16 * 1024 * 1024 else { throw BackendConnectionError.frameTooLarge }
+            result[key] = output
+        }
+        var missing: [String: [String: String]] = [:]
+        for entry in entries where keys.contains(entry.id) {
+            guard case let .run(run) = entry.message else { continue }
+            if let output = run.output, !output.isEmpty { try append(output, for: entry.id) }
+            else if let source = run.savedOutput { missing[source.turnID, default: [:]][source.itemID] = entry.id }
+        }
+        for (turn, rowIDs) in missing {
+            try Task.checkCancellation()
+            let outputs = try await backend.commandOutputs(sessionID: thread.id, turnID: turn, itemIDs: Array(rowIDs.keys))
+            for (item, output) in outputs {
+                if let key = rowIDs[item] { try append(output, for: key) }
+            }
+        }
+        return result
     }
 
     // The server can acknowledge a rename without notifying this session's socket.
@@ -646,6 +687,7 @@ final class LiveSession {
                     } else {
                         stagedTranscript?.prepend(page.items)
                         cursor = page.nextCursor
+                        earlierTurn = page.singleTurn
                     }
                 } catch {
                     guard isCurrent(id) else { return }
@@ -741,7 +783,7 @@ final class LiveSession {
         return Task {
             let earlier = try? await EarlierAgents.load(from: boundary, extract: { transcript.savedSubagents(in: $0) }) { cursor in
                 guard isCurrent(id), connected, activeTurnID == boundary.turnID else { throw CancellationError() }
-                return try await backend.history(for: session, cursor: cursor, limit: 30)
+                return try await backend.history(for: session, cursor: cursor, limit: 100)
             }
             if let earlier, isCurrent(id), connected, activeTurnID == earlier.turnID { earlierAgents = earlier }
         }
@@ -790,7 +832,10 @@ final class LiveSession {
         let continuing = transcript.hasSavedItems
         let page = try await latestHistory(backend, session: session, continuing: continuing, generation: id)
         guard isCurrent(id) else { throw CancellationError() }
-        if !continuing { nextCursor = page.nextCursor }
+        if !continuing {
+            nextCursor = page.nextCursor
+            earlierTurn = page.singleTurn
+        }
         let unchanged = previous?.matches(page.items) == true
         if !unchanged { transcript.refreshSavedHistory(page.items) }
         if !observesExternalWriter {
@@ -810,7 +855,7 @@ final class LiveSession {
         var cursor: String?
         let unfinished = transcript.oldestUnfinishedActivityID
         repeat {
-            let page = try await backend.history(for: session, cursor: cursor, limit: 30)
+            let page = try await backend.history(for: session, cursor: cursor, limit: cursor == nil ? 30 : 100)
             guard isCurrent(id) else { throw CancellationError() }
             pages.append(page.items)
             if !continuing { return page }
@@ -1057,6 +1102,13 @@ struct EarlierAgents {
             cursor = page.nextCursor
         }
         return Self(turnID: boundary.turnID, agents: pages.reversed().flatMap { $0 })
+    }
+}
+
+private extension BackendPage where Item == BackendMessage {
+    var singleTurn: String? {
+        guard let turn = items.first?.turnID, items.allSatisfy({ $0.turnID == turn }) else { return nil }
+        return turn
     }
 }
 
