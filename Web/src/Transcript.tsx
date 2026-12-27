@@ -542,7 +542,7 @@ export function Transcript({
   const { call, error } = useContext(Actions)
   const ref = useRef<HTMLDivElement>(null),
     end = useRef(true),
-    revealing = useRef(false),
+    revealing = useRef<{ top?: number; cancel: () => void } | undefined>(undefined),
     anchor = useRef<number | null>(null)
   const [away, setAway] = useState(false)
   const [q, setQ] = useState(""),
@@ -551,7 +551,12 @@ export function Transcript({
   const { hits } = outputs
   const match = hits[index % hits.length]
   function trackScroll(el: HTMLElement) {
-    if (revealing.current || !el.clientHeight || !rows.length) return
+    if (!el.clientHeight || !rows.length) return
+    if (revealing.current) {
+      const { top, cancel } = revealing.current
+      if (top === undefined || top === el.scrollTop) return
+      cancel()
+    }
     const wasAtEnd = end.current
     end.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60
     setAway(!end.current)
@@ -588,7 +593,11 @@ export function Transcript({
       return
     }
     end.current = false
-    revealing.current = true
+    const cancel = () => {
+      observer.disconnect()
+      revealing.current = undefined
+    }
+    revealing.current = { cancel }
     // A disclosure mounts its children asynchronously. Restore outer details
     // before inner ones and measure the offset only once the text is present.
     let index = 0
@@ -601,18 +610,26 @@ export function Transcript({
           return
         }
       }
-      observer.disconnect()
-      el.scrollTop += item.getBoundingClientRect().top - el.getBoundingClientRect().top - saved.offset
-      revealing.current = false
+      const offset = item.getBoundingClientRect().top - el.getBoundingClientRect().top
+      // The saved offset may be deep inside an unloaded command output.
+      // Show its header while waiting, without recording the placeholder
+      // as a new bookmark. A scroll away cancels this pending adjustment.
+      if (item.querySelector("[data-output-pending]")) {
+        if (revealing.current?.top === undefined) {
+          el.scrollTop += offset
+          revealing.current = { top: el.scrollTop, cancel }
+          setAway(true)
+        }
+        return
+      }
+      cancel()
+      el.scrollTop += offset - saved.offset
       trackScroll(el)
     }
     const observer = new MutationObserver(reveal)
     observer.observe(item, { childList: true, subtree: true })
     reveal()
-    return () => {
-      observer.disconnect()
-      revealing.current = false
-    }
+    return cancel
   }, [progress?.key, progress?.restoring, !!rows.length])
   useLayoutEffect(() => {
     const el = ref.current!
@@ -702,6 +719,7 @@ export function Transcript({
             className="latest icon"
             onClick={() => {
               const el = ref.current!
+              revealing.current?.cancel()
               el.scrollTop = el.scrollHeight
               if (progress?.restoring) progress.save()
               trackScroll(el)

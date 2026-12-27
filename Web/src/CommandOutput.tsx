@@ -8,27 +8,14 @@ export function useCommandOutput(rows: Row[], query: string, restoring: boolean)
   const { call } = useContext(Actions)
   const [values, setValues] = useState(new Map<string, string | null>())
   const [batchSize, setBatchSize] = useState(100)
-  const pending = useRef(new Set<string>())
-  const load = useCallback(
-    async (keys: string[]) => {
-      const batch = keys.filter((key) => !pending.current.has(key))
-      if (!batch.length || restoring) return
-      batch.forEach((key) => pending.current.add(key))
-      const result = await call("output", { keys: batch }).catch(() => null)
-      batch.forEach((key) => pending.current.delete(key))
-      if (result?.split && batch.length > 1) {
-        // Let the current search retry the remaining keys in smaller batches.
-        setBatchSize(Math.floor(batch.length / 2))
-        return
-      }
-      setValues((old) => {
-        const next = new Map(old)
-        for (const key of batch) next.set(key, result?.split ? null : result?.outputs[key] ?? null)
-        return next
-      })
-    },
-    [call, restoring],
-  )
+  const requested = useRef(new Set<string>())
+  const busy = useRef(false)
+  const [revision, schedule] = useState(0)
+  const load = useCallback((key: string) => {
+    if (requested.current.has(key)) return
+    requested.current.add(key)
+    schedule((n) => n + 1)
+  }, [])
 
   const { hits, missing, failed } = useMemo(() => {
     const missing: string[] = []
@@ -46,10 +33,29 @@ export function useCommandOutput(rows: Row[], query: string, restoring: boolean)
     return { hits, missing, failed }
   }, [rows, query, values, batchSize])
 
-  // Search fetches batches once, regardless of subsequent keystrokes.
+  // Search can reveal an entire folded turn at once. Coalesce its requests
+  // with expanded rows, with only one batch on the wire at a time.
   useEffect(() => {
-    if (missing.length) void load(missing)
-  }, [missing, load])
+    if (busy.current || restoring) return
+    const keys = [...new Set([...requested.current, ...missing])].slice(0, batchSize)
+    if (!keys.length) return
+    busy.current = true
+    call("output", { keys })
+      .catch(() => null)
+      .then((result) => {
+        busy.current = false
+        if (result?.split && keys.length > 1) {
+          setBatchSize(Math.floor(keys.length / 2))
+          return
+        }
+        keys.forEach((key) => requested.current.delete(key))
+        setValues((old) => {
+          const next = new Map(old)
+          for (const key of keys) next.set(key, result?.split ? null : (result?.outputs[key] ?? null))
+          return next
+        })
+      })
+  }, [missing, revision, call, restoring, batchSize])
   return { hits, searching: !!missing.length, failed, values, load }
 }
 
@@ -59,9 +65,14 @@ export function CommandOutput({ id }: { id: string }) {
   const { values, load } = useContext(Outputs)
   const value = values.get(id)
   useEffect(() => {
-    if (value === undefined) void load([id])
+    if (value === undefined) load(id)
   }, [id, value, load])
-  if (value === undefined) return <small>Loading output…</small>
-  if (value === null) return <button onClick={() => load([id])}>Retry loading output</button>
+  if (value === undefined) return <small data-output-pending>Loading output…</small>
+  if (value === null)
+    return (
+      <button data-output-pending onClick={() => load(id)}>
+        Retry loading output
+      </button>
+    )
   return value ? <pre>{value}</pre> : null
 }

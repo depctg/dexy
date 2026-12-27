@@ -301,3 +301,121 @@ test("Run loads deferred output only on expansion and reuses it during search", 
   await expect(runs.last()).toContainText("Result for three")
   expect(requests).toEqual([["one"], ["two", "three"], ["two"], ["three"]])
 })
+
+test("a deferred Run preserves its offset and folded output searches share one queue", async ({
+  page,
+  isMobile,
+}) => {
+  if (isMobile)
+    await page.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true }))
+  const tall = "saved output\n".repeat(160)
+  let waiting: (() => void) | undefined
+  let hold = false
+  const batches: string[][] = []
+  const run = (id: string) => ({
+    id,
+    message: { kind: "run", status: "completed", summary: "ls", command: "ls " + id, outputKey: id },
+  })
+  const rows = [
+    run("tall"),
+    { id: "tail", role: "user", message: { kind: "text", text: "after\n".repeat(60) } },
+    {
+      id: "fold",
+      message: { kind: "activities", rows: Array.from({ length: 110 }, (_, i) => run("k" + i)) },
+    },
+  ]
+  await page.routeWebSocket("**/ws", (ws) => {
+    ws.onMessage((raw) => {
+      const { op, id, view, keys, thread } = JSON.parse(String(raw))
+      const reply = (result = {}) => ws.send(JSON.stringify({ id, result }))
+      if (op === "targets") return reply({ items: [{ name: "Test", id: "test" }] })
+      if (op === "list") return reply({ items: [{ id: "saved", title: "Saved", status: "idle", time: 1 }] })
+      if (op === "output") {
+        batches.push(keys)
+        const deliver = () =>
+          reply({
+            outputs: Object.fromEntries(keys.map((k: string) => [k, k === "tall" ? tall : "match " + k])),
+          })
+        if (hold) waiting = deliver
+        else deliver()
+        return
+      }
+      if (op === "open") {
+        ws.send(
+          JSON.stringify({
+            event: "state",
+            view,
+            reset: true,
+            at: 0,
+            remove: 0,
+            state: {
+              id: thread || "new",
+              connected: true,
+              idle: true,
+              title: "Saved",
+              features: [],
+              commands: [],
+            },
+            rows: thread ? rows : [],
+          }),
+        )
+      }
+      reply()
+    })
+  })
+  const sidebar = async () => {
+    if (isMobile) await page.getByRole("button", { name: "Open sidebar" }).click()
+  }
+  const open = async () => {
+    await sidebar()
+    await page.locator("nav .thread button").first().click()
+  }
+  const reopen = async () => {
+    await sidebar()
+    await page.getByRole("button", { name: "New chat", exact: true }).click()
+    await expect(page.locator("article")).toHaveCount(0)
+    waiting = undefined
+    hold = true
+    await open()
+    await expect.poll(() => !!waiting).toBe(true)
+    await expect(page.getByText("Loading output…")).toBeVisible()
+  }
+  const article = page.locator("article[data-row-id=tall]")
+  const offset = () =>
+    article.evaluate(
+      (item) => item.closest(".scroll")!.getBoundingClientRect().top - item.getBoundingClientRect().top,
+    )
+  await page.goto("/")
+  await open()
+  await article.locator("summary").click()
+  await expect(article).toContainText("saved output")
+  await article.evaluate((item) => {
+    const el = item.closest(".scroll")!
+    el.scrollTop += item.getBoundingClientRect().top - el.getBoundingClientRect().top + 1500
+  })
+  await expect.poll(offset).toBeCloseTo(1500, 0)
+  await reopen()
+  waiting!()
+  await expect(article).toContainText("saved output")
+  await expect.poll(offset).toBeCloseTo(1500, 0)
+
+  await reopen()
+  await page.getByRole("button", { name: "Jump to latest" }).click()
+  waiting!()
+  await expect(article).toContainText("saved output")
+  await expect(page.locator("article").last()).toBeInViewport()
+
+  // Matching the commands immediately reveals all 110 rows. No expansion
+  // may compete with the two batches that are fetching the search text.
+  batches.length = 0
+  await page.getByRole("button", { name: "Find in chat" }).click()
+  const find = page.getByPlaceholder("Find in chat")
+  await find.fill("ls k")
+  await expect(page.locator("article.hit details[open]")).toHaveCount(111)
+  await expect.poll(() => batches.length).toBe(1)
+  hold = false
+  waiting!()
+  await find.fill("match k109")
+  await expect(page.locator("article.hit")).toContainText("match k109")
+  expect(batches.map((batch) => batch.length)).toEqual([100, 10])
+})
