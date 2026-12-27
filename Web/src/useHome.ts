@@ -174,7 +174,9 @@ export function useHome(targets: Target[], enabled: boolean, selected?: string) 
       }
       setSnapshot({
         history: merge("history"),
-        info: new Map(servers.map(({ target, online, version, diagnostic }) => [target.id, { online, version, diagnostic }])),
+        info: new Map(
+          servers.map(({ target, online, version, diagnostic }) => [target.id, { online, version, diagnostic }]),
+        ),
         archives: merge("archives"),
         available: online.map((s) => s.target),
         unavailable: servers.filter((s) => s.online === false).map((s) => s.target),

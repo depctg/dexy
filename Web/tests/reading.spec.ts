@@ -264,6 +264,7 @@ test("Run loads deferred output only on expansion and reuses it during search", 
       if (op === "list") return reply({ items: [] })
       if (op === "output") {
         requests.push(keys)
+        if (keys.length > 1) return reply({ split: true })
         return reply({ outputs: Object.fromEntries(keys.map((k: string) => [k, "Result for " + k])) })
       }
       if (op === "open" && lazyOutput) {
@@ -298,5 +299,5 @@ test("Run loads deferred output only on expansion and reuses it during search", 
   await expect(runs.nth(1)).toContainText("Result for two")
   await find.fill("Result for three")
   await expect(runs.last()).toContainText("Result for three")
-  expect(requests).toEqual([["one"], ["two", "three"]])
+  expect(requests).toEqual([["one"], ["two", "three"], ["two"], ["three"]])
 })

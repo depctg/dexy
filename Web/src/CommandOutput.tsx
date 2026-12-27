@@ -7,18 +7,18 @@ import { messageText, type Row } from "./types"
 export function useCommandOutput(rows: Row[], query: string, restoring: boolean) {
   const { call } = useContext(Actions)
   const [values, setValues] = useState(new Map<string, string | null>())
+  const [batchSize, setBatchSize] = useState(100)
   const pending = useRef(new Set<string>())
   const load = useCallback(
-    async function load(keys: string[]): Promise<void> {
+    async (keys: string[]) => {
       const batch = keys.filter((key) => !pending.current.has(key))
       if (!batch.length || restoring) return
       batch.forEach((key) => pending.current.add(key))
       const result = await call("output", { keys: batch }).catch(() => null)
       batch.forEach((key) => pending.current.delete(key))
       if (result?.split && batch.length > 1) {
-        const half = Math.floor(batch.length / 2)
-        await load(batch.slice(0, half))
-        await load(batch.slice(half))
+        // Let the current search retry the remaining keys in smaller batches.
+        setBatchSize(Math.floor(batch.length / 2))
         return
       }
       setValues((old) => {
@@ -35,7 +35,7 @@ export function useCommandOutput(rows: Row[], query: string, restoring: boolean)
     let failed = false
     const output = (key: string) => {
       const value = values.get(key)
-      if (value === undefined && missing.length < 100) missing.push(key)
+      if (value === undefined && missing.length < batchSize) missing.push(key)
       if (value === null) failed = true
       return value ?? ""
     }
@@ -44,7 +44,7 @@ export function useCommandOutput(rows: Row[], query: string, restoring: boolean)
       ? rows.flatMap((r, i) => (messageText(r.message, output).toLowerCase().includes(text) ? [i] : []))
       : []
     return { hits, missing, failed }
-  }, [rows, query, values])
+  }, [rows, query, values, batchSize])
 
   // Search fetches batches once, regardless of subsequent keystrokes.
   useEffect(() => {
