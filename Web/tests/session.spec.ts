@@ -1429,6 +1429,62 @@ test("the working bar counts active subagents and Outputs opens read-only conver
   await expect(p.locator(".attached-file")).toHaveText(note.name)
 })
 
+test("web actions share a counted globe disclosure and keep search details", async ({ page: p }) => {
+  const web = { kind: "detail", category: "search", title: "Web search" }
+  const search = { title: "Search", summary: "compiler releases", sites: ["swift.org"] }
+  const open = { title: "Open page", summary: "https://swift.org/download/", sites: ["swift.org"] }
+  const find = {
+    title: "Find in page",
+    summary: "https://docs.example.org/guide\nrelease notes",
+    sites: ["docs.example.org"],
+  }
+  const actions = [search, open]
+  const rows = [{ id: "web", final: false, message: { ...web, summary: search.summary, actions } }]
+  let finish: () => void
+  await p.routeWebSocket("**/ws", (ws) => {
+    const backend = ws.connectToServer()
+    backend.onMessage((raw) => {
+      const packet = JSON.parse(String(raw))
+      if (packet.event === "state" && packet.state.connected) {
+        packet.reset = true
+        packet.rows = rows
+        finish = () => {
+          actions.push(find)
+          packet.rows.push(
+            { id: "reply", final: false, message: { kind: "text", text: "Checking the next version." } },
+            // Cached web activity from before the host supplied structured actions.
+            { id: "later", final: false, message: { ...web, summary: "next version" } },
+          )
+          ws.send(JSON.stringify(packet))
+        }
+      }
+      ws.send(JSON.stringify(packet))
+    })
+  })
+  await p.reload()
+  const summaries = p.locator("summary:has(.lucide-globe)")
+  await expect(summaries).toHaveCount(1)
+  const first = summaries.first()
+  await expect(first).toContainText(/2.*swift\.org/)
+  await expect(first).not.toContainText("Web search")
+  await expect(first.getByRole("img", { name: "Web activity" })).toBeVisible()
+  await expect(p.getByText(search.summary)).toBeHidden()
+  await first.click()
+  await expect(p.getByText(search.summary)).toBeVisible()
+  await expect(p.getByText(open.summary)).toBeVisible()
+  finish!()
+  await expect(summaries).toHaveCount(2)
+  await expect(first).toContainText(/3.*swift\.org.*docs\.example\.org/)
+  expect((await first.innerText()).match(/swift\.org/g)).toHaveLength(1)
+  await expect(summaries.last()).toContainText("next version")
+  await expect(p.getByText("release notes")).toBeVisible()
+  await first.click()
+  await expect(p.getByText(search.summary)).toBeHidden()
+  await button(p, "Find in chat").click()
+  await p.getByPlaceholder("Find in chat").fill("release notes")
+  await expect(p.locator("article.hit")).toContainText("release notes")
+})
+
 test("subagent events show their status and update open details in place", async ({ page: p }) => {
   const prompt = "Review the changes. ".repeat(30).trim()
   let finish: () => void
