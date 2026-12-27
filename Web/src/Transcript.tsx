@@ -37,6 +37,7 @@ import { Popover } from "./Popover"
 import { Icon, Timer } from "./ui"
 
 import { Actions } from "./actions"
+import { CommandOutput, Outputs, useCommandOutput } from "./CommandOutput"
 import type { Position, Reading } from "./readingCache"
 
 export function Code({ text, lang = "" }: { text: string; lang?: string }) {
@@ -254,7 +255,7 @@ function Block({ m }: { m: Message }): ReactNode {
           }
         >
           <Code text={m.command} lang="bash" />
-          {m.output && <pre>{m.output}</pre>}
+          {m.outputKey ? <CommandOutput id={m.outputKey} /> : m.output && <pre>{m.output}</pre>}
           {m.exit != null && <small>Exit code {m.exit}</small>}
         </Disclosure>
       )
@@ -546,10 +547,8 @@ export function Transcript({
   const [away, setAway] = useState(false)
   const [q, setQ] = useState(""),
     [index, setIndex] = useState(0)
-  const hits =
-    search && q
-      ? rows.flatMap((r, i) => (messageText(r.message).toLowerCase().includes(q.toLowerCase()) ? [i] : []))
-      : []
+  const outputs = useCommandOutput(rows, search ? q : "", !!progress?.restoring)
+  const { hits } = outputs
   const match = hits[index % hits.length]
   function trackScroll(el: HTMLElement) {
     if (revealing.current || !el.clientHeight || !rows.length) return
@@ -568,11 +567,17 @@ export function Transcript({
   // A user can keep scrolling between the two, so read the latest position.
   useLayoutEffect(() => {
     const saved = progress?.position
-    if (!saved || !rows.length) return
+    if (!saved) {
+      end.current = true
+      setAway(false)
+      return
+    }
+    if (!rows.length) return
     const el = ref.current!
     const item = el.querySelector<HTMLElement>(`article[data-row-id="${CSS.escape(saved.id)}"]`)
     if (!item) {
-      if (!progress.restoring) {
+      if (progress.restoring) setAway(true)
+      else {
         // A stalled or failed page may still contain this bookmark. Keep
         // it for the next attempt unless the whole history was exhausted.
         if (!earlier) progress.save()
@@ -657,6 +662,11 @@ export function Transcript({
               if (e.key === "Escape") close()
             }}
           />
+          {outputs.searching ? (
+            <Loader size={16} aria-label="Searching output" />
+          ) : (
+            outputs.failed && <small>Some output unavailable</small>
+          )}
           <button onClick={() => setIndex(index + 1)}>
             {hits.length ? (index % hits.length) + 1 + " / " + hits.length : "0"} ↓
           </button>
@@ -678,9 +688,11 @@ export function Transcript({
               {loading ? <Loader size={16} /> : "Load earlier messages"}
             </button>
           )}
-          {rows.map((row, i) => (
-            <Entry key={row.id} row={row} phone={phone} hit={match === i} />
-          ))}
+          <Outputs.Provider value={outputs}>
+            {rows.map((row, i) => (
+              <Entry key={row.id} row={row} phone={phone} hit={match === i} />
+            ))}
+          </Outputs.Provider>
         </div>
       </div>
       {away && (
@@ -691,6 +703,7 @@ export function Transcript({
             onClick={() => {
               const el = ref.current!
               el.scrollTop = el.scrollHeight
+              if (progress?.restoring) progress.save()
               trackScroll(el)
             }}
           >

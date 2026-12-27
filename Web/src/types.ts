@@ -17,6 +17,7 @@ export type Session = {
   id?: string
   title: string
   archived: boolean
+  deleted?: boolean
   readOnly: boolean
   connected: boolean
   connecting: boolean
@@ -82,6 +83,7 @@ export type Message =
   | {
       kind: "run"
       command: string
+      outputKey?: string
       summary: string
       status: "running" | "completed" | "failed" | "declined" | "interrupted"
       output?: string
@@ -125,6 +127,8 @@ type Results = {
   }
   models: { items: Model[]; error?: string }
   profiles: { items: Profile[] }
+  earlier: { advanced?: boolean }
+  output: { outputs: Record<string, string> }
   send: { accepted?: boolean; section?: string }
   fork: { id: string }
   preview: FileRef
@@ -135,7 +139,6 @@ export type Operation =
   | "observe"
   | "close"
   | "retry"
-  | "earlier"
   | "rename"
   | "archive"
   | "delete"
@@ -169,16 +172,16 @@ export function duration(time: number) {
     .join(" ")
 }
 
-export function messageText(m: Message): string {
+export function messageText(m: Message, output?: (key: string) => string): string {
   switch (m.kind) {
     case "group":
-      return m.items.map(messageText).join("\n")
+      return m.items.map((item) => messageText(item, output)).join("\n")
     case "activities":
-      return m.rows.map((r) => messageText(r.message)).join("\n")
+      return m.rows.map((r) => messageText(r.message, output)).join("\n")
     case "detail":
-      return [m.title, m.status, m.summary, m.body && messageText(m.body)].join("\n")
+      return [m.title, m.status, m.summary, m.body && messageText(m.body, output)].join("\n")
     case "run":
-      return [m.command, m.output, m.status].join("\n")
+      return [m.command, m.output ?? (m.outputKey && output?.(m.outputKey)), m.status].join("\n")
     case "approval":
       return [m.title, m.command, m.text].join("\n")
     case "input":

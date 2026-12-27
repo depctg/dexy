@@ -162,7 +162,8 @@ function App() {
   const call = btw ? side.call : mainCall
   const error = btw ? btwError : mainError
   const setError = btw ? setBtwError : setMainError
-  const opening = !btw && !lost && (!session ? !mainError : !!session.connecting || !!progress?.restoring)
+  const waitingForSession = !btw && !lost && (!session ? !mainError : !!session.connecting)
+  const opening = waitingForSession || (!btw && !!progress?.restoring)
   const connected = btw ? !!session?.id && !failure : ready && !opening
   const [copyText, setCopyText] = useState<string>()
   const [drawerOverride, setDrawer] = useState<boolean>()
@@ -746,7 +747,7 @@ function App() {
                 key={"draft" + generation}
                 s={mainSession}
                 picker={picker}
-                connecting={opening}
+                connecting={waitingForSession}
                 online={ready}
                 offline={!!lost}
                 update={

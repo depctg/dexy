@@ -1,7 +1,14 @@
 import { useState, useRef, useMemo, useCallback, useEffect, useLayoutEffect } from "react"
 import { needsSignIn } from "./access"
 import { useHome } from "./useHome"
-import { forgetReading, readingFor, readingKey, savedReading, type Reading } from "./readingCache"
+import {
+  forgetReading,
+  readingFor,
+  readingKey,
+  savedReading,
+  storedReading,
+  type Reading,
+} from "./readingCache"
 import { Connection } from "./connection"
 import type { Draft } from "./Composer"
 import { messageText, type Call, type Row, type Session, type Target, type Thread } from "./types"
@@ -61,9 +68,8 @@ export function useChat() {
     return thread ? savedReading(readingKey(initialServer, thread)) : undefined
   })
   const activeReading = useRef<Reading>(undefined)
-  const requested = useRef<{ first: string; length: number } | undefined>(undefined)
-  const view = useRef(0),
-    depth = useRef(0)
+  const liveRows = useRef<Row[]>([])
+  const view = useRef(0)
   // New thread settings are only durable once a turn has started.
   const unsentSettings = useRef(false)
   const lastUser = useRef<{ thread?: string; row?: string }>({ thread: selection.current.thread })
@@ -91,9 +97,8 @@ export function useChat() {
     const key = next.thread ? draftKey(destination, next.thread) : ""
     setInitialDraft(forkDrafts.current.get(key))
     forkDrafts.current.delete(key)
-    requested.current = undefined
+    liveRows.current = []
     setPreview(next.thread ? savedReading(readingKey(destination, next.thread)) : undefined)
-    depth.current = 0
     selection.current = next
     lastUser.current = { thread: next.thread }
     unsentSettings.current = !!next.value
@@ -124,54 +129,120 @@ export function useChat() {
     const request = client.call(op, { thread: latest.current?.id, ...fields })
     const token = view.current
     if (["model", "effort", "profile", "directory"].includes(op)) unsentSettings.current = true
-    if (op === "earlier")
+    if (op === "send") {
+      // The accepted message and its response belong on the live tail,
+      // even when an older history page is still in flight.
       request.then(
-        () => {
-          if (view.current === token) depth.current++
+        (result) => {
+          if (
+            view.current === token &&
+            connection.current === client &&
+            (result as { accepted?: boolean }).accepted &&
+            activeReading.current?.restoring
+          ) {
+            activeReading.current.save()
+          }
         },
         () => {},
       )
+    }
     return request
   }, [])
-  const shown = preview?.rows ?? rows
+  const shown = preview?.rows.length ? preview.rows : rows
   const thread = session?.id ?? selection.current.thread
+  // A cold preview races the server. A lookup from another selection, or
+  // one that finishes after the session opens, must never replace live rows.
+  useEffect(() => {
+    if (
+      !target ||
+      !thread ||
+      preview?.rows.length ||
+      session?.connected ||
+      session?.issue ||
+      !targets.some((item) => item.id === target.id)
+    )
+      return
+    let cancelled = false
+    storedReading(readingKey(target.id, thread)).then((snapshot) => {
+      if (
+        !cancelled &&
+        generation === view.current &&
+        activeServer.current === target.id &&
+        !latest.current?.connected &&
+        !latest.current?.issue &&
+        snapshot?.rows.length
+      )
+        setPreview(snapshot)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [target, thread, targets, generation, preview?.rows.length, session?.connected, session?.issue])
   const reading = useMemo(
-    () => (target && thread ? readingFor(readingKey(target.id, thread), shown, !!preview) : undefined),
-    [target, thread, shown, preview],
+    () =>
+      target && thread && !session?.deleted
+        ? readingFor(readingKey(target.id, thread), shown, !!preview, () => setPreview(undefined))
+        : undefined,
+    [target, thread, shown, preview, session?.deleted],
   )
   useLayoutEffect(() => {
     activeReading.current = session?.connected ? reading : undefined
   }, [reading, session?.connected])
 
-  // A fixed page count loses the old top of the transcript when new turns
-  // arrive. Page to the prior boundary, one confirmed prepend at a time.
   useEffect(() => {
-    if (!preview || generation !== view.current || !session?.connected || session.loadingEarlier) return
-    // A recent preview needs no paging unless the reader scrolled up while
-    // waiting for the initial transcript. Respect that new position as well.
-    const boundary = reading?.position && (preview.first ?? preview.rows[0]?.id)
-    if (!boundary || !session.earlier || rows.some((row) => row.id === boundary) || session.notice) {
-      setPreview(undefined)
-      return
+    if (!session?.connected || !reading || reading.restoring) return
+    const timer = window.setTimeout(() => activeReading.current?.saveLatest(), 1000)
+    return () => clearTimeout(timer)
+  }, [session?.connected, reading])
+  useEffect(() => {
+    const save = () => activeReading.current?.saveLatest()
+    const hidden = () => {
+      if (document.hidden) save()
     }
-    // A long live chat can span many pages without an explicit history load.
-    // Only a growing prefix advances restoration. Appends don't count.
-    const first = rows[0]?.id ?? ""
-    const previous = requested.current
-    if (previous && (previous.first === first || rows.length <= previous.length)) return
-    const request = { first, length: rows.length }
-    requested.current = request
+    window.addEventListener("pagehide", save)
+    document.addEventListener("visibilitychange", hidden)
+    return () => {
+      window.removeEventListener("pagehide", save)
+      document.removeEventListener("visibilitychange", hidden)
+    }
+  }, [])
+
+  // One background read at a time, bounded by the previously loaded row.
+  // Newer turns can change the number of pages since the last visit. The
+  // host acknowledges each batch after publishing its transcript splice.
+  useEffect(() => {
     const client = connection.current
-    function finish(error?: Error) {
-      if (requested.current === request && client === connection.current) {
-        setPreview(undefined)
-        if (error) setError(error.message)
+    if (!preview || !client || generation !== view.current || !ready || !session?.connected) return
+    const boundary = preview.first ?? preview.rows[0]?.id
+    let cancelled = false
+    const current = () => !cancelled && connection.current === client && view.current === generation
+    async function restore() {
+      while (
+        current() &&
+        boundary &&
+        activeReading.current?.position &&
+        latest.current?.earlier &&
+        !latest.current.notice &&
+        !liveRows.current.some((row) => row.id === boundary)
+      ) {
+        const first = liveRows.current[0]?.id
+        const result = await client!.call("earlier", { thread, restore: true })
+        // Old hosts acknowledge without an advanced flag. Avoid looping
+        // if neither the host cursor nor the first visible message moved.
+        if (!(result.advanced ?? first !== liveRows.current[0]?.id)) break
       }
     }
-    // A page can contain only hidden events. The host publishes its splice
-    // asynchronously after the acknowledgement, so allow it to arrive first.
-    call("earlier").then(() => window.setTimeout(finish, 1500), finish)
-  }, [preview, generation, session, rows, reading, call])
+    restore()
+      .catch((error) => {
+        if (current()) setError(error.message)
+      })
+      .finally(() => {
+        if (current()) setPreview(undefined)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [preview, generation, ready, session?.connected, thread])
 
   const load = useCallback(async function load(archived = false, cursor?: string, refresh = false) {
     const client = connection.current
@@ -252,7 +323,12 @@ export function useChat() {
     }
     resetChat(next, fork)
     const token = view.current
-    call("open", { view: token, ...next, fold: localStorage.fold === "true" }).catch((e) => {
+    call("open", {
+      view: token,
+      ...next,
+      lazyOutput: true,
+      fold: localStorage.fold === "true",
+    }).catch((e) => {
       if (token === view.current) setError(e.message)
     })
   }
@@ -335,7 +411,6 @@ export function useChat() {
       signIn?.close()
       signIn = undefined
       let opened = false
-      let restore = depth.current
       const previous = lists.current
       lists.current = listState()
       lists.current.history.pages = previous.history.pages
@@ -375,45 +450,26 @@ export function useChat() {
             if (!selection.current.thread && s.directory) selection.current.value = s.directory
           }
           if (packet.reset) {
-            requested.current = undefined
             const id = s.id ?? selection.current.thread
             // A socket reconnect can reset the same chat without resetChat.
             activeReading.current?.saveLatest()
             const snapshot = id ? savedReading(readingKey(activeServer.current, id)) : undefined
             setPreview(snapshot)
-            if (snapshot?.first) {
-              restore = 0
-              depth.current = 0
-            }
+          }
+          if (s.deleted && s.id && !latest.current?.deleted) {
+            activeReading.current = undefined
+            forgetReading(readingKey(activeServer.current, s.id))
+            setPreview(undefined)
           }
           if (s.issue && !s.connecting && !s.connected) setPreview(undefined)
           latest.current = s
           setSession(s)
           setAlert(!!s.id && localStorage[notificationKey(activeServer.current, s.id)] === "true")
           if (packet.reset || packet.remove || packet.rows.length) {
-            const replace = packet.reset
-            setRows((prev) => {
-              const next = replace ? [] : prev.slice()
-              next.splice(packet.at, packet.remove, ...packet.rows)
-              return next
-            })
-          }
-          if (s.connected && restore) {
-            const count = restore
-            restore = 0
-            const restoreHistory = async () => {
-              for (
-                let i = 0;
-                i < count &&
-                latest.current?.earlier &&
-                view.current === packet.view &&
-                connection.current === client;
-                i++
-              ) {
-                await client.call("earlier", { thread: s.id })
-              }
-            }
-            restoreHistory().catch((e) => setError(e.message))
+            const next = packet.reset ? [] : liveRows.current.slice()
+            next.splice(packet.at, packet.remove, ...packet.rows)
+            liveRows.current = next
+            setRows(next)
           }
         },
         async () => {
@@ -433,7 +489,6 @@ export function useChat() {
             if (!chosen && active) {
               if (localStorage.getItem(preferredServer) === active) localStorage.removeItem(preferredServer)
               resetTarget()
-              restore = 0
             }
             const next = chosen || items[0]
             activeServer.current = next.id
@@ -446,6 +501,7 @@ export function useChat() {
             await client.call("open", {
               view: view.current,
               ...selection.current,
+              lazyOutput: true,
               fold: localStorage.fold === "true",
             })
             if (connection.current === client) {

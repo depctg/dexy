@@ -38,7 +38,7 @@ export function useSideChat(mode: "observe" | "btw", target?: string, thread?: s
         try {
           await client.call("select", { target })
           if (connection.current !== client) return
-          if (mode === "observe") await client.call("observe", { thread })
+          if (mode === "observe") await client.call("observe", { thread, lazyOutput: true })
           else
             await client.call("fork", {
               thread,
@@ -63,7 +63,7 @@ export function useSideChat(mode: "observe" | "btw", target?: string, thread?: s
   const call = useCallback<Call>(
     (op, fields) => {
       if (!connection.current || !destination) return Promise.reject(new Error("Disconnected"))
-      if (mode === "observe" && op !== "earlier" && op !== "preview")
+      if (mode === "observe" && op !== "earlier" && op !== "preview" && op !== "output")
         return Promise.reject(new Error("This conversation is read-only."))
       return connection.current.call(op, { ...fields, thread: destination })
     },
