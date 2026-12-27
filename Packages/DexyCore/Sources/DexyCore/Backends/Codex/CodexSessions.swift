@@ -178,12 +178,19 @@ extension CodexBackend {
     }
 
     public func history(for session: BackendSession, cursor: String?, limit: Int) async throws -> BackendPage<BackendMessage> {
-        var pageSize = max(1, limit)
+        try await history(for: session, cursor: cursor, limit: limit, deferringOutputIn: nil)
+    }
+
+    public func history(for session: BackendSession, cursor: String?, limit: Int,
+                        deferringOutputIn turnID: String?) async throws -> BackendPage<BackendMessage> {
+        // Whole legacy turns can already include thousands of items.
+        var pageSize = max(1, session.historyFormat == "legacy" ? min(30, limit) : limit)
         while true {
             let requestedSize = pageSize
             do {
-                return try await readOnSeparateConnection { connection in
-                    try await self.readHistory(for: session, cursor: cursor, limit: requestedSize, connection: connection)
+                return try await readHistoryPage { connection in
+                    try await self.readHistory(for: session, cursor: cursor, limit: requestedSize,
+                                               deferringOutputIn: turnID, connection: connection)
                 }
             } catch BackendConnectionError.frameTooLarge where pageSize > 1 {
                 pageSize = max(1, pageSize / 2)
@@ -192,22 +199,41 @@ extension CodexBackend {
     }
 
     private func readHistory(
-        for session: BackendSession, cursor: String?, limit: Int, connection: CodexConnection
+        for session: BackendSession, cursor: String?, limit: Int, deferringOutputIn turnID: String?,
+        connection: CodexConnection
     ) async throws -> BackendPage<BackendMessage> {
         if session.historyFormat == "legacy" {
             return try await turnHistory(for: session.id, cursor: cursor, limit: limit, connection: connection)
         }
         struct Params: Encodable {
+            struct Deferred: Encodable { let commandExecution = true }
             let threadId: String
             let cursor: String?
             let limit: Int
             let sortDirection = "desc"
+            let turnId: String?
+            let deferOutput: Deferred?
         }
-        let frame = try await connection.requestFrame(
-            "thread/items/list",
-            params: Params(threadId: session.id, cursor: cursor, limit: limit)
-        )
-        let (entries, nextCursor) = try Self.page(from: frame)
+        func fetch(_ turn: String?) async throws -> ([[String: Any]], String?) {
+            let frame = try await connection.requestFrame(
+                "thread/items/list",
+                params: Params(threadId: session.id, cursor: cursor, limit: limit, turnId: turn, deferOutput: turn == nil ? nil : .init())
+            )
+            return try Self.page(from: frame)
+        }
+        // Only single-turn item pages support deferred output. At a turn edge
+        // replay the incoming cursor unfiltered to retain the next turn's items
+        // and cursor. Older servers may reject scoped cursors altogether.
+        var scoped: ([[String: Any]], String?)?
+        if let turnID, cursor != nil {
+            do {
+                let page = try await fetch(turnID)
+                if page.1 != nil, !page.0.isEmpty { scoped = page }
+            } catch BackendConnectionError.rejected { }
+        }
+        let (entries, nextCursor): ([[String: Any]], String?)
+        if let scoped { (entries, nextCursor) = scoped }
+        else { (entries, nextCursor) = try await fetch(nil) }
         let messages = try entries.reversed().map { entry in
             guard let turnID = entry["turnId"] as? String, let item = entry["item"] as? [String: Any] else {
                 throw BackendConnectionError.invalidResponse
@@ -215,6 +241,28 @@ extension CodexBackend {
             return try Self.historyEvent(threadID: session.id, turnID: turnID, item: item, timing: entry)
         }
         return BackendPage(items: messages, nextCursor: nextCursor)
+    }
+
+    public func commandOutputs(sessionID: String, turnID: String, itemIDs: [String]) async throws -> [String: String] {
+        struct Params: Encodable {
+            let threadId: String
+            let turnId: String
+            let itemIds: [String]
+        }
+        return try await readHistoryPage { connection in
+            let frame = try await connection.requestFrame(
+                "thread/items/read", params: Params(threadId: sessionID, turnId: turnID, itemIds: itemIDs)
+            )
+            let (entries, _) = try Self.page(from: frame)
+            var outputs: [String: String] = [:]
+            for entry in entries {
+                guard entry["turnId"] as? String == turnID, let item = entry["item"] as? [String: Any],
+                      item["type"] as? String == "commandExecution", let id = item["id"] as? String,
+                      let output = item["aggregatedOutput"] as? String else { continue }
+                outputs[id] = output
+            }
+            return outputs
+        }
     }
 
     public func latestTurn(sessionID: String) async throws -> BackendTurn? {
@@ -385,6 +433,7 @@ extension CodexBackend {
         threadID: String, turnID: String, item: [String: Any], timing: [String: Any] = [:], turn: BackendTurn? = nil
     ) throws -> BackendMessage {
         var params: [String: Any] = ["threadId": threadID, "turnId": turnID, "item": item]
+        if timing["outputDeferred"] as? Bool == true { params["outputDeferred"] = true }
         for field in ["startedAtMs", "completedAtMs"] {
             if let value = timing[field] as? Double { params[field] = value }
         }

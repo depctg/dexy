@@ -12,6 +12,9 @@ public protocol AgentBackend: Sendable {
     func readSession(id: String) async throws -> BackendSession
     func manageSession(_ action: BackendSessionAction, id: String) async throws
     func history(for session: BackendSession, cursor: String?, limit: Int) async throws -> BackendPage<BackendMessage>
+    func history(for session: BackendSession, cursor: String?, limit: Int,
+                 deferringOutputIn turnID: String?) async throws -> BackendPage<BackendMessage>
+    func commandOutputs(sessionID: String, turnID: String, itemIDs: [String]) async throws -> [String: String]
     func latestTurn(sessionID: String) async throws -> BackendTurn?
     func recentTurns(sessionID: String, limit: Int) async throws -> [BackendTurn]
     func initialStatus(sessionID: String) async -> [BackendStatusUpdate]
@@ -31,6 +34,15 @@ public protocol AgentBackend: Sendable {
 }
 
 public extension AgentBackend {
+    func history(for session: BackendSession, cursor: String?, limit: Int,
+                 deferringOutputIn turnID: String?) async throws -> BackendPage<BackendMessage> {
+        try await history(for: session, cursor: cursor, limit: limit)
+    }
+
+    func commandOutputs(sessionID: String, turnID: String, itemIDs: [String]) async throws -> [String: String] {
+        throw BackendContentError.unsupportedOperation
+    }
+
     func forkSession(id: String, temporary: Bool, options: BackendTurnOptions, provider: String?) async throws -> BackendSession {
         throw BackendContentError.unsupportedOperation
     }

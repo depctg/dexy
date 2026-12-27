@@ -11,6 +11,7 @@ actor CodexConnection {
     private var reader: Task<Void, Never>?
     private var pending: [BackendRequestID: PendingRequest] = [:]
     private var readers: [UUID: CodexConnection] = [:]
+    private var history: (socket: CodexConnection, ready: Task<Void, Error>)?
     private var failure: BackendConnectionError?
     private var queuedFrameSizes: [Int] = []
 
@@ -102,6 +103,34 @@ actor CodexConnection {
         readers.removeValue(forKey: id)
     }
 
+    // Concurrent history, subagent and saved-output reads share one handshake.
+    // The live event queue and short-lived file readers stay independent.
+    func historyReader(
+        make: @Sendable () throws -> CodexConnection,
+        initialize: @escaping @Sendable (CodexConnection) async throws -> Void
+    ) async throws -> CodexConnection {
+        if let failure { throw failure }
+        if history == nil {
+            let socket = try make()
+            history = (socket, Task { try await initialize(socket) })
+        }
+        guard let history else { throw BackendConnectionError.closed }
+        do {
+            try await history.ready.value
+            if let failure { throw failure }
+            return history.socket
+        } catch {
+            await discardHistoryReader(history.socket)
+            throw error
+        }
+    }
+
+    func discardHistoryReader(_ socket: CodexConnection) async {
+        guard history?.socket === socket else { return }
+        history = nil
+        await socket.close()
+    }
+
     func close() async {
         await finish(with: .closed)
     }
@@ -181,6 +210,7 @@ actor CodexConnection {
         } else {
             eventContinuation.finish(throwing: problem)
         }
+        if let history { await discardHistoryReader(history.socket) }
         let activeReaders = readers.values
         readers.removeAll()
         for reader in activeReaders { await reader.close() }
