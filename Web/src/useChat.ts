@@ -1,6 +1,7 @@
-import { useState, useRef, useCallback, useEffect } from "react"
+import { useState, useRef, useMemo, useCallback, useEffect } from "react"
 import { needsSignIn } from "./access"
 import { useHome } from "./useHome"
+import { forgetReading, readingFor, readingKey, savedReading } from "./readingCache"
 import { Connection } from "./connection"
 import type { Draft } from "./Composer"
 import { messageText, type Call, type Row, type Session, type Target, type Thread } from "./types"
@@ -53,6 +54,13 @@ export function useChat() {
     [rows, setRows] = useState<Row[]>([])
   const latest = useRef<Session | undefined>(undefined),
     selection = useRef<Selection>(resumeUpdate?.selection ?? {})
+  // Cached rows are a read-only placeholder. The host always splices against
+  // its own fresh projection, never against last visit's rows.
+  const [preview, setPreview] = useState(() => {
+    const thread = selection.current.thread
+    return thread ? savedReading(readingKey(initialServer, thread)) : undefined
+  })
+  const requested = useRef<{ first: string; count: number } | undefined>(undefined)
   const view = useRef(0),
     depth = useRef(0)
   // New thread settings are only durable once a turn has started.
@@ -79,6 +87,8 @@ export function useChat() {
     const key = next.thread ? draftKey(destination, next.thread) : ""
     setInitialDraft(forkDrafts.current.get(key))
     forkDrafts.current.delete(key)
+    requested.current = undefined
+    setPreview(next.thread ? savedReading(readingKey(destination, next.thread)) : undefined)
     depth.current = 0
     selection.current = next
     lastUser.current = { thread: next.thread }
@@ -119,6 +129,45 @@ export function useChat() {
       )
     return request
   }, [])
+  // A fixed page count loses the old top of the transcript when new turns
+  // arrive. Page to the prior boundary, one confirmed prepend at a time.
+  useEffect(() => {
+    if (!preview || generation !== view.current || !session?.connected || session.loadingEarlier) return
+    // Missing or rolled-back history must not cause an unlimited scan.
+    if (
+      !session.earlier ||
+      rows.some((row) => row.id === preview.first) ||
+      session.notice ||
+      (requested.current?.count ?? 0) >= preview.depth + 30
+    ) {
+      setPreview(undefined)
+      return
+    }
+    const first = rows[0]?.id ?? ""
+    if (requested.current?.first === first) return
+    const request = { first, count: (requested.current?.count ?? 0) + 1 }
+    requested.current = request
+    const client = connection.current
+    function finish(error?: Error) {
+      if (requested.current === request && client === connection.current) {
+        setPreview(undefined)
+        if (error) setError(error.message)
+      }
+    }
+    // A page can contain only hidden events. The host publishes its splice
+    // asynchronously after the acknowledgement, so allow it to arrive first.
+    call("earlier").then(() => window.setTimeout(finish, 1500), finish)
+  }, [preview, generation, session, rows, call])
+
+  const shown = preview?.rows ?? rows
+  const thread = session?.id ?? selection.current.thread
+  const reading = useMemo(
+    () =>
+      target && thread
+        ? readingFor(readingKey(target.id, thread), shown, !!preview, depth.current)
+        : undefined,
+    [target, thread, shown, preview],
+  )
   const load = useCallback(async function load(archived = false, cursor?: string, refresh = false) {
     const client = connection.current
     if (!client) return
@@ -319,6 +368,17 @@ export function useChat() {
             if (s.turn || packet.rows.some((row) => row.role)) selection.current.thread = s.id
             if (!selection.current.thread && s.directory) selection.current.value = s.directory
           }
+          if (packet.reset) {
+            requested.current = undefined
+            const id = s.id ?? selection.current.thread
+            const snapshot = id ? savedReading(readingKey(activeServer.current, id)) : undefined
+            setPreview(snapshot)
+            if (snapshot) {
+              restore = 0
+              depth.current = 0
+            }
+          }
+          if (s.issue) setPreview(undefined)
           latest.current = s
           setSession(s)
           setAlert(!!s.id && localStorage[notificationKey(activeServer.current, s.id)] === "true")
@@ -514,10 +574,14 @@ export function useChat() {
     try {
       if (item.source && (!ready || owner !== activeServer.current)) {
         await combined.act(op, item)
-        if (op === "delete") forkDrafts.current.delete(draftKey(owner, thread))
+        if (op === "delete") {
+          forgetReading(readingKey(owner, thread))
+          forkDrafts.current.delete(draftKey(owner, thread))
+        }
         return
       }
       await call(op, { thread })
+      if (op === "delete") forgetReading(readingKey(owner, thread))
       if (client !== connection.current) return
       if (view.current === token && thread === latest.current?.id) open()
       if (op === "delete") forkDrafts.current.delete(draftKey(activeServer.current, thread))
@@ -543,7 +607,8 @@ export function useChat() {
     version,
     diagnostic,
     session,
-    rows,
+    rows: shown,
+    reading,
     generation,
     composer,
     initialDraft,
