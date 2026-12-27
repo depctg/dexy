@@ -71,6 +71,7 @@ export function Composer({
   picker,
   empty,
   online,
+  connecting,
   offline,
   update,
 }: {
@@ -85,6 +86,7 @@ export function Composer({
   picker: RefObject<HTMLInputElement | null>
   empty: boolean
   online: boolean
+  connecting?: boolean
 }) {
   const { call, error } = useContext(Actions)
   const [section, setSection] = useState("")
@@ -106,6 +108,7 @@ export function Composer({
   const stop = !!s?.turn && !hasDraft
   const enabled =
     online &&
+    !connecting &&
     s?.connected &&
     !s.pending &&
     !busy &&
@@ -147,7 +150,7 @@ export function Composer({
       setBusy(false)
     }
   }
-  const workspace = s && (
+  const workspace = s && !connecting && (
     <button
       className="workspace"
       onClick={() => setSection("workspace")}
@@ -160,11 +163,12 @@ export function Composer({
     </button>
   )
   const agentCount = s?.agents?.filter(isRunningAgent).length ?? 0
-  const work = (s?.turn || s?.pending) && (
-    <div className="work">
+  const work = (connecting || s?.turn || s?.pending) && (
+    <div className="work" role={connecting ? "status" : undefined}>
       <LoaderCircle className="spin" size={15} />
-      <span>{s.turn ? "Working" : "Starting"}</span> <Timer start={s.start} />
-      {agentCount > 0 && (
+      <span>{connecting ? "Connecting…" : s?.turn ? "Working" : "Starting"}</span>
+      {!connecting && <Timer start={s?.start} />}
+      {!connecting && agentCount > 0 && (
         <div
           className="agent-count"
           role="img"
@@ -329,7 +333,7 @@ export function Composer({
               action={() => picker.current?.click()}
             />
             {!phone && workspace}
-            {s && <SessionTools s={s} phone={phone} setSection={setSection} />}
+            {s && !connecting && <SessionTools s={s} phone={phone} setSection={setSection} />}
             <button
               className="submit icon"
               disabled={!enabled}

@@ -128,6 +128,8 @@ function App() {
     version,
     diagnostic,
     session: mainSession,
+    selectedThread,
+    selectedTitle,
     rows: mainRows,
     reading: progress,
     generation,
@@ -160,7 +162,8 @@ function App() {
   const call = btw ? side.call : mainCall
   const error = btw ? btwError : mainError
   const setError = btw ? setBtwError : setMainError
-  const connected = btw ? !!session?.id && !failure : ready
+  const opening = !btw && !lost && (!session ? !mainError : !!session.connecting || !!progress?.restoring)
+  const connected = btw ? !!session?.id && !failure : ready && !opening
   const [copyText, setCopyText] = useState<string>()
   const [drawerOverride, setDrawer] = useState<boolean>()
   const [filesOverride, setFiles] = useState<boolean>()
@@ -243,15 +246,12 @@ function App() {
       share,
       preview: (file: FileRef) => setPreview({ file, owner: previewOwner }),
       error: setError,
-      locked:
-        !!agent || (!btw && !!progress?.restoring) || !connected || !session?.connected || session.readOnly,
+      locked: !!agent || !connected || !session?.connected || session.readOnly,
     }),
     [
       call,
       child.call,
       !!agent,
-      !!btw,
-      progress?.restoring,
       copy,
       share,
       previewOwner,
@@ -286,9 +286,8 @@ function App() {
   function selectThread(t: Thread) {
     if (
       onTarget(t) &&
-      mainSession?.id === t.id &&
-      mainSession.connected &&
-      mainSession.archived === !!t.archived
+      ((opening && selectedThread === t.id) ||
+        (mainSession?.id === t.id && mainSession.connected && mainSession.archived === !!t.archived))
     )
       showChat()
     else open({ thread: t.id, title: t.title, archived: t.archived }, t.source)
@@ -297,7 +296,7 @@ function App() {
     return (
       <div
         key={JSON.stringify([t.source?.id, t.id])}
-        className={"thread " + (onTarget(t) && session?.id === t.id ? "selected" : "")}
+        className={"thread " + (onTarget(t) && (session?.id ?? selectedThread) === t.id ? "selected" : "")}
       >
         <button
           onClick={() => selectThread(t)}
@@ -361,6 +360,7 @@ function App() {
     )
   }, [page.items, q, projectKey, projectServer])
   const empty =
+    !(selectedThread && opening) &&
     !session?.readOnly &&
     !session?.earlier &&
     !session?.turn &&
@@ -369,7 +369,7 @@ function App() {
     ? "BTW"
     : session?.title === "New Session"
       ? history.items.find((t) => onTarget(t) && t.id === session.id)?.title || session.title
-      : session?.title
+      : (session?.title ?? selectedTitle)
   const chatTitle = empty && !btw ? undefined : displayTitle
   useEffect(() => {
     document.title = chatTitle ? `Roxy - ${chatTitle}` : "Roxy"
@@ -395,7 +395,7 @@ function App() {
     if (btw) return failure ? "BTW unavailable" : session?.connected ? "Ask a side question" : "Opening BTW…"
     if (session?.issue) return "Couldn’t open chat"
     if (lost) return "Write a draft"
-    return session?.connecting || !session ? "Connecting…" : "What can I help with?"
+    return "What can I help with?"
   }
   function shareChat() {
     const text = displayed
@@ -422,10 +422,10 @@ function App() {
       icon: alert ? BellRing : Bell,
       label: alert ? "Disable turn alert" : "Notify when finished",
       action: toggleAlert,
-      disabled: !session?.id || session.archived,
+      disabled: opening || !session?.id || session.archived,
       hidden: !!agent || !!btw,
     },
-    { icon: Upload, label: "Share chat", action: shareChat, hidden: empty },
+    { icon: Upload, label: "Share chat", action: shareChat, disabled: opening, hidden: empty },
     {
       icon: Settings2,
       label: "Session settings",
@@ -740,6 +740,7 @@ function App() {
                 key={"draft" + generation}
                 s={mainSession}
                 picker={picker}
+                connecting={opening}
                 online={ready}
                 offline={!!lost}
                 update={
@@ -774,10 +775,10 @@ function App() {
                 <div className="scrim" onClick={() => setFiles(false)} />
                 <div className="chat-side">
                   <Files
-                    rows={displayed}
+                    rows={opening ? [] : displayed}
                     close={() => setFiles(false)}
                     attach={
-                      agent
+                      agent || opening
                         ? undefined
                         : () => {
                             if (phone) setFiles(false)

@@ -1,7 +1,7 @@
-import { useState, useRef, useMemo, useCallback, useEffect } from "react"
+import { useState, useRef, useMemo, useCallback, useEffect, useLayoutEffect } from "react"
 import { needsSignIn } from "./access"
 import { useHome } from "./useHome"
-import { forgetReading, readingFor, readingKey, savedReading } from "./readingCache"
+import { forgetReading, readingFor, readingKey, savedReading, type Reading } from "./readingCache"
 import { Connection } from "./connection"
 import type { Draft } from "./Composer"
 import { messageText, type Call, type Row, type Session, type Target, type Thread } from "./types"
@@ -60,6 +60,7 @@ export function useChat() {
     const thread = selection.current.thread
     return thread ? savedReading(readingKey(initialServer, thread)) : undefined
   })
+  const activeReading = useRef<Reading>(undefined)
   const requested = useRef<{ first: string; length: number } | undefined>(undefined)
   const view = useRef(0),
     depth = useRef(0)
@@ -75,6 +76,9 @@ export function useChat() {
 
   const [alert, setAlert] = useState(false)
   const resetChat = useCallback((next: Selection = {}, fork = false, destination = activeServer.current) => {
+    // Snapshot only on departure, never on every token of a streaming turn.
+    activeReading.current?.saveLatest()
+    activeReading.current = undefined
     view.current++
     setGeneration(view.current)
     setForking(false)
@@ -129,11 +133,24 @@ export function useChat() {
       )
     return request
   }, [])
+  const shown = preview?.rows ?? rows
+  const thread = session?.id ?? selection.current.thread
+  const reading = useMemo(
+    () => (target && thread ? readingFor(readingKey(target.id, thread), shown, !!preview) : undefined),
+    [target, thread, shown, preview],
+  )
+  useLayoutEffect(() => {
+    activeReading.current = session?.connected ? reading : undefined
+  }, [reading, session?.connected])
+
   // A fixed page count loses the old top of the transcript when new turns
   // arrive. Page to the prior boundary, one confirmed prepend at a time.
   useEffect(() => {
     if (!preview || generation !== view.current || !session?.connected || session.loadingEarlier) return
-    if (!session.earlier || rows.some((row) => row.id === preview.first) || session.notice) {
+    // A recent preview needs no paging unless the reader scrolled up while
+    // waiting for the initial transcript. Respect that new position as well.
+    const boundary = reading?.position && (preview.first ?? preview.rows[0]?.id)
+    if (!boundary || !session.earlier || rows.some((row) => row.id === boundary) || session.notice) {
       setPreview(undefined)
       return
     }
@@ -154,14 +171,8 @@ export function useChat() {
     // A page can contain only hidden events. The host publishes its splice
     // asynchronously after the acknowledgement, so allow it to arrive first.
     call("earlier").then(() => window.setTimeout(finish, 1500), finish)
-  }, [preview, generation, session, rows, call])
+  }, [preview, generation, session, rows, reading, call])
 
-  const shown = preview?.rows ?? rows
-  const thread = session?.id ?? selection.current.thread
-  const reading = useMemo(
-    () => (target && thread ? readingFor(readingKey(target.id, thread), shown, !!preview) : undefined),
-    [target, thread, shown, preview],
-  )
   const load = useCallback(async function load(archived = false, cursor?: string, refresh = false) {
     const client = connection.current
     if (!client) return
@@ -240,9 +251,10 @@ export function useChat() {
       return changeServer(source, next)
     }
     resetChat(next, fork)
-    call("open", { view: view.current, ...next, fold: localStorage.fold === "true" }).catch((e) =>
-      setError(e.message),
-    )
+    const token = view.current
+    call("open", { view: token, ...next, fold: localStorage.fold === "true" }).catch((e) => {
+      if (token === view.current) setError(e.message)
+    })
   }
   async function forkChat() {
     const thread = latest.current?.id
@@ -365,14 +377,16 @@ export function useChat() {
           if (packet.reset) {
             requested.current = undefined
             const id = s.id ?? selection.current.thread
+            // A socket reconnect can reset the same chat without resetChat.
+            activeReading.current?.saveLatest()
             const snapshot = id ? savedReading(readingKey(activeServer.current, id)) : undefined
             setPreview(snapshot)
-            if (snapshot) {
+            if (snapshot?.first) {
               restore = 0
               depth.current = 0
             }
           }
-          if (s.issue) setPreview(undefined)
+          if (s.issue && !s.connecting && !s.connected) setPreview(undefined)
           latest.current = s
           setSession(s)
           setAlert(!!s.id && localStorage[notificationKey(activeServer.current, s.id)] === "true")
@@ -427,7 +441,6 @@ export function useChat() {
             if (chosen) await client.call("select", { target: chosen.id })
             if (connection.current !== client) return
             setLost(null)
-            setReady(true)
             setError("")
             attempt = 0
             await client.call("open", {
@@ -435,7 +448,10 @@ export function useChat() {
               ...selection.current,
               fold: localStorage.fold === "true",
             })
-            if (connection.current === client) refreshLists()
+            if (connection.current === client) {
+              setReady(true)
+              refreshLists()
+            }
           } catch (e) {
             if (connection.current === client) setError((e as Error).message)
           }
@@ -565,20 +581,22 @@ export function useChat() {
     const owner = item.source?.id ?? activeServer.current
     const client = connection.current
     const token = view.current
+    const forget = () => {
+      const key = readingKey(owner, thread)
+      if (activeReading.current?.key === key) activeReading.current = undefined
+      forgetReading(key)
+      forkDrafts.current.delete(draftKey(owner, thread))
+    }
     try {
       if (item.source && (!ready || owner !== activeServer.current)) {
         await combined.act(op, item)
-        if (op === "delete") {
-          forgetReading(readingKey(owner, thread))
-          forkDrafts.current.delete(draftKey(owner, thread))
-        }
+        if (op === "delete") forget()
         return
       }
       await call(op, { thread })
-      if (op === "delete") forgetReading(readingKey(owner, thread))
+      if (op === "delete") forget()
       if (client !== connection.current) return
       if (view.current === token && thread === latest.current?.id) open()
-      if (op === "delete") forkDrafts.current.delete(draftKey(activeServer.current, thread))
       refreshLists()
     } catch (e) {
       if (client === connection.current) setError((e as Error).message)
@@ -601,6 +619,8 @@ export function useChat() {
     version,
     diagnostic,
     session,
+    selectedThread: selection.current.thread,
+    selectedTitle: selection.current.title,
     rows: shown,
     reading,
     generation,
