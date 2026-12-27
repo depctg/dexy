@@ -11,7 +11,15 @@ import {
 } from "./readingCache"
 import { Connection } from "./connection"
 import type { Draft } from "./Composer"
-import { messageText, type Call, type Row, type Session, type Target, type Thread } from "./types"
+import {
+  messageText,
+  rowContaining,
+  type Call,
+  type Row,
+  type Session,
+  type Target,
+  type Thread,
+} from "./types"
 
 type Page = { items: Thread[]; cursor?: string }
 type Selection = { thread?: string; archived?: boolean; title?: string; value?: string }
@@ -226,7 +234,7 @@ export function useChat() {
         activeReading.current?.position &&
         latest.current?.earlier &&
         !latest.current.notice &&
-        !liveRows.current.some((row) => row.id === boundary)
+        !rowContaining(liveRows.current, boundary)
       ) {
         const first = liveRows.current[0]?.id
         const result = await client!.call("earlier", { thread, restore: true })

@@ -1431,10 +1431,24 @@ test("the working bar counts active subagents and Outputs opens read-only conver
 
 test("web actions share a counted globe disclosure and keep search details", async ({ page: p }) => {
   const web = { kind: "detail", category: "search", title: "Web search" }
-  const search = { title: "Search", summary: "compiler releases", sites: ["swift.org"] }
-  const open = { title: "Open page", summary: "https://swift.org/download/", sites: ["swift.org"] }
+  const search = {
+    id: "web",
+    title: "Search",
+    summary: "compiler releases",
+    sites: ["swift.org"],
+    status: "completed",
+  }
+  const open = {
+    id: "open",
+    title: "Open page",
+    summary: "https://swift.org/download/",
+    sites: ["swift.org"],
+    status: "running",
+  }
   const find = {
+    id: "find",
     title: "Find in page",
+    status: "completed",
     summary: "https://docs.example.org/guide\nrelease notes",
     sites: ["docs.example.org"],
   }
@@ -1449,6 +1463,7 @@ test("web actions share a counted globe disclosure and keep search details", asy
         packet.reset = true
         packet.rows = rows
         finish = () => {
+          open.status = "completed"
           actions.push(find)
           packet.rows.push(
             { id: "reply", final: false, message: { kind: "text", text: "Checking the next version." } },
@@ -1467,6 +1482,7 @@ test("web actions share a counted globe disclosure and keep search details", asy
   const first = summaries.first()
   await expect(first).toContainText(/2.*swift\.org/)
   await expect(first).not.toContainText("Web search")
+  await expect(first.locator("small")).toHaveText("running")
   await expect(first.getByRole("img", { name: "Web activity" })).toBeVisible()
   await expect(p.getByText(search.summary)).toBeHidden()
   await first.click()
@@ -1475,6 +1491,7 @@ test("web actions share a counted globe disclosure and keep search details", asy
   finish!()
   await expect(summaries).toHaveCount(2)
   await expect(first).toContainText(/3.*swift\.org.*docs\.example\.org/)
+  await expect(first.locator("small")).toHaveCount(0)
   expect((await first.innerText()).match(/swift\.org/g)).toHaveLength(1)
   await expect(summaries.last()).toContainText("next version")
   await expect(p.getByText("release notes")).toBeVisible()

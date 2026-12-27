@@ -32,7 +32,16 @@ import remarkMath from "remark-math"
 import rehypeKatex from "rehype-katex"
 import "katex/dist/katex.min.css"
 import hljs from "highlight.js/lib/common"
-import { messageText, clock, duration, folder, type Message, type Row, type FileRef } from "./types"
+import {
+  messageText,
+  rowContaining,
+  clock,
+  duration,
+  folder,
+  type Message,
+  type Row,
+  type FileRef,
+} from "./types"
 import { Popover } from "./Popover"
 import { Icon, Timer } from "./ui"
 
@@ -221,9 +230,12 @@ function Interaction({ m }: { m: Extract<Message, { kind: "approval" | "input" }
 
 function WebActivity({ m }: { m: Extract<Message, { kind: "detail" }> }) {
   // Older snapshots have a single search detail without the actions array.
-  const actions = m.actions ?? [{ title: m.title, summary: m.summary, status: m.status, sites: [] }]
+  const actions = m.actions ?? [
+    { id: "search", title: m.title, summary: m.summary, status: m.status, sites: [] },
+  ]
   const sites = [...new Set(actions.flatMap((a) => a.sites))]
   const preview = sites.join(", ") || actions.find((a) => a.summary)?.summary
+  const status = actions.find((a) => a.status && a.status !== "completed")?.status
   return (
     <Disclosure
       label={
@@ -233,18 +245,16 @@ function WebActivity({ m }: { m: Extract<Message, { kind: "detail" }> }) {
             {actions.length}
             {preview && " · " + preview}
           </span>
-          {m.status && m.status !== "completed" && <small className="run-status">{m.status}</small>}
+          {status && <small className="run-status">{status}</small>}
         </>
       }
     >
       <ol className="web-actions">
-        {actions.map((action, i) => (
-          <li key={i}>
+        {actions.map((action) => (
+          <li key={action.id}>
             <strong>{action.title}</strong> {action.status && <small>{action.status}</small>}
             {action.summary?.split("\n").map((line, j) => (
-              <div key={j}>
-                {/^https:\/\/\S+$/i.test(line) ? <Link url={line}>{line}</Link> : line}
-              </div>
+              <div key={j}>{/^https:\/\/\S+$/i.test(line) ? <Link url={line}>{line}</Link> : line}</div>
             ))}
             <small>{action.sites.filter((site) => !action.summary?.includes(site)).join(", ")}</small>
           </li>
@@ -651,7 +661,8 @@ export function Transcript({
     }
     if (!rows.length) return
     const el = ref.current!
-    const item = el.querySelector<HTMLElement>(`article[data-row-id="${CSS.escape(saved.id)}"]`)
+    const row = rowContaining(rows, saved.id)
+    const item = row && el.querySelector<HTMLElement>(`article[data-row-id="${CSS.escape(row.id)}"]`)
     if (!item) {
       if (progress.restoring) setAway(true)
       else {

@@ -96,7 +96,7 @@ export type Message =
       title: string
       category: string
       agentIDs?: string[]
-      actions?: { title: string; summary?: string; sites: string[]; status?: string }[]
+      actions?: { id: string; title: string; summary?: string; sites: string[]; status?: string }[]
       summary?: string
       status?: string
       body?: Message
@@ -171,6 +171,15 @@ export function duration(time: number) {
   ]
     .filter(Boolean)
     .join(" ")
+}
+
+// A previously bookmarked web action may now be inside a larger group
+// after earlier pages have been loaded or the transcript was refreshed.
+export function rowContaining(rows: Row[], id: string) {
+  return rows.find(
+    ({ id: key, message }) =>
+      key === id || (message.kind === "detail" && message.actions?.some((action) => action.id === id)),
+  )
 }
 
 export function messageText(m: Message, output?: (key: string) => string): string {
