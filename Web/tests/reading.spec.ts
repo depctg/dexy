@@ -419,3 +419,52 @@ test("a deferred Run preserves its offset and folded output searches share one q
   await expect(page.locator("article.hit")).toContainText("match k109")
   expect(batches.map((batch) => batch.length)).toEqual([100, 10])
 })
+
+test("thinking starts at one second and hides zero-second reasoning in replies and folded turns", async ({
+  page,
+  isMobile,
+}) => {
+  if (isMobile)
+    await page.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true }))
+  const now = new Date("2026-01-01T00:00:00Z")
+  await page.clock.install({ time: now })
+  await page.clock.pauseAt(new Date(now.getTime() + 1000))
+  const brief = { kind: "reasoning", running: false, duration: 0, steps: ["brief note"] }
+  await page.routeWebSocket("**/ws", (ws) => {
+    ws.onMessage((raw) => {
+      const { op, id, view } = JSON.parse(String(raw))
+      const reply = (result = {}) => ws.send(JSON.stringify({ id, result }))
+      if (op === "targets") return reply({ items: [{ name: "Test", id: "test" }] })
+      if (op === "list") return reply({ items: [] })
+      if (op === "open") {
+        const rows = [
+          brief,
+          { kind: "group", items: [{ ...brief, duration: 0.999 }, { kind: "text", text: "Reply" }] },
+          { kind: "activities", rows: [{ id: "zero", message: brief }] },
+          { ...brief, duration: 1 },
+          { ...brief, duration: undefined },
+          { ...brief, running: true, start: now.getTime() / 1000 + 1 },
+        ].map((message, i) => ({ id: String(i), message }))
+        ws.send(
+          JSON.stringify({
+            event: "state",
+            view,
+            reset: true,
+            at: 0,
+            remove: 0,
+            state: { id: "chat", connected: true, idle: true, title: "Test", features: [], commands: [] },
+            rows,
+          }),
+        )
+      }
+      reply()
+    })
+  })
+  await page.goto("/")
+  const chat = page.locator(".transcript")
+  await expect(chat.getByText("Reply", { exact: true })).toBeVisible()
+  await expect(chat.locator("article")).toHaveCount(3)
+  await expect(chat.locator("summary")).toHaveText(["Thought for 1s", "Reasoning"])
+  await page.clock.fastForward(1000)
+  await expect(chat.locator("summary").last()).toContainText("Thinking 1s")
+})

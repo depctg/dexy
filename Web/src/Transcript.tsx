@@ -232,6 +232,43 @@ function ImageActivity({ file, title }: { file: FileRef; title: string }) {
   )
 }
 
+// Keep hidden reasoning out of search, copy and folded activity counts too.
+// The plugin leaves a running block at the tail until another message arrives.
+export function useVisibleRows(rows: Row[]) {
+  const tail = rows.at(-1)?.message
+  const start = tail?.kind === "reasoning" && tail.running ? tail.start : undefined
+  const [tick, refresh] = useState(0)
+  const revealAt = start != null ? start * 1000 + 1000 : 0
+  const waiting = revealAt > Date.now()
+  useEffect(() => {
+    if (!waiting) return
+    const timer = setTimeout(() => refresh((n) => n + 1), revealAt - Date.now())
+    return () => clearTimeout(timer)
+  }, [waiting, revealAt, tick])
+
+  return useMemo(() => {
+    function visible(m: Message): boolean {
+      return m.kind !== "reasoning" || (m.running ? !waiting : m.duration == null || m.duration >= 1)
+    }
+    function project(entries: Row[]) {
+      const result: Row[] = []
+      for (const row of entries) {
+        const m = row.message
+        if (!visible(m)) continue
+        if (m.kind === "group" && !m.items.every(visible)) {
+          const items = m.items.filter(visible)
+          if (items.length) result.push({ ...row, message: { ...m, items } })
+        } else if (m.kind === "activities") {
+          const rows = project(m.rows)
+          if (rows.length) result.push({ ...row, message: { ...m, rows } })
+        } else result.push(row)
+      }
+      return result
+    }
+    return project(rows)
+  }, [rows, waiting])
+}
+
 function Block({ m }: { m: Message }): ReactNode {
   switch (m.kind) {
     case "group":

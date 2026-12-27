@@ -34,7 +34,7 @@ import {
 import { useChat } from "./useChat"
 import { useSideChat } from "./useSideChat"
 import { Actions } from "./actions"
-import { Transcript } from "./Transcript"
+import { Transcript, useVisibleRows } from "./Transcript"
 import { Files } from "./Files"
 import { AgentHeader, Agents, agentEvents, useAgent } from "./Agents"
 import { Composer } from "./Composer"
@@ -180,7 +180,9 @@ function App() {
   const [agentID, selectAgent] = useState<string>()
   const agent = session?.agents?.find((a) => a.id === agentID)
   const child = useAgent(target?.id, agent?.hasThread ? agent.id : undefined)
-  const displayed = agent ? (child.rows?.length ? child.rows : agentEvents(rows, agent.id)) : rows
+  const displayed = useVisibleRows(
+    agent ? (child.rows?.length ? child.rows : agentEvents(rows, agent.id)) : rows,
+  )
   const reading = agent ? child.state : session
   // A reconnect can remove the selected child. Never render its file against another conversation's Actions.
   const previewOwner = JSON.stringify([target?.id, generation, session?.id, agent?.id])
