@@ -1,5 +1,7 @@
 export type Target = { id: string; name: string }
 export type Thread = {
+  source?: Target
+  canRename?: boolean
   id: string
   title: string
   directory?: string
