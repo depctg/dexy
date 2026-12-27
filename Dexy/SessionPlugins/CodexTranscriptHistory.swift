@@ -424,6 +424,9 @@ struct CodexTranscriptHistory {
         for entry in entries {
             if turnDiffIDs.contains(entry.id) { continue }
             if case let .web(actions) = entry.message, var action = actions.first {
+                // A following tool consumes pending reasoning without displaying it.
+                // Discard it here so grouping and pagination see the same visible neighbors.
+                while case .reasoning? = rows.last?.message { rows.removeLast() }
                 action.id = entry.id
                 if let last = rows.indices.last, case var .web(previous) = rows[last].message,
                    let turn = itemTimings[entry.id]?.turnID, let earlier = previous.first,
