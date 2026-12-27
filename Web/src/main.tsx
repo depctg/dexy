@@ -129,6 +129,7 @@ function App() {
     diagnostic,
     session: mainSession,
     rows: mainRows,
+    reading: progress,
     generation,
     composer,
     initialDraft,
@@ -242,12 +243,15 @@ function App() {
       share,
       preview: (file: FileRef) => setPreview({ file, owner: previewOwner }),
       error: setError,
-      locked: !!agent || !connected || !session?.connected || session.readOnly,
+      locked:
+        !!agent || (!btw && !!progress?.restoring) || !connected || !session?.connected || session.readOnly,
     }),
     [
       call,
       child.call,
       !!agent,
+      !!btw,
+      progress?.restoring,
       copy,
       share,
       previewOwner,
@@ -721,6 +725,7 @@ function App() {
                   phone={phone}
                   key={agent?.id || (btw ? "btw" : generation)}
                   rows={displayed}
+                  progress={btw || agent ? undefined : progress}
                   earlier={!!reading?.earlier}
                   loading={!!reading?.loadingEarlier}
                   search={search}

@@ -37,6 +37,7 @@ import { Popover } from "./Popover"
 import { Icon, Timer } from "./ui"
 
 import { Actions } from "./actions"
+import type { Position, Reading } from "./readingCache"
 
 export function Code({ text, lang = "" }: { text: string; lang?: string }) {
   const [copied, setCopied] = useState(false)
@@ -468,6 +469,7 @@ const Entry = memo(function Entry({ row, hit, phone }: { row: Row; hit: boolean;
   const bubble = phone && row.role === "user" && row.message.kind === "text" && row.time != null
   return (
     <article
+      data-row-id={row.id}
       className={(row.role === "user" ? "user" : row.final ? "final" : "activity") + (hit ? " hit" : "")}
     >
       {phone && row.final && row.duration != null && row.duration >= 1 && row.message.kind !== "group" && (
@@ -499,9 +501,30 @@ const Entry = memo(function Entry({ row, hit, phone }: { row: Row; hit: boolean;
   )
 })
 
+// Anchor to the first visible row rather than a distance from the end.
+// A session can receive new messages or load more history while it is closed.
+function visiblePosition(el: HTMLElement): Position | undefined {
+  const items = el.firstElementChild!.children
+  const top = el.getBoundingClientRect().top
+  let low = 0,
+    high = items.length
+  while (low < high) {
+    const i = (low + high) >>> 1
+    if (items[i].getBoundingClientRect().bottom <= top) low = i + 1
+    else high = i
+  }
+  // The Load earlier button may be the first visible element.
+  const item = (items[low]?.matches("article") ? items[low] : items[low + 1]) as HTMLElement | undefined
+  const id = item?.dataset.rowId
+  if (!item || !id) return
+  const open = Array.from(item.querySelectorAll("details")).flatMap((d, index) => (d.open ? [index] : []))
+  return { id, offset: item.getBoundingClientRect().top - top, open: open.length ? open : undefined }
+}
+
 export function Transcript({
   phone,
   rows,
+  progress,
   earlier,
   loading,
   search,
@@ -509,6 +532,7 @@ export function Transcript({
 }: {
   phone: boolean
   rows: Row[]
+  progress?: Reading
   earlier: boolean
   loading: boolean
   search: boolean
@@ -517,6 +541,7 @@ export function Transcript({
   const { call, error } = useContext(Actions)
   const ref = useRef<HTMLDivElement>(null),
     end = useRef(true),
+    revealing = useRef(false),
     anchor = useRef<number | null>(null)
   const [away, setAway] = useState(false)
   const [q, setQ] = useState(""),
@@ -526,12 +551,67 @@ export function Transcript({
       ? rows.flatMap((r, i) => (messageText(r.message).toLowerCase().includes(q.toLowerCase()) ? [i] : []))
       : []
   const match = hits[index % hits.length]
+  function trackScroll(el: HTMLElement) {
+    if (revealing.current || !el.clientHeight || !rows.length) return
+    end.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60
+    setAway(!end.current)
+    if (!progress || document.hidden) return
+    if (end.current) progress.save()
+    else {
+      const position = visiblePosition(el)
+      if (position) progress.save(position)
+    }
+  }
+  // Position both the cached transcript and the reconciled server transcript.
+  // A user can keep scrolling between the two, so read the latest position.
+  useLayoutEffect(() => {
+    const saved = progress?.position
+    if (!saved || !rows.length) return
+    const el = ref.current!
+    const item = el.querySelector<HTMLElement>(`article[data-row-id="${CSS.escape(saved.id)}"]`)
+    if (!item) {
+      if (!progress.restoring) {
+        progress.save()
+        end.current = true
+        el.scrollTop = el.scrollHeight
+        setAway(false)
+      }
+      return
+    }
+    end.current = false
+    revealing.current = true
+    // A disclosure mounts its children asynchronously. Restore outer details
+    // before inner ones and measure the offset only once the text is present.
+    let index = 0
+    const reveal = () => {
+      const details = item.querySelectorAll("details")
+      while (saved.open && index < saved.open.length) {
+        const detail = details[saved.open[index++]]
+        if (detail && !detail.open) {
+          detail.open = true
+          return
+        }
+      }
+      observer.disconnect()
+      el.scrollTop += item.getBoundingClientRect().top - el.getBoundingClientRect().top - saved.offset
+      revealing.current = false
+      trackScroll(el)
+    }
+    const observer = new MutationObserver(reveal)
+    observer.observe(item, { childList: true, subtree: true })
+    reveal()
+    return () => {
+      observer.disconnect()
+      revealing.current = false
+    }
+  }, [progress?.key, progress?.restoring, !!rows.length])
   useLayoutEffect(() => {
     const el = ref.current!
     if (anchor.current !== null && !loading) {
       el.scrollTop = el.scrollHeight - anchor.current
       anchor.current = null
     } else if (end.current && match == null) el.scrollTop = el.scrollHeight
+    if (!end.current && !loading && match == null) trackScroll(el)
   }, [rows, loading, match])
   useLayoutEffect(() => {
     if (match == null) return
@@ -579,20 +659,12 @@ export function Transcript({
           <Icon icon={X} label="Close search" action={close} />
         </div>
       )}
-      <div
-        className="scroll"
-        ref={ref}
-        onScroll={(e) => {
-          const el = e.currentTarget
-          end.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60
-          setAway(!end.current)
-        }}
-      >
-        <div className="column transcript">
+      <div className="scroll" ref={ref} onScroll={(e) => trackScroll(e.currentTarget)}>
+        <div className="column transcript" inert={progress?.restoring}>
           {earlier && (
             <button
               className="earlier pill"
-              disabled={loading}
+              disabled={loading || progress?.restoring}
               onClick={() => {
                 const el = ref.current!
                 anchor.current = el.scrollHeight - el.scrollTop
@@ -613,7 +685,9 @@ export function Transcript({
             aria-label="Jump to latest"
             className="latest icon"
             onClick={() => {
-              ref.current!.scrollTop = ref.current!.scrollHeight
+              const el = ref.current!
+              el.scrollTop = el.scrollHeight
+              trackScroll(el)
             }}
           >
             <ArrowDown size={18} />
