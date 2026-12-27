@@ -200,6 +200,11 @@ extension TranscriptEntry {
 }
 
 struct CommandRun: Equatable, Sendable {
+    struct SavedOutput: Equatable, Sendable {
+        let turnID: String
+        let itemID: String
+    }
+    var savedOutput: SavedOutput?
     let command: String
     let summary: String
     var status: ActivityStatus

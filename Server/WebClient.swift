@@ -10,6 +10,8 @@ private struct Action: Decodable {
     let target: UUID?
     let thread, title, cursor, value, key, choice, forkSource: String?
     let archived, fold, temporary, home: Bool?
+    let restore, lazyOutput: Bool?
+    let keys: [String]?
     let revision: UUID?
     let answers: [String: String]?
     let images: [Data]?
@@ -39,6 +41,8 @@ final class WebClient {
     private var lastDirectory: String?
     private var live: LiveSession?
     private var runner: Task<Void, Never>?
+    private var historyReads: [Int: Task<Void, Never>] = [:]
+    private var lazyOutput = false
     private var fold = false
     private var view = 0
     private var rows: [TranscriptEntry] = []
@@ -72,6 +76,10 @@ final class WebClient {
                     continue
                 }
                 do {
+                    if action.op == "earlier" || action.op == "output" {
+                        try client.readHistory(action)
+                        continue
+                    }
                     let result = try await client.handle(action)
                     client.send(["id": action.id, "result": result])
                 } catch {
@@ -111,7 +119,10 @@ final class WebClient {
             self.send(["event": "sessions", "target": self.store.server.id.uuidString])
         }
         listWatcher = Task { [store, weak self] in
-            await store.observeSessions(on: store.server, startingWith: connection, reconnect: !home) { backend in
+            await store.observeSessions(on: store.server, startingWith: connection, reconnect: !home, onDeletion: { [weak self] id in
+                guard !Task.isCancelled, let self, self.store === store else { return }
+                self.send(["event": "sessions", "target": store.server.id.uuidString, "deleted": id])
+            }) { backend in
                 guard !Task.isCancelled, let self, self.store === store else { return }
                 self.listBackend = backend
                 self.send(["event": "sessions", "target": store.server.id.uuidString])
@@ -128,6 +139,8 @@ final class WebClient {
     private func close() {
         store.unregister(generation)
         generation = UUID()
+        for task in historyReads.values { task.cancel() }
+        historyReads.removeAll()
         runner?.cancel()
         runner = nil
         live = nil
@@ -163,18 +176,57 @@ final class WebClient {
             }
             lastDirectory = directory
         }
+        publishRows(visible, state: state, reset: reset)
+    }
+
+    private func publishRows(_ visible: [TranscriptEntry], state: Object, reset: Bool = false) {
         let shared = min(rows.count, visible.count)
         var first = 0
         while first < shared, rows[first] == visible[first] { first += 1 }
         var tail = 0
         while tail < shared - first, rows[rows.count - 1 - tail] == visible[visible.count - 1 - tail] { tail += 1 }
-        let inserted = visible[first..<(visible.count - tail)].map(\.web)
+        let inserted = visible[first..<(visible.count - tail)].map { $0.web(lazyOutput: lazyOutput) }
         send(["event": "state", "view": view, "reset": reset, "state": state, "at": first, "remove": rows.count - first - tail, "rows": inserted])
         rows = visible
     }
 
+    // A slow history read must not hold the serial command loop, especially
+    // when the user sends, interrupts or switches conversations during restore.
+    private func readHistory(_ action: Action) throws {
+        guard let live, let thread = live.sessionID, action.thread == thread, live.connected,
+              historyReads.count < 4, historyReads[action.id] == nil else { throw WebError.stale }
+        let token = generation
+        historyReads[action.id] = Task { [weak self] in
+            guard let self else { return }
+            defer { if token == generation { historyReads[action.id] = nil } }
+            do {
+                try Task.checkCancellation()
+                let result: Object
+                if action.op == "earlier" {
+                    let advanced = await live.loadEarlier(restoring: action.restore == true, lazyOutput: lazyOutput)
+                    guard generation == token else { throw WebError.stale }
+                    // Deliver the splice before acknowledging progress, even
+                    // when the observation callback hasn't run yet.
+                    publishRows(live.webEntries(fold: fold), state: live.web(forkSource: token))
+                    result = ["advanced": advanced]
+                } else {
+                    guard lazyOutput, let keys = action.keys, (1...100).contains(keys.count) else { throw WebError.invalid }
+                    do {
+                        result = ["outputs": try await live.commandOutputs(for: Set(keys))]
+                    } catch BackendConnectionError.frameTooLarge where keys.count > 1 {
+                        result = ["split": true]
+                    }
+                    guard generation == token else { throw WebError.stale }
+                }
+                send(["id": action.id, "result": result])
+            } catch {
+                send(["id": action.id, "error": safeError(error)])
+            }
+        }
+    }
+
     private func handle(_ action: Action) async throws -> Object {
-        if live?.observeOnly == true, !["earlier", "preview", "close"].contains(action.op) {
+        if live?.observeOnly == true, !["preview", "close"].contains(action.op) {
             throw WebError.invalid
         }
         if let live, live.isTemporary, action.op != "close" {
@@ -220,9 +272,11 @@ final class WebClient {
             return try await fork(action)
         case "observe":
             guard let id = action.thread, !id.isEmpty else { throw WebError.invalid }
+            lazyOutput = action.lazyOutput == true
             start(LiveSession(target: store.server, threadID: id, title: "Subagent", archived: false, observeOnly: true))
         case "open":
             view = action.view ?? 0
+            lazyOutput = action.lazyOutput == true
             fold = action.fold == true
             start(LiveSession(target: store.server, threadID: action.thread, title: action.title ?? "New chat",
                               archived: action.archived == true, directory: action.value,
@@ -278,9 +332,8 @@ final class WebClient {
             fold = action.fold == true
             let visible = live.webEntries(fold: fold)
             send(["event": "state", "view": view, "state": live.web(forkSource: generation),
-                  "at": 0, "remove": rows.count, "rows": visible.map(\.web)])
+                  "at": 0, "remove": rows.count, "rows": visible.map { $0.web(lazyOutput: lazyOutput) }])
             rows = visible
-        case "earlier": await live.loadEarlier()
         case "send":
             guard live.connected else { throw WebError.disconnected }
             live.draft = value

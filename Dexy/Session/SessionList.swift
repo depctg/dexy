@@ -8,6 +8,7 @@ import Foundation
 extension SessionEnvironment {
     func observeSessions(on target: TargetServer, startingWith initial: any AgentBackend,
                          reconnect: Bool = true,
+                         onDeletion: @escaping (String) -> Void = { _ in },
                          refresh: (any AgentBackend) async -> Void) async {
         var backend = initial
         while true {
@@ -18,6 +19,7 @@ extension SessionEnvironment {
                     for try await frame in backend.events {
                         guard let sessionID = frame.sessionID else { continue }
                         if case .sessionLifecycle(.deleted) = frame.event {
+                            onDeletion(sessionID)
                             try? await interruptedReplies.remove(for: target, threadID: sessionID)
                         }
                         switch frame.event {

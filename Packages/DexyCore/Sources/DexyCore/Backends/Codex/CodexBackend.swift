@@ -31,6 +31,37 @@ public struct CodexBackend: AgentBackend {
         }
     }
 
+    func readHistoryPage<Value: Sendable>(
+        _ read: @Sendable (CodexConnection) async throws -> Value
+    ) async throws -> Value {
+        var retried = false
+        while true {
+            try Task.checkCancellation()
+            let reader = try await connection.historyReader(make: {
+                CodexConnection(transport: try makeTransport(), receivesEvents: false)
+            }, initialize: { [clientVersion] socket in
+                _ = try await Self.initialize(socket, clientVersion: clientVersion)
+            })
+            do {
+                try Task.checkCancellation()
+                return try await read(reader)
+            } catch let error as BackendConnectionError {
+                switch error {
+                case .closed, .network:
+                    // An idle reader may have expired. Replay only this idempotent read.
+                    await connection.discardHistoryReader(reader)
+                    guard !retried else { throw error }
+                    retried = true
+                case .frameTooLarge, .timeout:
+                    await connection.discardHistoryReader(reader)
+                    throw error
+                default:
+                    throw error
+                }
+            }
+        }
+    }
+
     func readOnSeparateConnection<Value: Sendable>(
         _ read: @Sendable (CodexConnection) async throws -> Value
     ) async throws -> Value {
