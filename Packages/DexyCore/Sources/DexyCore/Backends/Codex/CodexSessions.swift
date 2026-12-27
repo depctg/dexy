@@ -2,6 +2,7 @@ import Foundation
 
 private struct CodexThread: Decodable, Sendable {
     struct Status: Decodable, Sendable { let type: String }
+    struct Environment: Decodable, Sendable { let cwd: String? }
 
     let id: String
     let name: String?
@@ -12,9 +13,15 @@ private struct CodexThread: Decodable, Sendable {
     let ephemeral: Bool?
     let forkedFromId: String?
     let historyMode: String?
+    let environments: [Environment]?
     let cwd: String?
     let model: String?
     let modelProvider: String?
+
+    var currentDirectory: String? {
+        guard let environments, environments.count == 1 else { return nil }
+        return environments[0].cwd
+    }
 
     var session: BackendSession { session() }
 
@@ -29,7 +36,7 @@ private struct CodexThread: Decodable, Sendable {
         }
         return BackendSession(
             id: id, name: name, preview: preview, updatedAt: updatedAt, status: state,
-            workingDirectory: workingDirectory ?? cwd, model: model ?? self.model, reasoningLevel: reasoningLevel,
+            workingDirectory: workingDirectory ?? currentDirectory ?? cwd, model: model ?? self.model, reasoningLevel: reasoningLevel,
             modelProvider: modelProvider ?? self.modelProvider,
             originator: originator, historyFormat: historyMode, access: access, interactionMode: interactionMode
         )
@@ -50,7 +57,27 @@ extension CodexBackend {
             params: Params(cursor: query.cursor, archived: query.archived, limit: query.limit),
             as: Threads.self
         )
-        return BackendPage(items: reply.data.map(\.session), nextCursor: reply.nextCursor)
+        // The ordinary page includes history discovered from rollouts, whose
+        // cwd can be the creation directory. Keep its order and cursor, but
+        // look up indexed directories in batches for threads without a live cwd.
+        struct IndexQuery: Encodable {
+            let includedThreadIds: [String]
+            let useStateDbOnly = true
+            let archived: Bool
+            let limit: Int
+        }
+        var directories: [String: String] = [:]
+        let ids = reply.data.filter { $0.currentDirectory == nil }.map(\.id)
+        for start in stride(from: 0, to: ids.count, by: 100) {
+            let batch = Array(ids.dropFirst(start).prefix(100))
+            let params = IndexQuery(includedThreadIds: batch, archived: query.archived, limit: batch.count)
+            if let index = try? await connection.request("thread/list", params: params, as: Threads.self) {
+                for item in index.data { directories[item.id] = item.currentDirectory ?? item.cwd }
+            }
+            try Task.checkCancellation()
+        }
+        let items = reply.data.map { $0.session(workingDirectory: $0.currentDirectory ?? directories[$0.id]) }
+        return BackendPage(items: items, nextCursor: reply.nextCursor)
     }
 
     public func createSession(workingDirectory: String?) async throws -> BackendSession {
