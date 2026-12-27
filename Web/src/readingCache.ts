@@ -6,6 +6,7 @@ export type Reading = {
   restoring: boolean
   readonly position?: Position
   save: (position?: Position) => void
+  saveLatest: () => void
 }
 
 type Bookmark = { position: Position; first: string }
@@ -16,12 +17,21 @@ export const readingKey = (target: string, thread: string) =>
 // Only small bookmarks survive reloads. Size immutable rows once, including
 // inline images and tool output, so scrolling never re-serializes a transcript.
 const budget = 32 * 1024 * 1024
+const recentRows = 32
 const sizes = new WeakMap<Row, number>()
-const snapshots = new Map<string, { rows: Row[]; bytes: number }>()
+const snapshots = new Map<string, { rows: Row[]; bytes: number; first?: string }>()
 let used = 0
 function evict(key: string) {
   used -= snapshots.get(key)?.bytes ?? 0
   snapshots.delete(key)
+}
+function rowSize(row: Row) {
+  let size = sizes.get(row)
+  if (size === undefined) {
+    size = new Blob([JSON.stringify(row)]).size
+    sizes.set(row, size)
+  }
+  return size
 }
 const totals = new WeakMap<Row[], number>()
 function sizeOf(rows: Row[]) {
@@ -29,23 +39,32 @@ function sizeOf(rows: Row[]) {
   if (known !== undefined) return known
   let bytes = 1
   for (const row of rows) {
-    let size = sizes.get(row)
-    if (size === undefined) {
-      size = new Blob([JSON.stringify(row)]).size
-      sizes.set(row, size)
-    }
-    bytes += size + 1
+    bytes += rowSize(row) + 1
     if (bytes > budget) break
   }
   totals.set(rows, bytes)
   return bytes
 }
-function cache(key: string, rows: Row[]) {
+function cache(key: string, rows: Row[], first?: string) {
   evict(key)
-  const bytes = sizeOf(rows)
-  if (bytes > budget) return
+  let bytes = 1
+  if (first !== undefined) {
+    bytes = sizeOf(rows)
+    if (bytes > budget) return
+  } else {
+    // An older large image shouldn't prevent a preview of newer messages.
+    let start = rows.length
+    while (start > 0 && rows.length - start < recentRows) {
+      const next = bytes + rowSize(rows[start - 1]) + 1
+      if (next > budget) break
+      bytes = next
+      start--
+    }
+    if (start === rows.length) return
+    rows = rows.slice(start)
+  }
   while (used + bytes > budget) evict(snapshots.keys().next().value!)
-  snapshots.set(key, { rows, bytes })
+  snapshots.set(key, { rows, bytes, first })
   used += bytes
 }
 
@@ -100,13 +119,14 @@ function bookmark(key: string): Bookmark | undefined {
 
 export function savedReading(key: string) {
   const mark = bookmark(key)
-  if (!mark) return
   const entry = snapshots.get(key)
-  if (entry) {
+  // Another tab may have changed the bookmark before its storage event.
+  if (entry && entry.first === mark?.first) {
     snapshots.delete(key)
     snapshots.set(key, entry)
+    return { ...mark, rows: entry.rows }
   }
-  return { ...mark, rows: entry?.rows ?? [] }
+  if (mark) return { ...mark, rows: [] }
 }
 
 export function readingFor(key: string, rows: Row[], restoring: boolean): Reading {
@@ -117,15 +137,20 @@ export function readingFor(key: string, rows: Row[], restoring: boolean): Readin
     get position() {
       return mark?.position
     },
+    saveLatest() {
+      // Switching chats must not clear a bookmark set by another window.
+      if (rows.length && !restoring && !mark && !bookmark(key)) cache(key, rows)
+    },
     save(position) {
       if (!position) {
         if (mark) forgetReading(key)
         mark = undefined
+        if (rows.length) cache(key, rows)
         return
       }
       if (!rows.length) return
-      cache(key, rows)
       mark = { first: rows[0].id, position }
+      cache(key, rows, mark.first)
       pending.set(key, mark)
       if (!timer) timer = window.setTimeout(flush, 250)
     },

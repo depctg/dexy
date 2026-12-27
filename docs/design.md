@@ -130,7 +130,9 @@ The optional Home entry in Roxy’s server list combines history from reachable 
 
 Follow the Chat and Work layouts on desktop and phone. Keep chat visible beside desktop file previews. Keep drafts and open previews through Duo layout changes. On iPhone, show installation guidance in a browser and connect only in the standalone app. Use WebKit safe areas and the visible viewport for the composer. Support offline launch and automatic reconnection. Keep the service worker cache limited to public build assets. See [Web setup](web.md).
 
-When the reader leaves a saved chat above the bottom, remember the visible row and its offset, open disclosures and loaded history boundary for that server and chat. Only this bookmark goes into browser storage. Each Roxy window may reuse loaded transcript rows in memory while it fetches fresh history through the previous boundary. Keep those rows read-only during restoration and apply server changes to the fresh projection. Limit all saved transcript rows in a window to 32 MiB of serialized UTF-8 JSON. Evict the least recently used transcript first and keep only the bookmark for an oversized chat. Reaching the bottom or deleting the chat clears the bookmark and saved rows.
+When the reader leaves a saved chat above the bottom, remember the visible row and its offset, open disclosures and loaded history boundary for that server and chat. Only this bookmark goes into browser storage. Reaching the bottom clears the bookmark.
+
+When switching chats, show the saved transcript immediately while Roxy fetches fresh history through the previous boundary. For chats left at the bottom, keep only the last 32 rows in memory and open at the latest message. Keep cached rows read-only until live content arrives. Show connection progress in the composer and disable sending while connecting. Mid-chat snapshots and recent messages share a 32 MiB budget per window, measured as serialized UTF-8 JSON. Evict the least recently used transcript first. Keep only the bookmark for an oversized mid-chat snapshot. Deleting a chat clears its bookmark and saved rows.
 
 ## Deployment boundaries
 
