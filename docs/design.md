@@ -128,7 +128,9 @@ The operator controls access to the site and assigns an ordered list of servers.
 
 The optional Home entry in Roxy’s server list combines history from reachable assignments in order of most recent activity. It keeps a list connection for each assignment so one unavailable server cannot stall the others. The chat has a separate connection to its actual server. Identify sessions by server and session ID, and projects by server and directory.
 
-Follow the Chat and Work layouts on desktop and phone. Keep chat visible beside desktop file previews. Keep drafts and open previews through Duo layout changes. On iPhone, show installation guidance in a browser and connect only in the standalone app. Use WebKit safe areas and the visible viewport for the composer. Support offline launch and automatic reconnection. Cache only public build assets. See [Web setup](web.md).
+Follow the Chat and Work layouts on desktop and phone. Keep chat visible beside desktop file previews. Keep drafts and open previews through Duo layout changes. On iPhone, show installation guidance in a browser and connect only in the standalone app. Use WebKit safe areas and the visible viewport for the composer. Support offline launch and automatic reconnection. Keep the service worker cache limited to public build assets. See [Web setup](web.md).
+
+When the reader leaves a saved chat above the bottom, remember the visible row and its offset, open disclosures and loaded history boundary for that server and chat. Only this bookmark goes into browser storage. Each Roxy window may reuse loaded transcript rows in memory while it fetches fresh history through the previous boundary. Keep those rows read-only during restoration and apply server changes to the fresh projection. Limit all saved transcript rows in a window to 32 MiB of serialized UTF-8 JSON. Evict the least recently used transcript first and keep only the bookmark for an oversized chat. Reaching the bottom or deleting the chat clears the bookmark and saved rows.
 
 ## Deployment boundaries
 
