@@ -726,8 +726,8 @@ function App() {
                   key={agent?.id || (btw ? "btw" : generation)}
                   rows={displayed}
                   progress={btw || agent ? undefined : progress}
-                  earlier={!!reading?.earlier}
-                  loading={!!reading?.loadingEarlier}
+                  earlier={!opening && !!reading?.earlier}
+                  loading={!opening && !!reading?.loadingEarlier}
                   search={search}
                   close={() => setSearch(false)}
                 />
