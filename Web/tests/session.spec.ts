@@ -470,12 +470,18 @@ test("sidebar return and chat taps preserve the current draft", async ({ page: p
   await expect(p.locator("article.user")).toContainText(title)
   await message.fill("Unsent draft")
   await message.blur()
-  for (const target of ["Close sidebar", "Home", title]) {
+  for (const target of ["Close sidebar", title]) {
     await menu.tap()
     await item(target).tap()
     await expect(p.locator("nav")).toBeHidden()
     await expect(message).toHaveValue("Unsent draft")
   }
+  await menu.tap()
+  await item("Home").tap()
+  await expect(item("Profile and servers")).toContainText("Home")
+  await p.locator("nav .thread.selected").filter({ hasText: title }).locator("button").first().tap()
+  await expect(p.locator("nav")).toBeHidden()
+  await expect(message).toHaveValue("Unsent draft")
 })
 
 test("swiping opens and dismisses one phone panel at a time", async ({ page: p, isMobile }) => {

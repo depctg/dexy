@@ -186,6 +186,11 @@ function App() {
   }, [preview, file])
   const drawer = drawerOverride ?? (!phone && (!file || layout === "wide"))
   const files = filesOverride ?? layout === "wide"
+  const navList = useRef<HTMLDivElement>(null)
+  function goHome() {
+    switchTo()
+    navList.current?.scrollTo(0, 0)
+  }
   const openSidebar = () => setDrawer(true)
   const closeSidebar = () => setDrawer(false)
   useLayoutEffect(() => {
@@ -494,7 +499,7 @@ function App() {
             onClick={() => {
               close?.()
               setSheet("")
-              switchTo()
+              goHome()
             }}
           >
             <span aria-hidden="true" className="avatar">
@@ -561,17 +566,17 @@ function App() {
             <nav hidden={!drawer} inert={!drawer}>
               {!phone && (
                 <header>
-                  <div className="brand">
+                  <button className="brand" aria-label="Roxy Home" onClick={goHome}>
                     <img src="/icon.svg" alt="" width="25" height="25" /> Roxy
-                  </div>
+                  </button>
                   <div className="grow" />
                   {chatSearch}
                   <Icon icon={PanelLeft} label="Close sidebar" action={closeSidebar} />
                 </header>
               )}
-              <div className="nav-list" data-home={home || undefined}>
+              <div ref={navList} className="nav-list" data-home={home || undefined}>
                 {phone ? (
-                  <button onClick={closeSidebar}>
+                  <button onClick={goHome}>
                     <House size={23} />
                     Home
                   </button>
