@@ -242,6 +242,10 @@ h4 {
 .sheet .thread > .icon {
   opacity: 1;
 }
+.nav-list[data-home] .thread > button:first-child {
+  height: auto;
+  min-height: 46px;
+}
 .thread small {
   display: block;
   overflow: hidden;

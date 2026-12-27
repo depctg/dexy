@@ -115,6 +115,9 @@ function App() {
     targets,
     target,
     switchTo,
+    home,
+    available,
+    unavailable,
     reloadForUpdate,
     reconnect,
     ready,
@@ -258,6 +261,7 @@ function App() {
       if ((event.metaKey || event.ctrlKey) && event.key === "k") {
         event.preventDefault()
         setSheet("Search chats")
+        setProjectServer(undefined)
         setQ("")
       }
       if (event.key === "Escape" && !document.querySelector("dialog[open],.popup,.preview")) {
@@ -271,27 +275,48 @@ function App() {
     window.addEventListener("keydown", keys)
     return () => window.removeEventListener("keydown", keys)
   }, [phone])
+  function onTarget(t: Thread) {
+    return !t.source || t.source.id === target?.id
+  }
   function selectThread(t: Thread) {
-    if (mainSession?.id === t.id && mainSession.connected && mainSession.archived === !!t.archived) showChat()
-    else open({ thread: t.id, title: t.title, archived: t.archived })
+    if (
+      onTarget(t) &&
+      mainSession?.id === t.id &&
+      mainSession.connected &&
+      mainSession.archived === !!t.archived
+    )
+      showChat()
+    else open({ thread: t.id, title: t.title, archived: t.archived }, t.source)
   }
   function threadRow(t: Thread, detail = false) {
     return (
-      <div key={t.id} className={"thread " + (session?.id === t.id ? "selected" : "")}>
-        <button onClick={() => selectThread(t)} title={t.title + " · " + t.directory}>
+      <div
+        key={JSON.stringify([t.source?.id, t.id])}
+        className={"thread " + (onTarget(t) && session?.id === t.id ? "selected" : "")}
+      >
+        <button
+          onClick={() => selectThread(t)}
+          title={[t.title, t.source?.name, t.directory].filter(Boolean).join(" · ")}
+        >
           {t.status === "running" && <i className="dot online" />}
           <span className="truncate">
             {t.title}
-            {detail && (
+            {(detail || t.source) && (
               <small>
-                {t.directory} · {new Date(t.time * 1000).toLocaleDateString()}
+                {[
+                  t.source?.name,
+                  detail && t.directory,
+                  detail && new Date(t.time * 1000).toLocaleDateString(),
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
               </small>
             )}
           </span>
         </button>
         <Icon
           icon={Ellipsis}
-          label={"Options for " + t.title}
+          label={"Options for " + t.title + (t.source ? " on " + t.source.name : "")}
           action={() => {
             setContext(t)
             setSheet("Chat options")
@@ -300,11 +325,17 @@ function App() {
       </div>
     )
   }
+  const projectKey = useCallback(
+    (t: Thread) => (t.source?.id ?? target?.id ?? "") + (t.directory || ""),
+    [target?.id],
+  )
   const pinned = useMemo(() => {
-    const projects = new Set(history.items.map((t) => t.directory))
-    return [...projects].filter((p): p is string => !!p && pins.includes(target?.id + p))
-  }, [history.items, target?.id, pins])
-  function browse(name: string, query = "") {
+    const projects = new Map(history.items.map((t) => [projectKey(t), t]))
+    return [...projects].filter(([key, t]) => t.directory && pins.includes(key))
+  }, [history.items, projectKey, pins])
+  const [projectServer, setProjectServer] = useState<string>()
+  function browse(name: string, query = "", server?: string) {
+    setProjectServer(server)
     setQ(query)
     setSheet(name)
     if (name === "Archives") load(true)
@@ -314,10 +345,14 @@ function App() {
   const groups = useMemo(() => {
     const query = q.toLowerCase()
     return Map.groupBy(
-      page.items.filter((t) => !query || (t.title + " " + (t.directory || "")).toLowerCase().includes(query)),
-      (t) => t.directory || "",
+      page.items.filter(
+        (t) =>
+          (!projectServer || projectServer === t.source?.id) &&
+          (!query || [t.title, t.directory, t.source?.name].join(" ").toLowerCase().includes(query)),
+      ),
+      projectKey,
     )
-  }, [page.items, q])
+  }, [page.items, q, projectKey, projectServer])
   const empty =
     !session?.readOnly &&
     !session?.earlier &&
@@ -326,7 +361,7 @@ function App() {
   const displayTitle = btw
     ? "BTW"
     : session?.title === "New Session"
-      ? history.items.find((t) => t.id === session.id)?.title || session.title
+      ? history.items.find((t) => onTarget(t) && t.id === session.id)?.title || session.title
       : session?.title
   const chatTitle = empty && !btw ? undefined : displayTitle
   useEffect(() => {
@@ -442,32 +477,69 @@ function App() {
       </button>
     )
   }
-  function serverOptions(close?: () => void) {
-    return targets.map((t) => (
-      <button
-        className="option"
-        key={t.id}
-        onClick={() => {
-          close?.()
-          setSheet("")
-          switchTo(t.id)
-        }}
-      >
-        <span aria-hidden="true" className="avatar">
-          {t.name.slice(0, 2).toUpperCase()}
-        </span>
-        <span className="grow truncate">{t.name}</span>
-        {t.id === target?.id && (
-          <>
-            {phone && close && <small>{availability}</small>}
-            <Check size={17} />
-          </>
+  const homeStatus = available.length + " of " + targets.length + " online"
+  function serverOptions(close?: () => void, creating = false) {
+    return (
+      <>
+        {!creating && (
+          <button
+            className="option"
+            onClick={() => {
+              close?.()
+              setSheet("")
+              switchTo()
+            }}
+          >
+            <span aria-hidden="true" className="avatar">
+              <House size={16} />
+            </span>
+            <span className="grow truncate">Home</span>
+            {home && (
+              <>
+                <small>{homeStatus}</small>
+                <Check size={17} />
+              </>
+            )}
+          </button>
         )}
-      </button>
-    ))
+        {targets.map((t) => {
+          const active = available.some((a) => a.id === t.id)
+          const failed = unavailable.some((a) => a.id === t.id)
+          return (
+            <button
+              className="option"
+              key={t.id}
+              disabled={creating && !active}
+              onClick={() => {
+                close?.()
+                setSheet("")
+                if (creating) open({}, t)
+                else switchTo(t)
+              }}
+            >
+              <span aria-hidden="true" className="avatar">
+                {t.name.slice(0, 2).toUpperCase()}
+              </span>
+              <span className="grow truncate">{t.name}</span>
+              {home && !active && <small>{failed ? "Offline" : "Checking…"}</small>}
+              {!home && t.id === target?.id && (
+                <>
+                  {phone && close && <small>{availability}</small>}
+                  <Check size={17} />
+                </>
+              )}
+            </button>
+          )
+        })}
+      </>
+    )
   }
   const newChat = (
-    <button className="new-chat" aria-label="New chat" onClick={() => open()}>
+    <button
+      className="new-chat"
+      aria-label="New chat"
+      onClick={() => (home ? setSheet("New chat on") : open())}
+    >
       <SquarePen size={21} />
       <span className="truncate">New chat</span>
     </button>
@@ -490,7 +562,7 @@ function App() {
                   <Icon icon={PanelLeft} label="Close sidebar" action={closeSidebar} />
                 </header>
               )}
-              <div className="nav-list">
+              <div className="nav-list" data-home={home || undefined}>
                 {phone ? (
                   <button onClick={closeSidebar}>
                     <House size={23} />
@@ -510,10 +582,13 @@ function App() {
                 {!!pinned.length && (
                   <>
                     <h4>Pinned</h4>
-                    {pinned.map((p) => (
-                      <button key={p} onClick={() => browse("Projects", p)}>
+                    {pinned.map(([key, t]) => (
+                      <button key={key} onClick={() => browse("Projects", t.directory, t.source?.id)}>
                         <Folder size={18} />
-                        {folder(p)}
+                        <span className="truncate">
+                          {t.source && t.source.name + " · "}
+                          {folder(t.directory)}
+                        </span>
                       </button>
                     ))}
                   </>
@@ -541,18 +616,20 @@ function App() {
                     trigger={
                       <>
                         <span aria-hidden="true" className="avatar">
-                          {phone ? (
+                          {home ? (
+                            <House size={16} />
+                          ) : phone ? (
                             <BriefcaseBusiness size={15} fill="currentColor" />
                           ) : (
                             target?.name.slice(0, 2).toUpperCase() || "R"
                           )}
-                          {phone && health}
+                          {phone && !home && health}
                         </span>
                         <span className="grow">
-                          {target?.name || "Roxy"}
+                          {home ? "Home" : target?.name || "Roxy"}
                           <small>
-                            {!phone && health}
-                            {availability}
+                            {!phone && !home && health}
+                            {home ? homeStatus : availability}
                           </small>
                         </span>
                       </>
@@ -581,8 +658,10 @@ function App() {
               )}
               {functionButtons}
             </div>
-            <div className={empty ? "title" : "title titled"}>
-              <span className="truncate">{chatTitle || "Roxy"}</span>
+            <div className={empty && !home ? "title" : "title titled"}>
+              <span className="truncate">
+                {home && target ? target.name + (chatTitle ? " · " + chatTitle : "") : chatTitle || "Roxy"}
+              </span>
             </div>
           </header>
           <div className="content">
@@ -744,7 +823,11 @@ function App() {
         session && <SessionDialog s={session} section="overview" setSection={() => setSheet("")} />
       ) : sheet ? (
         <Dialog
-          className={["Settings", "App information", "Servers"].includes(sheet) ? "grouped-sheet" : undefined}
+          className={
+            ["Settings", "App information", "Servers", "New chat on"].includes(sheet)
+              ? "grouped-sheet"
+              : undefined
+          }
           title={sheet}
           actions={
             sheet === "Settings" && (
@@ -753,7 +836,9 @@ function App() {
           }
           close={() => setSheet("")}
         >
-          {sheet === "Servers" ? (
+          {sheet === "New chat on" ? (
+            <div className="setting-group">{serverOptions(undefined, true)}</div>
+          ) : sheet === "Servers" ? (
             <>
               <div className="setting-group">{serverOptions()}</div>
               <div className="setting-group">{settingsButton()}</div>
@@ -843,8 +928,11 @@ function App() {
             </>
           ) : sheet === "Chat options" && context ? (
             <>
-              <p>{context.title}</p>
-              {!context.archived && canRename && (
+              <p>
+                {context.source && context.source.name + " · "}
+                {context.title}
+              </p>
+              {!context.archived && (context.canRename ?? canRename) && (
                 <button className="option" disabled={!ready} onClick={() => setSheet("Rename chat")}>
                   <Pencil size={17} />
                   Rename
@@ -854,7 +942,7 @@ function App() {
                 <button
                   className="option"
                   onClick={() => {
-                    manage("archive", context.id)
+                    manage("archive", context)
                     setSheet("")
                   }}
                 >
@@ -871,11 +959,13 @@ function App() {
             <RenameChat thread={context} rename={rename} close={() => setSheet("")} ready={ready} />
           ) : sheet === "Delete chat?" ? (
             <>
-              <p>Permanently delete “{context?.title}”?</p>
+              <p>
+                Permanently delete “{context?.title}”{context?.source && " on " + context.source.name}?
+              </p>
               <button
                 className="solid"
                 onClick={() => {
-                  if (context) manage("delete", context.id)
+                  if (context) manage("delete", context)
                   setSheet("")
                 }}
               >
@@ -889,35 +979,45 @@ function App() {
                 type="search"
                 placeholder="Search chats and directories"
                 value={q}
-                onChange={(e) => setQ(e.target.value)}
+                onChange={(e) => {
+                  setQ(e.target.value)
+                  setProjectServer(undefined)
+                }}
               />
-              {Array.from(groups, ([dir, items]) => (
-                <div key={dir}>
-                  <div className="option">
-                    <strong className="grow">{dir || "Other"}</strong>
-                    {dir && target && !archive && (
-                      <>
-                        <button
-                          onClick={() => {
-                            const key = target.id + dir
-                            const next = pins.includes(key) ? pins.filter((p) => p !== key) : pins.concat(key)
-                            localStorage.pins = JSON.stringify(next)
-                            setPins(next)
-                          }}
-                        >
-                          {pinned.includes(dir) ? "Unpin" : "Pin"}
-                        </button>
-                        <Icon
-                          icon={SquarePen}
-                          label={"New chat in " + dir}
-                          action={() => open({ value: dir })}
-                        />
-                      </>
-                    )}
+              {Array.from(groups, ([key, items]) => {
+                const { directory: dir, source } = items[0]
+                return (
+                  <div key={key}>
+                    <div className="option">
+                      <strong className="grow">
+                        {source && source.name + " · "}
+                        {dir || "Other"}
+                      </strong>
+                      {dir && target && !archive && (
+                        <>
+                          <button
+                            onClick={() => {
+                              const next = pins.includes(key)
+                                ? pins.filter((p) => p !== key)
+                                : pins.concat(key)
+                              localStorage.pins = JSON.stringify(next)
+                              setPins(next)
+                            }}
+                          >
+                            {pins.includes(key) ? "Unpin" : "Pin"}
+                          </button>
+                          <Icon
+                            icon={SquarePen}
+                            label={"New chat in " + dir}
+                            action={() => open({ value: dir }, source)}
+                          />
+                        </>
+                      )}
+                    </div>
+                    {items.map((t) => threadRow(t, true))}
                   </div>
-                  {items.map((t) => threadRow(t, true))}
-                </div>
-              ))}
+                )
+              })}
               {listing ? (
                 <p>Loading…</p>
               ) : page.cursor ? (

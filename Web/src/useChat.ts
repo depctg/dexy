@@ -1,5 +1,6 @@
 import { useState, useRef, useCallback, useEffect } from "react"
 import { needsSignIn } from "./access"
+import { useHome } from "./useHome"
 import { Connection } from "./connection"
 import type { Draft } from "./Composer"
 import { messageText, type Call, type Row, type Session, type Target, type Thread } from "./types"
@@ -14,6 +15,7 @@ const listState = () => ({
   pending: 0,
   refresh: false,
 })
+const homePreference = "roxy.home"
 const preferredServer = "roxy.lastServer"
 const draftKey = (target: string, thread: string) => JSON.stringify([target, thread])
 
@@ -30,6 +32,12 @@ export function useChat() {
   const activeServer = useRef(initialServer)
   const [targets, setTargets] = useState<Target[]>([]),
     [target, setTarget] = useState<Target>()
+  // Home selects a list, never a destination for messages. Keep target bound to
+  // the chat even if the list switches or a different server becomes reachable.
+  const [home, setHome] = useState<boolean>(
+    () => resumeUpdate?.home ?? localStorage.getItem(homePreference) === "true",
+  )
+  const combined = useHome(targets, home)
   const [lost, setLost] = useState<"offline" | "sign-in" | null>(navigator.onLine ? null : "offline")
   const [ready, setReady] = useState(false),
     [version, setVersion] = useState(""),
@@ -58,7 +66,7 @@ export function useChat() {
   const [initialDraft, setInitialDraft] = useState<Draft>()
 
   const [alert, setAlert] = useState(false)
-  const resetChat = useCallback((next: Selection = {}, fork = false) => {
+  const resetChat = useCallback((next: Selection = {}, fork = false, destination = activeServer.current) => {
     view.current++
     setGeneration(view.current)
     setForking(false)
@@ -68,7 +76,7 @@ export function useChat() {
     const parent = latest.current?.id || selection.current.thread
     if (parent && draft && (fork || draft.hidden) && (draft.draft || draft.attachments.length))
       forkDrafts.current.set(draftKey(activeServer.current, parent), draft)
-    const key = next.thread ? draftKey(activeServer.current, next.thread) : ""
+    const key = next.thread ? draftKey(destination, next.thread) : ""
     setInitialDraft(forkDrafts.current.get(key))
     forkDrafts.current.delete(key)
     depth.current = 0
@@ -81,18 +89,21 @@ export function useChat() {
     setError("")
     setAlert(false)
   }, [])
-  const resetTarget = useCallback(() => {
-    resetChat()
-    lists.current = listState()
-    setHistory(emptyPage)
-    setArchives(emptyPage)
-    setCanRename(false)
-    setListing(false)
-    setOnline(undefined)
-    setDiagnostic("")
-    setVersion("")
-    setReady(false)
-  }, [resetChat])
+  const resetTarget = useCallback(
+    (next?: Selection, destination?: string) => {
+      resetChat(next, false, destination)
+      lists.current = listState()
+      setHistory(emptyPage)
+      setArchives(emptyPage)
+      setCanRename(false)
+      setListing(false)
+      setOnline(undefined)
+      setDiagnostic("")
+      setVersion("")
+      setReady(false)
+    },
+    [resetChat],
+  )
   const call = useCallback<Call>((op, fields) => {
     const client = connection.current
     if (!client) return Promise.reject(Error("Disconnected"))
@@ -172,7 +183,19 @@ export function useChat() {
     }
   }, [load])
 
-  function open(next: Selection = {}, fork = false) {
+  function changeServer(destination: Target, next?: Selection) {
+    resetTarget(next, destination.id)
+    activeServer.current = destination.id
+    setTarget(destination)
+    setReconnectAttempt((n) => n + 1)
+  }
+  function open(next: Selection = {}, source?: Target, fork = false) {
+    // A reconnecting socket still points to the first assignment until select
+    // succeeds. Let the handshake open this chat on its confirmed destination.
+    if (source && (!ready || source.id !== activeServer.current)) {
+      if (!targets.some((t) => t.id === source.id)) return setError("This server is no longer available.")
+      return changeServer(source, next)
+    }
     resetChat(next, fork)
     call("open", { view: view.current, ...next, fold: localStorage.fold === "true" }).catch((e) =>
       setError(e.message),
@@ -194,7 +217,7 @@ export function useChat() {
       if (!id || id === thread) throw Error("Couldn’t open the fork.")
       if (composer.current?.busy)
         return setError("Fork saved in Recents. Finish your upload or send before switching.")
-      open({ thread: id }, true)
+      open({ thread: id }, undefined, true)
     } catch (e) {
       if (current()) setError((e as Error).message)
     } finally {
@@ -211,10 +234,20 @@ export function useChat() {
     )
       return
     const { thread, archived } = selection.current
-    window.history.replaceState({ roxyUpdate: { target: target.id, selection: { thread, archived } } }, "")
+    window.history.replaceState(
+      {
+        roxyUpdate: {
+          target: target.id,
+          home,
+          selection: { thread, archived },
+        },
+      },
+      "",
+    )
     window.location.reload()
   }
   function reconnect() {
+    if (home) combined.refresh()
     if (!ready || !latest.current?.id) {
       // A stalled handshake has no live session to retry. Restart the
       // connection without changing the selected chat or its draft.
@@ -225,15 +258,15 @@ export function useChat() {
     refreshLists()
     call("retry").catch((e) => setError(e.message))
   }
-  function switchTo(id: string) {
-    const next = targets.find((t) => t.id === id)
-    if (!next) return
+  function switchTo(next?: Target) {
+    setHome(!next)
+    if (!next) {
+      localStorage.setItem(homePreference, "true")
+      return
+    }
+    localStorage.removeItem(homePreference)
     localStorage.setItem(preferredServer, next.id)
-    if (target?.id === id) return
-    resetTarget()
-    activeServer.current = next.id
-    setTarget(next)
-    setReconnectAttempt((n) => n + 1)
+    if (next.id !== activeServer.current) changeServer(next)
   }
   useEffect(() => {
     const events = new AbortController()
@@ -320,7 +353,13 @@ export function useChat() {
           try {
             const { items } = await client.call("targets")
             if (connection.current !== client) return
-            setTargets(items)
+            // Reopening the chat socket must not restart Home pagination.
+            setTargets((old) =>
+              old.length === items.length &&
+              items.every((t, i) => t.id === old[i].id && t.name === old[i].name)
+                ? old
+                : items,
+            )
             const active = activeServer.current
             const chosen = items.find((t) => t.id === active)
             if (!chosen && active) {
@@ -455,6 +494,8 @@ export function useChat() {
   }
   async function rename(thread: Thread, value: string) {
     const client = connection.current
+    if (thread.source && (!ready || thread.source.id !== activeServer.current))
+      return combined.act("rename", thread, value)
     await call("rename", { thread: thread.id, value })
     if (client !== connection.current) return
     if (selection.current.thread === thread.id) selection.current.title = value
@@ -465,10 +506,17 @@ export function useChat() {
       ),
     }))
   }
-  async function manage(op: "archive" | "delete", thread: string) {
+  async function manage(op: "archive" | "delete", item: Thread) {
+    const thread = item.id
+    const owner = item.source?.id ?? activeServer.current
     const client = connection.current
     const token = view.current
     try {
+      if (item.source && (!ready || owner !== activeServer.current)) {
+        await combined.act(op, item)
+        if (op === "delete") forkDrafts.current.delete(draftKey(owner, thread))
+        return
+      }
       await call(op, { thread })
       if (client !== connection.current) return
       if (view.current === token && thread === latest.current?.id) open()
@@ -482,6 +530,9 @@ export function useChat() {
     targets,
     target,
     switchTo,
+    home,
+    available: combined.available,
+    unavailable: combined.unavailable,
     reloadForUpdate,
     reconnect,
     ready,
@@ -502,10 +553,10 @@ export function useChat() {
     call,
     alert,
     toggleAlert,
-    history,
-    archives,
-    listing,
-    load,
+    history: home ? combined.history : history,
+    archives: home ? combined.archives : archives,
+    listing: home ? combined.listing : listing,
+    load: home ? combined.load : load,
     canRename,
     rename,
     manage,
