@@ -8,6 +8,7 @@ test("reading progress follows a chat across switches and reloads until reaching
     await page.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true }))
   const targets = ["North", "South"].map((name) => ({ name, id: name }))
   let total = 60
+  let sends = 0
   let hold = ""
   let resume: (() => void) | undefined
   await page.routeWebSocket("**/ws", (ws) => {
@@ -18,6 +19,7 @@ test("reading progress follows a chat across switches and reloads until reaching
       const request = JSON.parse(String(raw))
       const { op, id, thread, target } = request
       const reply = (result = {}) => ws.send(JSON.stringify({ id, result }))
+      if (op === "send") sends++
       if (op === "targets") return reply({ items: targets })
       if (op === "select") server = target
       if (op === "list")
@@ -158,10 +160,12 @@ test("reading progress follows a chat across switches and reloads until reaching
     await expect(scroll.getByText("North other", { exact: false })).toHaveCount(0)
     await message.fill("Draft during reconnect")
     await expect(button("Send")).toBeDisabled()
+    await message.press(isMobile ? "Control+Enter" : "Enter")
   })
   await atEnd("North shared")
   await expect(message).toHaveValue("Draft during reconnect")
   await expect(button("Send")).toBeEnabled()
+  expect(sends).toBe(0)
 })
 
 test("a live message remains anchored when reopened from saved history", async ({ page, isMobile }) => {
@@ -176,6 +180,11 @@ test("a live message remains anchored when reopened from saved history", async (
   await page.getByLabel("Message", { exact: true }).fill(title + "\n" + "older content\n".repeat(80))
   await button("Send").click()
   await expect(page.locator(".final")).toBeVisible()
+  await expect(page.locator("footer .work")).toBeHidden()
+  // Let the final resize pin the transcript to the bottom before scrolling away.
+  await page.evaluate(
+    () => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
+  )
   const anchor = page.locator("article.user")
   const offset = () =>
     anchor.evaluate(
