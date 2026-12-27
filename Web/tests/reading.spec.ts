@@ -10,6 +10,11 @@ test("reading progress follows a chat across switches and reloads until reaching
   let total = 60
   let sends = 0
   let hold = ""
+  let pauseHistory = false
+  let continueHistory: (() => void) | undefined
+  function releaseHistory() {
+    continueHistory!()
+  }
   let resume: (() => void) | undefined
   await page.routeWebSocket("**/ws", (ws) => {
     let server = "North",
@@ -19,7 +24,10 @@ test("reading progress follows a chat across switches and reloads until reaching
       const request = JSON.parse(String(raw))
       const { op, id, thread, target } = request
       const reply = (result = {}) => ws.send(JSON.stringify({ id, result }))
-      if (op === "send") sends++
+      if (op === "send") {
+        sends++
+        return reply({ accepted: true })
+      }
       if (op === "targets") return reply({ items: targets })
       if (op === "select") server = target
       if (op === "list")
@@ -68,7 +76,10 @@ test("reading progress follows a chat across switches and reloads until reaching
         )
         if (!connecting) reply()
       }
-      if (delayed) {
+      if (request.restore && pauseHistory) {
+        pauseHistory = false
+        continueHistory = deliver
+      } else if (delayed) {
         deliver(true)
         resume = deliver
       } else deliver()
@@ -132,7 +143,19 @@ test("reading progress follows a chat across switches and reloads until reaching
   // The saved position now requires more than 30 prepends. The previous
   // number of Load earlier clicks doesn't predict the range to restore.
   total += 40
-  await whileOpening("North shared", restored)
+  const message = page.getByLabel("Message", { exact: true })
+  pauseHistory = true
+  await whileOpening("North shared", async () => {
+    await restored()
+    await message.fill("Ready to send")
+    await expect(button("Send")).toBeDisabled()
+  })
+  await expect.poll(() => !!continueHistory).toBe(true)
+  await expect(button("Send")).toBeEnabled()
+  await expect(scroll.locator(".transcript[inert]")).toBeVisible()
+  await restored()
+  releaseHistory()
+  continueHistory = undefined
   await expect(scroll.locator("article").last()).toContainText("North shared line 99")
   await restored()
 
@@ -151,7 +174,6 @@ test("reading progress follows a chat across switches and reloads until reaching
   await atEnd("North other")
   // At the end we keep only the recent messages and follow the live tail.
   total++
-  const message = page.getByLabel("Message", { exact: true })
   await whileOpening("North shared", async () => {
     const latest = scroll.locator(".transcript[inert] article").last()
     await expect(latest).toContainText("North shared line 99")
@@ -166,6 +188,27 @@ test("reading progress follows a chat across switches and reloads until reaching
   await expect(message).toHaveValue("Draft during reconnect")
   await expect(button("Send")).toBeEnabled()
   expect(sends).toBe(0)
+
+  // Sending during a second restoration must reveal the live conversation
+  // immediately. A late prepend must never drag the reader back up.
+  await scroll.evaluate((el) => {
+    el.scrollTop = 0
+  })
+  await expect(button("Jump to latest")).toBeVisible()
+  await open("North other")
+  await atEnd("North other")
+  total += 30
+  pauseHistory = true
+  await open("North shared")
+  await expect.poll(() => !!continueHistory).toBe(true)
+  await message.fill("Send now")
+  await button("Send").click()
+  await expect.poll(() => sends).toBe(1)
+  await atEnd("North shared")
+  releaseHistory()
+  await expect(scroll.locator("article")).toHaveCount(21)
+  await expect(scroll.locator("article").last()).toBeInViewport()
+  await expect(button("Jump to latest")).toBeHidden()
 })
 
 test("a live message remains anchored when reopened from saved history", async ({ page, isMobile }) => {
@@ -202,4 +245,56 @@ test("a live message remains anchored when reopened from saved history", async (
   await page.locator("nav .thread").filter({ hasText: title }).locator("button").first().click()
   await expect(page.locator(".transcript:not([inert]) article.user")).toBeVisible()
   await expect.poll(async () => Math.abs((await offset()) + 85)).toBeLessThan(2)
+})
+
+test("Run loads deferred output only on expansion and reuses it during search", async ({
+  page,
+  isMobile,
+}) => {
+  if (isMobile)
+    await page.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true }))
+  const requests: string[][] = []
+  await page.routeWebSocket("**/ws", (ws) => {
+    ws.onMessage((raw) => {
+      const { op, id, view, keys, lazyOutput } = JSON.parse(String(raw))
+      const reply = (result = {}) => ws.send(JSON.stringify({ id, result }))
+      if (op === "targets") return reply({ items: [{ name: "Test", id: "test" }] })
+      if (op === "list") return reply({ items: [] })
+      if (op === "output") {
+        requests.push(keys)
+        return reply({ outputs: Object.fromEntries(keys.map((k: string) => [k, "Result for " + k])) })
+      }
+      if (op === "open" && lazyOutput) {
+        ws.send(
+          JSON.stringify({
+            event: "state",
+            view,
+            reset: true,
+            at: 0,
+            remove: 0,
+            state: { id: "chat", connected: true, idle: true, title: "Run", features: [], commands: [] },
+            rows: ["one", "two", "three"].map((id) => ({
+              id,
+              message: { kind: "run", status: "completed", summary: "ls", command: "ls", outputKey: id },
+            })),
+          }),
+        )
+      }
+      reply()
+    })
+  })
+  await page.goto("/")
+  const runs = page.locator("article details")
+  await expect(runs).toHaveCount(3)
+  expect(requests).toEqual([])
+  await runs.first().locator("summary").click()
+  await expect(runs.first()).toContainText("Result for one")
+  expect(requests).toEqual([["one"]])
+  await page.getByRole("button", { name: "Find in chat" }).click()
+  const find = page.getByPlaceholder("Find in chat")
+  await find.fill("Result for two")
+  await expect(runs.nth(1)).toContainText("Result for two")
+  await find.fill("Result for three")
+  await expect(runs.last()).toContainText("Result for three")
+  expect(requests).toEqual([["one"], ["two", "three"]])
 })
