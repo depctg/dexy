@@ -193,6 +193,7 @@ function App() {
   function goHome() {
     switchTo()
     navList.current?.scrollTo(0, 0)
+    if (phone) closeSidebar()
   }
   const openSidebar = () => setDrawer(true)
   const closeSidebar = () => setDrawer(false)

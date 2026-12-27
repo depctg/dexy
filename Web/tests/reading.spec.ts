@@ -116,7 +116,7 @@ test("reading progress follows a chat across switches and reloads until reaching
   await sidebar()
   await button("Profile and servers").click()
   await page.locator(".profile-menu").getByRole("button", { name: "Home" }).click()
-  if (isMobile) await button("Close sidebar").click()
+  if (isMobile) await expect(page.locator("nav")).toBeHidden()
   await open("North shared")
   await atEnd("North shared")
   await button("Load earlier messages").click()

@@ -74,8 +74,11 @@ test("Home merges independent server lists and routes identical chat IDs to thei
   await page.goto("/")
   await draft.fill("Keep me")
   await sidebar()
-  if (isMobile) await button("Home").tap()
-  else await button("Roxy Home").locator("img").click()
+  if (isMobile) {
+    await button("Home").tap()
+    await expect(page.locator("nav")).toBeHidden()
+    await sidebar()
+  } else await button("Roxy Home").locator("img").click()
   await expect(menu).toContainText("2 of 3 online")
   await expect(rows).toHaveCount(30)
   await expect(rows.nth(0)).toContainText("Studio")
@@ -150,6 +153,10 @@ test("Home follows real session changes while another assignment is offline", as
   if (isMobile) await button("Open sidebar").click()
   await button("Profile and servers").click()
   await page.locator(".profile-menu").getByRole("button", { name: "Home" }).click()
+  if (isMobile) {
+    await expect(page.locator("nav")).toBeHidden()
+    await button("Open sidebar").click()
+  }
   await expect(button("Profile and servers")).toContainText("1 of 2 online")
   if (isMobile) await button("Close sidebar").click()
   const title = "Home test " + Date.now()
