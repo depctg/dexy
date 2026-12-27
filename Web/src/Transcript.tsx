@@ -638,7 +638,7 @@ export function Transcript({
       anchor.current = null
     } else if (end.current && match == null) el.scrollTop = el.scrollHeight
     if (!end.current && !loading && match == null) trackScroll(el)
-  }, [rows, loading, match])
+  }, [rows, loading, match, outputs.values])
   useLayoutEffect(() => {
     if (match == null) return
     const el = ref.current!.querySelector<HTMLElement>(".hit")

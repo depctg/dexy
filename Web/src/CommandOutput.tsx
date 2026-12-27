@@ -33,17 +33,24 @@ export function useCommandOutput(rows: Row[], query: string, restoring: boolean)
     return { hits, missing, failed }
   }, [rows, query, values, batchSize])
 
+  // Keep the queue locked until React has committed the response. A nested
+  // disclosure can mount between the network reply and that commit.
+  useEffect(() => {
+    busy.current = false
+  }, [values, batchSize])
+
   // Search can reveal an entire folded turn at once. Coalesce its requests
   // with expanded rows, with only one batch on the wire at a time.
   useEffect(() => {
     if (busy.current || restoring) return
-    const keys = [...new Set([...requested.current, ...missing])].slice(0, batchSize)
+    const keys = [...new Set([...requested.current, ...missing])]
+      .filter((key) => values.get(key) == null)
+      .slice(0, batchSize)
     if (!keys.length) return
     busy.current = true
     call("output", { keys })
       .catch(() => null)
       .then((result) => {
-        busy.current = false
         if (result?.split && keys.length > 1) {
           setBatchSize(Math.floor(keys.length / 2))
           return
@@ -55,18 +62,18 @@ export function useCommandOutput(rows: Row[], query: string, restoring: boolean)
           return next
         })
       })
-  }, [missing, revision, call, restoring, batchSize])
+  }, [missing, revision, call, restoring, batchSize, values])
   return { hits, searching: !!missing.length, failed, values, load }
 }
 
 export const Outputs = createContext<ReturnType<typeof useCommandOutput>>(null!)
 
 export function CommandOutput({ id }: { id: string }) {
-  const { values, load } = useContext(Outputs)
+  const { values, load, searching } = useContext(Outputs)
   const value = values.get(id)
   useEffect(() => {
-    if (value === undefined) load(id)
-  }, [id, value, load])
+    if (!searching && value === undefined) load(id)
+  }, [id, value, load, searching])
   if (value === undefined) return <small data-output-pending>Loading output…</small>
   if (value === null)
     return (
