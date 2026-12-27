@@ -1,3 +1,4 @@
+import { budget, loadSnapshot, storeSnapshot, type Snapshot } from "./transcriptStore"
 import type { Row } from "./types"
 
 export type Position = { id: string; offset: number; open?: number[] }
@@ -14,12 +15,26 @@ type Bookmark = { position: Position; first: string }
 export const readingKey = (target: string, thread: string) =>
   "roxy.reading." + JSON.stringify([target, thread])
 
-// Only small bookmarks survive reloads. Size immutable rows once, including
-// inline images and tool output, so scrolling never re-serializes a transcript.
-const budget = 32 * 1024 * 1024
+// Size immutable rows once, so scrolling never re-serializes a transcript.
 const recentRows = 32
 const sizes = new WeakMap<Row, number>()
-const snapshots = new Map<string, { rows: Row[]; bytes: number; first?: string }>()
+const snapshots = new Map<string, Snapshot>()
+const deleted = new Set<string>()
+function channel() {
+  try {
+    return new BroadcastChannel("roxy.transcripts")
+  } catch {
+    // Cross-window notifications are optional when storage is restricted.
+  }
+}
+const changes = channel()
+changes?.addEventListener("message", ({ data }) => {
+  for (const key of data.keys) evict(key)
+  if (data.deleted) {
+    deleted.add(data.deleted)
+    pending.delete(data.deleted)
+  }
+})
 let used = 0
 function evict(key: string) {
   used -= snapshots.get(key)?.bytes ?? 0
@@ -45,12 +60,37 @@ function sizeOf(rows: Row[]) {
   totals.set(rows, bytes)
   return bytes
 }
-function cache(key: string, rows: Row[], first?: string) {
+function remember(key: string, snapshot: Snapshot) {
   evict(key)
+  while (used + snapshot.bytes > budget && snapshots.size) evict(snapshots.keys().next().value!)
+  snapshots.set(key, snapshot)
+  used += snapshot.bytes
+}
+
+async function persist(key: string, snapshot?: Snapshot) {
+  try {
+    const removed = await storeSnapshot(key, snapshot)
+    for (const old of removed) evict(old)
+    changes?.postMessage({ keys: [key, ...removed] })
+  } catch {
+    // IndexedDB may be unavailable or out of quota. Keep the memory copy.
+  }
+}
+
+function cache(key: string, rows: Row[], first?: string) {
+  if (deleted.has(key)) return
+  const previous = snapshots.get(key)
+  if (previous?.first === first && previous?.rows === rows) return
   let bytes = 1
   if (first !== undefined) {
     bytes = sizeOf(rows)
-    if (bytes > budget) return
+    if (bytes > budget) {
+      if (previous) {
+        evict(key)
+        void persist(key)
+      }
+      return
+    }
   } else {
     // An older large image shouldn't prevent a preview of newer messages.
     let start = rows.length
@@ -60,12 +100,23 @@ function cache(key: string, rows: Row[], first?: string) {
       bytes = next
       start--
     }
-    if (start === rows.length) return
+    if (start === rows.length) {
+      evict(key)
+      void persist(key)
+      return
+    }
+    if (
+      previous &&
+      !previous.first &&
+      previous.rows.length === rows.length - start &&
+      previous.rows.every((row, i) => rows[start + i] === row)
+    )
+      return
     rows = rows.slice(start)
   }
-  while (used + bytes > budget) evict(snapshots.keys().next().value!)
-  snapshots.set(key, { rows, bytes, first })
-  used += bytes
+  const snapshot = { rows, bytes, first }
+  remember(key, snapshot)
+  void persist(key, snapshot)
 }
 
 const pending = new Map<string, Bookmark>()
@@ -91,7 +142,14 @@ window.addEventListener("storage", ({ key }) => {
 })
 
 export function forgetReading(key: string) {
+  deleted.add(key)
+  changes?.postMessage({ keys: [key], deleted: key })
   evict(key)
+  clearBookmark(key)
+  void persist(key)
+}
+
+function clearBookmark(key: string) {
   pending.delete(key)
   try {
     localStorage.removeItem(key)
@@ -124,12 +182,26 @@ export function savedReading(key: string) {
   if (entry && entry.first === mark?.first) {
     snapshots.delete(key)
     snapshots.set(key, entry)
+    void loadSnapshot(key, true).catch(() => {})
     return { ...mark, rows: entry.rows }
   }
   if (mark) return { ...mark, rows: [] }
 }
 
-export function readingFor(key: string, rows: Row[], restoring: boolean): Reading {
+// Cold startup only. A slow database must never gate opening a live session.
+export async function storedReading(key: string) {
+  try {
+    const entry = await loadSnapshot(key)
+    if (!entry || deleted.has(key) || entry.first !== bookmark(key)?.first) return
+    if (snapshots.has(key)) return savedReading(key)
+    remember(key, entry)
+    return { ...bookmark(key), rows: entry.rows }
+  } catch {
+    // A cache miss or storage failure leaves the server as the source of truth.
+  }
+}
+
+export function readingFor(key: string, rows: Row[], restoring: boolean, onLatest?: () => void): Reading {
   let mark = bookmark(key)
   return {
     key,
@@ -142,10 +214,12 @@ export function readingFor(key: string, rows: Row[], restoring: boolean): Readin
       if (rows.length && !restoring && !mark && !bookmark(key)) cache(key, rows)
     },
     save(position) {
+      if (deleted.has(key)) return
       if (!position) {
-        if (mark) forgetReading(key)
+        if (mark) clearBookmark(key)
         mark = undefined
         if (rows.length) cache(key, rows)
+        if (restoring) onLatest?.()
         return
       }
       if (!rows.length) return
