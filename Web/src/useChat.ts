@@ -557,6 +557,7 @@ export function useChat() {
     archives: home ? combined.archives : archives,
     listing: home ? combined.listing : listing,
     load: home ? combined.load : load,
+    refreshProjects: home ? combined.refreshProjects : refreshLists,
     canRename,
     rename,
     manage,

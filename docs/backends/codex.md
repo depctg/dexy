@@ -29,7 +29,11 @@ The model sees the parent history as reference context. The BTW transcript start
 
 ## Shared sessions
 
-Home requests the five newest entries per target with `thread/list` and shows the five newest across all targets. Sessions uses each recorded `cwd` as the project directory and follows server cursors. Dexy leaves the source filter at the app-server default for interactive sessions. A local TUI can persist a thread with source `vscode` and originator `codex-tui` on CLI 0.172.0, so the client avoids classifying TUI sessions by the source field. The same history store supplies both Dexy and the TUI.
+Home requests the five newest entries per target with `thread/list` and shows the five newest across all targets. Sessions follows server cursors and groups chats by current working directory. Dexy leaves the source filter at the app-server default for interactive sessions. A local TUI can persist a thread with source `vscode` and originator `codex-tui` on CLI 0.172.0, so the client avoids classifying TUI sessions by the source field. The same history store supplies both Dexy and the TUI.
+
+In Codex CLI 0.180.0, the ordinary `thread/list` response can retain the creation `cwd` after a workspace change. Dexy uses the current `cwd` of a sole selected environment when available. For other threads, it requests indexed metadata with `includedThreadIds` in batches of up to 100 IDs and `useStateDbOnly: true`. The original page provides the membership, order, cursor and fallback directory for missing or unsupported index results.
+
+The active chat connection receives `thread/settings/updated` after a directory change. A separate list connection can miss this notification. Roxy refreshes list observers on the same server when the open chat changes directory. Opening Projects also refreshes loaded pages for changes made outside Roxy.
 
 Dexy creates sessions with `thread/start` and opens existing sessions with `thread/resume` and `excludeTurns: true`. The transcript reads `thread/items/list` in descending pages for paginated history and `thread/turns/list` with full items for legacy history. Archived sessions use `thread/read` and are displayed read-only.
 

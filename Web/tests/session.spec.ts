@@ -201,6 +201,44 @@ test("menus and sheets follow changing safe areas and the visible viewport", asy
   await button(p, "Close").click()
 })
 
+test("Projects follows the current working directory in Home and on the original server", async ({
+  page: p,
+  isMobile,
+}) => {
+  const title = "Move project " + Date.now()
+  await send(p, title)
+  await expect(p.locator(".final")).toBeVisible()
+
+  const observer = await p.context().newPage()
+  if (isMobile)
+    await observer.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true }))
+  await observer.goto("/")
+  if (isMobile) await button(observer, "Open sidebar").click()
+  await button(observer, "Profile and servers").click()
+  await observer.locator(".profile-menu").getByRole("button", { name: "Home" }).click()
+  await button(observer, "Projects").click()
+  const group = (page: Page) =>
+    page.locator("dialog .thread").filter({ hasText: title }).locator("..").locator(".option strong")
+  await expect(group(observer)).toHaveText(/workspace$/)
+
+  await send(p, "/cd")
+  const directory = p.getByRole("textbox", { name: "Working directory" })
+  const next = (await directory.inputValue()) + "/alternate"
+  await directory.fill(next)
+  await button(p, "Apply").click()
+  await expect(directory).toBeHidden()
+  await expect(group(observer)).toHaveText("Workspace · " + next)
+  await button(observer, "Close").click()
+  await button(observer, "Profile and servers").click()
+  await button(observer, "Workspace").click()
+  await observer.close()
+
+  await p.reload()
+  if (isMobile) await button(p, "Open sidebar").click()
+  await button(p, "Projects").click()
+  await expect(group(p)).toHaveText(next)
+})
+
 test("model, reasoning, directory, command and interruption", async ({ page: p }) => {
   await expect(p.locator(".welcome")).toBeVisible()
   await expect(p.locator("article")).toHaveCount(0)

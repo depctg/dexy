@@ -142,6 +142,7 @@ function App() {
     archives,
     listing,
     load,
+    refreshProjects,
     canRename,
     rename,
     manage,
@@ -339,6 +340,8 @@ function App() {
     setQ(query)
     setSheet(name)
     if (name === "Archives") load(true)
+    // A directory change from another Codex client may have no list event.
+    if (name === "Projects") refreshProjects()
   }
   const archive = sheet === "Archives"
   const page = archive ? archives : history

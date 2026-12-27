@@ -184,6 +184,10 @@ export function useHome(targets: Target[], enabled: boolean) {
     limits.current[key] = cursor ? limits.current[key] + pageSize : Math.max(pageSize, limits.current[key])
     for (const source of sources.current) source.request(!cursor)
   }
+  function refreshProjects() {
+    // Leave the reconnect schedule for unreachable assignments alone.
+    for (const source of sources.current) if (source.online) source.request(true)
+  }
   async function act(op: "rename" | "archive" | "delete", thread: Thread, value?: string) {
     const source = sources.current.find((s) => s.target.id === thread.source?.id)
     if (!source?.client || !source.online) throw Error("Server unavailable")
@@ -191,5 +195,5 @@ export function useHome(targets: Target[], enabled: boolean) {
     await client.call(op, { thread: thread.id, value })
     if (source.client === client) source.request(true)
   }
-  return { ...snapshot, load, refresh: () => load(), act }
+  return { ...snapshot, load, refresh: () => load(), refreshProjects, act }
 }

@@ -21,6 +21,8 @@ Roxy connects to the first assigned server on first launch. Use the profile butt
 
 Select **Home** in the server list to combine chats from all reachable servers, newest first. Roxy remembers Home across launches. Each row names its server. Search, Projects and Archives include every connected server, and pins stay with their original project and server. Roxy retries unavailable servers automatically.
 
+**Projects** groups chats by server and current working directory. Changing the working directory in Session settings or with `/cd` moves the chat to its new group. Reopen Projects to pick up directory changes made outside Roxy.
+
 Switching to Home keeps your open chat and draft on their current server. The chat header shows that server. Choose **New chat** to pick a destination, or start a chat from a project to use its server and directory.
 
 For one server, set `DEXY_NAME` and `DEXY_ENDPOINT` if the defaults of `Local` and `ws://127.0.0.1:4500` do not apply. Optional upstream credentials come from `DEXY_BEARER`, `DEXY_ACCESS_ID` and `DEXY_ACCESS_SECRET`.

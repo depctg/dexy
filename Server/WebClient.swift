@@ -36,6 +36,7 @@ final class WebClient {
     private var store: AssignedBackend
     private var listBackend: (any AgentBackend)?
     private var listWatcher: Task<Void, Never>?
+    private var lastDirectory: String?
     private var live: LiveSession?
     private var runner: Task<Void, Never>?
     private var fold = false
@@ -95,6 +96,7 @@ final class WebClient {
     }
 
     private func closeList() {
+        store.projectObservers[ObjectIdentifier(self)] = nil
         listWatcher?.cancel()
         listWatcher = nil
         listBackend = nil
@@ -104,6 +106,10 @@ final class WebClient {
         if let listBackend { return listBackend }
         let connection = try await store.connect(to: store.server)
         listBackend = connection
+        store.projectObservers[ObjectIdentifier(self)] = { [weak self] in
+            guard let self else { return }
+            self.send(["event": "sessions", "target": self.store.server.id.uuidString])
+        }
         listWatcher = Task { [store, weak self] in
             await store.observeSessions(on: store.server, startingWith: connection, reconnect: !home) { backend in
                 guard !Task.isCancelled, let self, self.store === store else { return }
@@ -125,6 +131,7 @@ final class WebClient {
         runner?.cancel()
         runner = nil
         live = nil
+        lastDirectory = nil
         rows = []
     }
 
@@ -149,6 +156,12 @@ final class WebClient {
             (live.web(forkSource: token), live.webEntries(fold: fold))
         } onChange: { [weak self] in
             Task { @MainActor in self?.publish(token) }
+        }
+        if let directory = live.displayStatus.workingDirectory {
+            if let lastDirectory, lastDirectory != directory, !live.isTemporary, !live.observeOnly {
+                for notify in store.projectObservers.values { notify() }
+            }
+            lastDirectory = directory
         }
         let shared = min(rows.count, visible.count)
         var first = 0

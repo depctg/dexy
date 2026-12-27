@@ -37,6 +37,10 @@ final class AssignedBackend: SessionEnvironment {
         return session
     }
 
+    // Codex sends workspace changes to the active chat socket only. Invalidate
+    // list connections on this assignment, including Home and other windows.
+    var projectObservers: [ObjectIdentifier: () -> Void] = [:]
+
     private struct Configuration: Decodable {
         let name: String
         let endpoint: String
