@@ -77,13 +77,16 @@ Codex can omit an unfinished assistant item from saved history after Stop. Dexy 
 | `item/started`, `item/commandExecution/outputDelta`, and completed command items | One Run row per command item, updated in place with status and output. The collapsed header shortens the command. The expanded row shows the full command, output, and exit code when available |
 | `fileChange` items, `item/fileChange/patchUpdated`, and `item/fileChange/outputDelta` | One expandable File Edits row for adjacent changes in a turn, with status and changed-line counts. The expanded row shows each patch and its output |
 | `collabAgentToolCall` and `subAgentActivity` | A subagent icon, the action and its status, with a single-line prompt or agent path. Expand to read the full text, model, effort and agent responses when available. Collaboration calls update by item ID. Lifecycle events such as `started` describe individual events and stay distinct from running calls |
-| Plans, tools, hooks, search, and review | Labeled activity, plan checklists, and inline results |
+| `webSearch` items | A globe, action count and available site names for consecutive searches, page opens and in-page finds in the same turn. Expand to read queries, URLs and patterns |
+| Plans, tools, hooks, and review | Labeled activity, plan checklists, and inline results |
 | Image viewing and generation | Image activity with a preview when bytes or a server path are available |
 | `item/commandExecution/requestApproval` and `item/fileChange/requestApproval` | Native approval controls for supported one-time decisions |
 | `item/tool/requestUserInput` | Native options and free-form input where the question allows it |
 | Other known server requests | Informational notices for account, client tools, permissions, and MCP operations |
 | Transport, catalog, and raw response notifications | Background handling for metadata and duplicate envelopes |
 | Unknown method, unknown item type, or unsupported shape | An identifiable label and readable JSON |
+
+In Codex CLI 0.180.0, `webSearch.action` can be `search`, `openPage`, `findInPage`, `other` or null. The plugin uses the structured queries or the item's query text when no action details are available. It collects site names from HTTP and HTTPS action and result URLs. The count includes each item once, even when it has several queries or results. Start and completion update the same item.
 
 Codex CLI 0.180.0 can send both `item/started` and `item/completed` for a single `subAgentActivity` whose `kind` is `started`. A follow-up can produce `interacted` for the same `agentThreadId`. Roxy tracks each child by that ID and uses the event kind to update its status. For `collabAgentToolCall`, a completed spawn call can still report a child in `pendingInit`. Roxy uses `agentsStates` and receiver IDs to track the recipients. When a turn ends, any remaining running entries in that turn become idle.
 

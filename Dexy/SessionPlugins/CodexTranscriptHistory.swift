@@ -50,6 +50,7 @@ struct CodexTranscriptHistory {
         entries.first { entry in
             switch entry.message {
             case let .run(run): run.status == .running
+            case let .web(actions): actions.first?.status == .running
             case let .detail(detail): detail.status == .running
             case let .fileEdits(batches): batches.first?.status == .editing
             default: false
@@ -361,6 +362,9 @@ struct CodexTranscriptHistory {
             case var .detail(detail) where detail.status == .running:
                 detail.status = completed ? .completed : .interrupted
                 entries[index].message = .detail(detail)
+            case var .web(actions) where actions.first?.status == .running:
+                actions[0].status = completed ? .completed : .interrupted
+                entries[index].message = .web(actions)
             case var .fileEdits(batches) where batches.first?.status == .editing:
                 batches[0].status = completed ? .completed : .interrupted
                 entries[index].message = .fileEdits(batches)
@@ -370,6 +374,10 @@ struct CodexTranscriptHistory {
     }
 
     private func reconcileActivity(_ next: TranscriptEntry, previous: TranscriptEntry) -> TranscriptEntry {
+        if case let .web(actions) = next.message, actions.first?.status == .running,
+           case let .web(earlier) = previous.message, earlier.first?.status != .running {
+            return previous
+        }
         guard case var .detail(detail) = next.message, detail.kind == .agent,
               case let .detail(earlier) = previous.message, earlier.kind == .agent else { return next }
         if detail.status == .running, earlier.status != .running { return previous }
@@ -390,7 +398,7 @@ struct CodexTranscriptHistory {
             if run.status == .running, !preferSaved || previous.status != .running { return live }
             if run.output?.isEmpty != false { run.output = previous.output }
             return .init(id: saved.id, message: .run(run))
-        case (.detail, .detail):
+        case (.detail, .detail), (.web, .web):
             return preferSaved ? reconcileActivity(saved, previous: live) : reconcileActivity(live, previous: saved)
         case let (.fileEdits(batches), .fileEdits(previous)):
             guard let batch = batches.first, let earlier = previous.first else { return preferSaved ? saved : live }
@@ -415,6 +423,19 @@ struct CodexTranscriptHistory {
         var rows: [TranscriptEntry] = []
         for entry in entries {
             if turnDiffIDs.contains(entry.id) { continue }
+            if case let .web(actions) = entry.message, var action = actions.first {
+                action.id = entry.id
+                if let last = rows.indices.last, case var .web(previous) = rows[last].message,
+                   let turn = itemTimings[entry.id]?.turnID, let earlier = previous.first,
+                   itemTimings[earlier.id]?.turnID == turn {
+                    previous.append(action)
+                    rows[last].message = .web(previous)
+                } else {
+                    let id = groupRowIDs[entry.id] ?? entry.id
+                    rows.append(.init(id: id, message: .web([action])))
+                }
+                continue
+            }
             if case let .fileEdits(batches) = entry.message, var batch = batches.first {
                 batch.id = entry.id
                 if let last = rows.indices.last, case var .fileEdits(previous) = rows[last].message,
@@ -464,6 +485,7 @@ struct CodexTranscriptHistory {
     private func groupedItemIDs(_ message: AppMessage) -> [String] {
         switch message {
         case let .reasoning(reasoning): reasoning.steps.map(\.id)
+        case let .web(actions): actions.map(\.id)
         case let .fileEdits(batches): batches.map(\.id)
         default: []
         }
@@ -481,6 +503,7 @@ struct CodexTranscriptHistory {
     private func firstItemID(for entry: TranscriptEntry) -> String {
         switch entry.message {
         case let .reasoning(reasoning): reasoning.steps.first?.id ?? entry.id
+        case let .web(actions): actions.first?.id ?? entry.id
         case let .fileEdits(batches): batches.first?.id ?? entry.id
         default: entry.id
         }

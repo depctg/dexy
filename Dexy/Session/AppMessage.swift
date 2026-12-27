@@ -6,6 +6,7 @@ indirect enum AppMessage: Equatable, Sendable {
     case markdown(author: String, body: MarkdownBody)
     case run(CommandRun)
     case fileEdits([FileEditBatch])
+    case web([WebActivity])
     case turnActivities([TranscriptEntry])
     case turnInterrupted(TurnInterruption)
     case reasoning(ReasoningBlock)
@@ -58,7 +59,7 @@ enum ActivityStatus: String, Sendable {
 
 struct ActivityDetail: Equatable, Sendable {
     enum Kind: Equatable, Sendable {
-        case file, tool, agent, search, image, hook, review, session
+        case file, tool, agent, image, hook, review, session
     }
 
     let kind: Kind
@@ -197,6 +198,14 @@ extension TranscriptEntry {
         }
         return rows
     }
+}
+
+struct WebActivity: Equatable, Sendable, Identifiable {
+    var id = ""
+    let title: String
+    let summary: String?
+    let sites: [String]
+    var status: ActivityStatus
 }
 
 struct CommandRun: Equatable, Sendable {
