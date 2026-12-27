@@ -441,7 +441,8 @@ test("thinking starts at one second and hides zero-second reasoning in replies a
           brief,
           { kind: "group", items: [{ ...brief, duration: 0.999 }, { kind: "text", text: "Reply" }] },
           { kind: "activities", rows: [{ id: "zero", message: brief }] },
-          { ...brief, duration: 1 },
+          { ...brief, duration: 4, steps: ["  "] },
+          { ...brief, duration: 1, steps: ["Useful summary"] },
           { ...brief, duration: undefined },
           { ...brief, running: true, start: now.getTime() / 1000 + 1 },
         ].map((message, i) => ({ id: String(i), message }))
@@ -463,8 +464,11 @@ test("thinking starts at one second and hides zero-second reasoning in replies a
   await page.goto("/")
   const chat = page.locator(".transcript")
   await expect(chat.getByText("Reply", { exact: true })).toBeVisible()
-  await expect(chat.locator("article")).toHaveCount(3)
-  await expect(chat.locator("summary")).toHaveText(["Thought for 1s", "Reasoning"])
+  await expect(chat.locator("article")).toHaveCount(4)
+  await expect(chat.locator(".thought")).toHaveText(["Thought for 4s", "Thought for 1s"])
+  await expect(chat.locator(".thought svg")).toHaveCount(0)
+  await expect(chat.getByText("Useful summary")).toBeVisible()
+  await expect(chat.locator("summary")).toHaveText(["Reasoning"])
   await page.clock.fastForward(1000)
   await expect(chat.locator("summary").last()).toContainText("Thinking 1s")
 })

@@ -390,7 +390,7 @@ Give each command a Run row with a shortened command and its current status. Exp
 
 Combine adjacent file edits in a turn into one expandable row. Show a short list of file names with Editing, line counts, or a failure status. Expanding the row reveals full paths, diffs, and tool output.
 
-Combine adjacent reasoning and waits as events arrive. While that block is the latest visible message, show the elapsed time and the current summary when available. Attach it to the immediately following agent message in the same turn. Drop the standalone block when any other visible action follows. Roxy hides reasoning blocks with a known duration under one second. Live thinking appears once the timer reaches one second.
+Combine adjacent reasoning and waits as events arrive. While that block is the latest visible message, show the elapsed time and the current summary when available. Attach it to the immediately following agent message in the same turn. Drop the standalone block when any other visible action follows. Roxy hides reasoning blocks with a known duration under one second. Live thinking appears once the timer reaches one second. Roxy shows the completed duration as plain text with any available summaries beneath it.
 
 Keep the transcript above the native composer and anchor the live transcript to its latest content while the reader is at the end. Preserve the reader’s position while reading or loading earlier messages. Load Earlier Messages reaches the nearest preceding user message or final turn reply, and keeps any older items from the same page for the next load.
 

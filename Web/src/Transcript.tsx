@@ -296,29 +296,28 @@ function Block({ m }: { m: Message }): ReactNode {
           {m.exit != null && <small>Exit code {m.exit}</small>}
         </Disclosure>
       )
-    case "reasoning":
-      return (
-        <Disclosure
-          label={
-            <>
-              {m.running ? (
-                <>
-                  Thinking <Timer start={m.start} />
-                  <span className="truncate">{m.steps.at(-1)}</span>
-                </>
-              ) : m.duration != null ? (
-                "Thought for " + duration(m.duration)
-              ) : (
-                "Reasoning"
-              )}
-            </>
-          }
-        >
-          {m.steps.map((text, i) => (
-            <RichText key={i} text={text} />
-          ))}
-        </Disclosure>
+    case "reasoning": {
+      const steps = m.steps.filter((text) => text.trim())
+      const label = m.running ? (
+        <>
+          Thinking <Timer start={m.start} />
+          <span className="truncate">{steps.at(-1)}</span>
+        </>
+      ) : m.duration != null ? (
+        "Thought for " + duration(m.duration)
+      ) : (
+        "Reasoning"
       )
+      const notes = steps.map((text, i) => <RichText key={i} text={text} />)
+      if (steps.length && (m.running || m.duration == null))
+        return <Disclosure label={label}>{notes}</Disclosure>
+      return (
+        <>
+          <div className="activity-event thought">{label}</div>
+          {steps.length > 0 && <div className="details">{notes}</div>}
+        </>
+      )
+    }
     case "edits":
       return (
         <Disclosure
