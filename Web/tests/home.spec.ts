@@ -1,0 +1,153 @@
+import { expect, test, type WebSocketRoute } from "@playwright/test"
+
+test("Home merges independent server lists and routes identical chat IDs to their owners", async ({
+  page,
+  isMobile,
+}) => {
+  if (isMobile)
+    await page.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true }))
+  const targets = ["Workspace", "Studio", "Remote"].map((name) => ({ id: name, name }))
+  const requests: string[] = []
+  let active!: WebSocketRoute
+  let offline = true
+  let studioTitle = "Shared"
+  await page.routeWebSocket("**/ws", (ws) => {
+    let server = "Workspace"
+    ws.onMessage((raw) => {
+      const { id, op, target, thread, view, archived, cursor, value } = JSON.parse(String(raw))
+      const reply = (result = {}) => ws.send(JSON.stringify({ id, result }))
+      if (op === "targets") return reply({ items: targets })
+      if (op === "select") server = target
+      if (op === "list") {
+        if (server === "Remote" && offline) return ws.send(JSON.stringify({ id, error: "Unavailable" }))
+        const common = { id: "shared", directory: "/project", status: "idle" }
+        if (archived) return reply({ items: [{ ...common, title: "Archive", time: 1 }] })
+        if (server === "Workspace") {
+          const items = Array.from({ length: 30 }, (_, i) => ({
+            ...common,
+            id: i ? String(i) : "shared",
+            title: i ? "Chat " + i : "Shared",
+            time: 100 - i,
+          }))
+          if (cursor) return reply({ items: [{ ...common, id: "old", title: "Older", time: 2 }] })
+          return reply({ items, canRename: true, cursor: "next" })
+        }
+        const title = server === "Studio" ? studioTitle : "Recovered"
+        return reply({ items: [{ ...common, title, time: 101 }], canRename: true })
+      }
+      requests.push([server, op, thread].join("/"))
+      if (op === "rename" && server === "Studio") studioTitle = value
+      if (op === "open") {
+        active = ws
+        ws.send(
+          JSON.stringify({
+            event: "state",
+            view,
+            reset: true,
+            at: 0,
+            remove: 0,
+            state: {
+              id: thread || "new",
+              title: server,
+              connected: true,
+              archived: !!archived,
+              idle: true,
+              commands: [],
+              features: [],
+            },
+            rows: thread ? [{ id: "user", role: "user", message: { kind: "text", text: server } }] : [],
+          }),
+        )
+      }
+      reply()
+    })
+  })
+  const button = (name: string) => page.getByRole("button", { name, exact: true })
+  const menu = button("Profile and servers")
+  const sidebar = async () => {
+    if (isMobile) await button("Open sidebar").click()
+  }
+  const draft = page.getByLabel("Message", { exact: true })
+  const rows = page.locator("nav .thread")
+  await page.goto("/")
+  await draft.fill("Keep me")
+  await sidebar()
+  await menu.click()
+  await page.locator(".profile-menu").getByRole("button", { name: "Home" }).click()
+  await expect(menu).toContainText("2 of 3 online")
+  await expect(rows).toHaveCount(30)
+  await expect(rows.nth(0)).toContainText("Studio")
+  await expect(rows.nth(1)).toContainText("Workspace")
+  await button("Show more").click()
+  await expect(rows).toHaveCount(32)
+  await button("Options for Shared on Studio").click()
+  await button("Rename").click()
+  await page.getByLabel("Chat name").fill("Updated")
+  await button("Save").click()
+  await expect(rows.first()).toContainText("Updated")
+  expect(requests).toContain("Studio/rename/shared")
+  await expect(draft).toHaveValue("Keep me")
+  await rows.nth(1).locator("button").first().click()
+  await expect(page.locator("article.user")).toHaveText(/Workspace/)
+  await sidebar()
+  await rows.first().locator("button").first().click()
+  await expect(page.locator("article.user")).toHaveText(/Studio/)
+  await draft.fill("Stay on Studio")
+  const openCount = () => requests.filter((s) => s === "Studio/open/shared").length
+  expect(openCount()).toBe(1)
+  await active.close()
+  await expect.poll(openCount).toBe(2)
+  await expect(draft).toHaveValue("Stay on Studio")
+  await sidebar()
+  await expect(rows).toHaveCount(32)
+  await expect(page.locator("nav .thread.selected")).toContainText("Studio")
+  await button("Projects").click()
+  await expect(page.locator(".option strong")).toHaveText(["Studio · /project", "Workspace · /project"])
+  await button("Close").click()
+  await button("Archives").click()
+  await expect(page.locator("dialog .thread")).toHaveCount(2)
+  await button("Close").click()
+  await button("New chat").click()
+  await expect(page.getByRole("button", { name: /Remote/ })).toBeDisabled()
+  await button("Workspace").click()
+  await expect(page.locator(".top .title")).toHaveText("Workspace")
+  await expect(draft).toHaveValue("")
+  offline = false
+  await sidebar()
+  await expect(menu).toContainText("3 of 3 online")
+  await page.reload()
+  await sidebar()
+  await expect(menu).toContainText("Home")
+  await expect(rows.first()).toContainText("Studio")
+  await menu.click()
+  await button("Studio").click()
+  await sidebar()
+  await expect(menu).toContainText("Studio")
+  await expect(rows).toHaveCount(1)
+})
+
+test("Home follows real session changes while another assignment is offline", async ({ page, isMobile }) => {
+  if (isMobile)
+    await page.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true }))
+  const button = (name: string) => page.getByRole("button", { name, exact: true })
+  await page.goto("/")
+  await expect(button("Add files")).toBeEnabled()
+  if (isMobile) await button("Open sidebar").click()
+  await button("Profile and servers").click()
+  await page.locator(".profile-menu").getByRole("button", { name: "Home" }).click()
+  await expect(button("Profile and servers")).toContainText("1 of 2 online")
+  if (isMobile) await button("Close sidebar").click()
+  const title = "Home test " + Date.now()
+  await page.getByLabel("Message", { exact: true }).fill(title)
+  await button("Send").click()
+  await expect(page.locator(".final")).toBeVisible()
+  if (isMobile) await button("Open sidebar").click()
+  const row = page.locator("nav .thread").filter({ hasText: title })
+  await expect(row).toContainText("Workspace")
+  await button("Options for " + title + " on Workspace").click()
+  await button("Archive").click()
+  await expect(row).toHaveCount(0)
+  if (isMobile) await button("Open sidebar").click()
+  await button("Archives").click()
+  await expect(page.locator("dialog .thread").filter({ hasText: title })).toContainText("Workspace")
+})

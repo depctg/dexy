@@ -19,6 +19,10 @@ Open [localhost](http://127.0.0.1:8080). To run the binary from another director
 
 Roxy connects to the first assigned server on first launch. Use the profile button in the sidebar to switch. On phones, look for the briefcase beside Search. Its dot shows connection status. The browser or installed app saves the chosen server ID locally. Existing windows keep their own connections. If the assignment disappears, Roxy clears the preference and connects to the first server. An assigned server that is temporarily offline stays selected.
 
+Select **Home** in the server list to combine chats from all reachable servers, newest first. Roxy remembers Home across launches. Each row names its server. Search, Projects and Archives include every connected server, and pins stay with their original project and server. Roxy retries unavailable servers automatically.
+
+Switching to Home keeps your open chat and draft on their current server. The chat header shows that server. Choose **New chat** to pick a destination, or start a chat from a project to use its server and directory.
+
 For one server, set `DEXY_NAME` and `DEXY_ENDPOINT` if the defaults of `Local` and `ws://127.0.0.1:4500` do not apply. Optional upstream credentials come from `DEXY_BEARER`, `DEXY_ACCESS_ID` and `DEXY_ACCESS_SECRET`.
 
 For multiple servers, set `DEXY_SERVERS` to the path of a private JSON file. This replaces the single-server settings. Give each target a unique stable name.

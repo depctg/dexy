@@ -126,6 +126,8 @@ Compile the same UI-free session code and plugins into the native app and a macO
 
 The operator controls access to the site and assigns an ordered list of servers. Connect to the first server on first launch. Allow switching through the profile menu without editing server configuration. Remember the selected server ID locally for future launches. If the assignment disappears, clear the preference and use the first available assignment. Keep the active chat on its own server during reconnects and app updates.
 
+The optional Home entry in Roxy’s server list combines history from reachable assignments in order of most recent activity. It keeps a list connection for each assignment so one unavailable server cannot stall the others. The chat has a separate connection to its actual server. Identify sessions by server and session ID, and projects by server and directory.
+
 Follow the Chat and Work layouts on desktop and phone. Keep chat visible beside desktop file previews. Keep drafts and open previews through Duo layout changes. On iPhone, show installation guidance in a browser and connect only in the standalone app. Use WebKit safe areas and the visible viewport for the composer. Support offline launch and automatic reconnection. Cache only public build assets. See [Web setup](web.md).
 
 ## Deployment boundaries
