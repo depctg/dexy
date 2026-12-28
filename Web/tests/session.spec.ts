@@ -682,6 +682,19 @@ test("installable app shell cold starts offline and retains unsent work", async 
   await expect(p.locator(".user")).toHaveCount(0)
 })
 
+test("a burst of Codex events arrives in order without disconnecting the chat", async ({ page: p }) => {
+  let reconnects = 0
+  p.on("websocket", () => reconnects++)
+  const sequence = Array.from({ length: 4096 }, (_, i) => String(i).padStart(4, "0")).join("")
+  await send(p, "Roxy burst fixture")
+  // The completed item repeats the text and could mask a dropped or reordered delta.
+  await expect(p.locator(".activity .prose")).toHaveText(sequence)
+  await expect(p.locator(".final .prose")).toHaveText(sequence + " done")
+  await send(p, "Continue")
+  await expect(p.locator(".final").last()).toContainText("response from local Codex")
+  expect(reconnects).toBe(0)
+})
+
 test("streaming replies render Markdown as a code block grows", async ({ page: p }) => {
   const line = String.raw`print("\(literal\)")` + " # ".repeat(300)
   const start = "**Example**\n\n```python\n" + line

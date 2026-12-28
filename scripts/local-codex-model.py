@@ -95,7 +95,16 @@ class FixtureModel(BaseHTTPRequestHandler):
                 time.sleep(10)
             self.event(type="response.output_item.added", item=item)
             if item["type"] == "message":
-                if live_reasoning:
+                if "Roxy burst fixture" in prompt:
+                    # Send more updates than fit in either WebSocket queue. Keep
+                    # the live text observable before Codex sends the full item.
+                    parts = [f"{i:04d}" for i in range(4096)]
+                    for part in parts:
+                        self.event(type="response.output_text.delta", delta=part)
+                    time.sleep(2)
+                    self.event(type="response.output_text.delta", delta=" done")
+                    text = "".join(parts) + " done"
+                elif live_reasoning:
                     first, rest = text.split(" is complete.")
                     self.event(type="response.output_text.delta", delta=first)
                     time.sleep(4)
