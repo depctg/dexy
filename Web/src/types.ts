@@ -78,6 +78,15 @@ type Question = {
   other: boolean
   options: { label: string; detail: string }[]
 }
+export type WebAction = {
+  id: string
+  title: string
+  summary?: string
+  sites: string[]
+  siteURLs?: Record<string, string>
+  status?: string
+}
+
 export type Message =
   | { kind: "text" | "stream" | "status" | "error" | "interruption" | "markdown"; text: string }
   | { kind: "unsupported"; title: string; text: string }
@@ -102,7 +111,7 @@ export type Message =
       start?: number
       duration?: number
       agentIDs?: string[]
-      actions?: { id: string; title: string; summary?: string; sites: string[]; status?: string }[]
+      actions?: WebAction[]
       summary?: string
       status?: string
       body?: Message

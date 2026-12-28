@@ -68,13 +68,18 @@ extension CodexSessionPlugin {
         let results = item["results"] as? [Any] ?? []
         let links = [url].compactMap { $0 } + results.compactMap { ($0 as? [String: Any])?.string("url") }
         var seen = Set<String>()
+        var siteURLs: [String: String] = [:]
         let sites = links.compactMap { link -> String? in
             guard let address = URL(string: link), let scheme = address.scheme?.lowercased(),
                   scheme == "https" || scheme == "http", let host = address.host?.lowercased(),
-                  !host.isEmpty, seen.insert(host).inserted else { return nil }
-            return host
+                  !host.isEmpty else { return nil }
+            if scheme == "https", address.user == nil, address.password == nil, siteURLs[host] == nil {
+                siteURLs[host] = address.absoluteString
+            }
+            return seen.insert(host).inserted ? host : nil
         }
-        return .web([.init(title: title, summary: summary, sites: sites, status: running ? .running : .completed)])
+        return .web([.init(title: title, summary: summary, sites: sites, siteURLs: siteURLs,
+                           status: running ? .running : .completed)])
     }
 
     private func agentActivity(_ item: [String: Any]) -> AppMessage? {

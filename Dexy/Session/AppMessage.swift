@@ -209,6 +209,7 @@ struct WebActivity: Equatable, Sendable, Identifiable {
     let title: String
     let summary: String?
     let sites: [String]
+    var siteURLs: [String: String] = [:]
     var status: ActivityStatus
 }
 
