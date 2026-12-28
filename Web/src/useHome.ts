@@ -127,6 +127,8 @@ function observe(target: Target, limits: { history: number; archives: number }, 
         if (event.deleted) {
           forgetReading(readingKey(target.id, event.deleted))
           forgetDraft(target.id, event.deleted)
+          // The host sends one coalesced invalidation for the whole burst.
+          return
         }
         if (event.unavailable) disconnected(client)
         else source.request(true)

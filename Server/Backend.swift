@@ -108,7 +108,10 @@ final class AssignedBackend: SessionEnvironment {
         try await BackendConnector.connect(to: server, credentials: credentials, clientVersion: "1.0.0")
     }
 
-    func withConnection<T: Sendable>(_ operation: (any AgentBackend) async throws -> T) async throws -> T {
+    func withConnection<T: Sendable>(
+        reusing existing: (any AgentBackend)?, _ operation: (any AgentBackend) async throws -> T
+    ) async throws -> T {
+        if let existing { return try await operation(existing) }
         let backend = try await connect(to: server)
         do {
             let value = try await operation(backend)

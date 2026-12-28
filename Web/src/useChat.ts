@@ -254,7 +254,7 @@ export function useChat() {
     const state = lists.current
     const list = archived ? state.archives : state.history
     const request = ++list.request
-    const current = () => client === connection.current && state === lists.current
+    const current = () => !homeActive.current && client === connection.current && state === lists.current
     state.pending++
     if (!refresh) setListing(true)
     try {
@@ -397,6 +397,12 @@ export function useChat() {
     call("retry").catch((e) => setError(e.message))
   }
   function switchTo(next?: Target) {
+    // Home owns a separate list subscription for every assignment. Keep the
+    // chat socket open but release its old single-server observer.
+    if (!next && !homeActive.current) {
+      setListing(false)
+      connection.current?.call("unlist").catch(() => {})
+    }
     homeActive.current = !next
     setHome(!next)
     if (!next) {
@@ -432,6 +438,8 @@ export function useChat() {
             if (packet.deleted) {
               forgetReading(readingKey(packet.target, packet.deleted))
               forgetDraft(packet.target, packet.deleted)
+              // The host follows deletion cleanup with a coalesced list refresh.
+              return
             }
             refreshLists()
             return
