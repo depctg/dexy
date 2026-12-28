@@ -77,7 +77,7 @@ Codex can omit an unfinished assistant item from saved history after Stop. Dexy 
 | `item/started`, `item/commandExecution/outputDelta`, and completed command items | One Run row per command item, updated in place with status and output. The collapsed header shortens the command. The expanded row shows the full command, output, and exit code when available |
 | `fileChange` items, `item/fileChange/patchUpdated`, and `item/fileChange/outputDelta` | One expandable File Edits row for adjacent changes in a turn, with status and changed-line counts. The expanded row shows each patch and its output |
 | `collabAgentToolCall` and `subAgentActivity` | A subagent icon, the action and its status, with a single-line prompt or agent path. Expand to read the full text, model, effort and agent responses when available. Collaboration calls update by item ID. Lifecycle events such as `started` describe individual events and stay distinct from running calls |
-| `webSearch` items | A globe, action count and available site names for consecutive searches, page opens and in-page finds in the same turn. Expand to read queries, URLs and patterns |
+| `webSearch` items | A globe, Web access label, action count and available site names for consecutive searches, page opens and in-page finds in the same turn. Expand to read queries, URLs and patterns |
 | `contextCompaction` | Roxy shows compression progress and elapsed time on the same row through completion |
 | Plans, tools, hooks, and review | Labeled activity, plan checklists, and inline results |
 | Image viewing and generation | Image activity with a preview when bytes or a server path are available |

@@ -63,7 +63,7 @@ function LastAction({ m }: { m: Message }) {
       <>
         <Globe size={15} />
         <span className="truncate">
-          {action?.sites[0] ? (
+          Web access · {action?.sites[0] ? (
             <SiteLink site={action.sites[0]} actions={[action]} />
           ) : (
             action?.summary || m.summary || action?.title || m.title

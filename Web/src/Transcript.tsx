@@ -257,9 +257,9 @@ function WebActivity({ m }: { m: Extract<Message, { kind: "detail" }> }) {
     <Disclosure
       label={
         <>
-          <Globe size={16} role="img" aria-label="Web activity" />
+          <Globe size={16} aria-hidden="true" />
           <span className="activity-label truncate">
-            {actions.length}
+            Web access {actions.length}
             {preview && <> · {preview}</>}
           </span>
           {status && <small className="run-status">{status}</small>}

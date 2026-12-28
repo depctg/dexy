@@ -101,6 +101,7 @@ test("fold actions between messages, inside completed activities and across live
     "Run 3 actions",
     "Run 2 actions",
   ])
+  await expect(headers.nth(1).locator(".last-action")).toHaveText("Web access · example.com")
   const site = headers.nth(1).getByRole("link", { name: "example.com" })
   await expect(site).toHaveAttribute("href", "https://example.com/guide")
   await page.context().route("https://example.com/**", (route) => route.fulfill({ body: "Guide" }))
