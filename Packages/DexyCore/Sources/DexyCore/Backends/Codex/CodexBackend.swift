@@ -47,8 +47,9 @@ public struct CodexBackend: AgentBackend {
                 return try await read(reader)
             } catch let error as BackendConnectionError {
                 switch error {
-                case .closed, .network:
-                    // An idle reader may have expired. Replay only this idempotent read.
+                case .closed, .network, .eventBufferFull:
+                    // A disconnected or saturated reader cannot be reused.
+                    // Retry only this idempotent read on a fresh connection.
                     await connection.discardHistoryReader(reader)
                     guard !retried else { throw error }
                     retried = true
