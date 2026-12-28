@@ -431,6 +431,7 @@ test("thinking starts at one second and hides zero-second reasoning in replies a
   const now = new Date("2026-01-01T00:00:00Z")
   await page.clock.install({ time: now })
   await page.clock.pauseAt(new Date(now.getTime() + 1000))
+  await page.addInitScript(() => (localStorage.foldActions = "false"))
   const brief = { kind: "reasoning", running: false, duration: 0, steps: ["brief note"] }
   await page.routeWebSocket("**/ws", (ws) => {
     ws.onMessage((raw) => {

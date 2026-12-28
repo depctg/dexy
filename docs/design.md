@@ -380,7 +380,7 @@ Use native typography, spacing, materials, symbols, and separators rather than c
 
 Highlight completed end-of-turn replies. Show their elapsed work and completion time, and show the sent time on user messages when timestamps are available. Search within the loaded transcript and let readers load earlier pages from the search interface.
 
-Roxy enables Fold actions between messages by default. Consecutive actions in the same turn share a one-line disclosure with a count, the latest action and elapsed time when available. Show progress while work is running. Leave text and interaction prompts visible. Apply this grouping inside completed turn activities too.
+Roxy enables Fold actions between messages by default. Consecutive actions in the same turn share a one-line disclosure with a count, the latest action and elapsed time when available. Show progress while work is running. Include adjacent thinking in the action timer without counting it as an action or showing a separate reasoning row. Leave text and interaction prompts visible. Apply this grouping inside completed turn activities too.
 
 When Fold Completed Turn Activities is enabled, show one collapsed disclosure per ended turn with activity. Keep user messages and the final reply visible, and let search open matching activity. Leave ongoing turns expanded so readers can follow progress and act on requests.
 
@@ -392,7 +392,7 @@ Give each command a Run row with a shortened command and its current status. Exp
 
 Combine adjacent file edits in a turn into one expandable row. Show a short list of file names with Editing, line counts, or a failure status. Expanding the row reveals full paths, diffs, and tool output.
 
-Combine adjacent reasoning and waits as events arrive. While that block is the latest visible message, show the elapsed time and the current summary when available. Attach it to the immediately following agent message in the same turn. Drop the standalone block when any other visible action follows. Roxy hides reasoning blocks with a known duration under one second. Live thinking appears once the timer reaches one second. Roxy shows the completed duration as plain text with any available summaries beneath it.
+Combine adjacent reasoning and waits as events arrive. While that block is the latest visible message, show the elapsed time and the current summary when available. Attach it to the immediately following agent message in the same turn. Drop the standalone block when any other visible action follows. With action folding off, Roxy hides reasoning blocks with a known duration under one second. Live thinking appears once the timer reaches one second. Roxy shows the completed duration as plain text with any available summaries beneath it.
 
 Keep the transcript above the native composer and anchor the live transcript to its latest content while the reader is at the end. Preserve the reader’s position while reading or loading earlier messages. Load Earlier Messages reaches the nearest preceding user message or final turn reply, and keeps any older items from the same page for the next load.
 
