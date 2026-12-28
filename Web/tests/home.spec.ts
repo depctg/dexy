@@ -81,6 +81,7 @@ test("Home merges independent server lists and routes identical chat IDs to thei
     await sidebar()
   } else await button("Roxy Home").locator("img").click()
   await expect(menu).toContainText("2 of 3 online")
+  expect(requests.filter((request) => request === "Workspace/unlist/")).toHaveLength(1)
   await expect(rows).toHaveCount(30)
   await expect(rows.nth(0)).toContainText("Studio")
   await expect(rows.nth(1)).toContainText("Workspace")

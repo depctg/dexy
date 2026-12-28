@@ -154,6 +154,7 @@ export type Operation =
   | "open"
   | "observe"
   | "close"
+  | "unlist"
   | "retry"
   | "rename"
   | "archive"

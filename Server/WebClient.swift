@@ -249,6 +249,8 @@ final class WebClient {
             close()
             closeList()
             store = backend
+        case "unlist":
+            closeList()
         case "list":
             let query = BackendSessionQuery(cursor: action.cursor, archived: action.archived == true)
             let backend = try await listConnection(home: action.home == true)
@@ -265,13 +267,13 @@ final class WebClient {
             guard let id = action.thread, let name = action.value?.trimmingCharacters(in: .whitespacesAndNewlines),
                   !name.isEmpty else { throw WebError.invalid }
             let previousTitle = live?.title
-            try await store.withConnection { backend in
+            try await store.withConnection(reusing: listBackend) { backend in
                 try await backend.manageSession(.rename(name), id: id)
             }
             if let live, live.sessionID == id, live.title == previousTitle { live.confirmRename(name) }
         case "archive", "delete":
             guard let id = action.thread else { throw WebError.invalid }
-            try await store.withConnection { backend in
+            try await store.withConnection(reusing: listBackend) { backend in
                 try await backend.manageSession(action.op == "delete" ? .delete : .archive, id: id)
             }
             if live?.sessionID == id { close() }
