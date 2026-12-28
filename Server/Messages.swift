@@ -53,7 +53,7 @@ extension AppMessage {
         case let .web(actions):
             let details = actions.map { action -> Object in
                 ["id": action.id, "title": action.title, "summary": action.summary as Any, "sites": action.sites,
-                 "status": action.status.rawValue]
+                 "siteURLs": action.siteURLs, "status": action.status.rawValue]
             }
             return ["kind": "detail", "category": "search", "title": "Web search",
                     "summary": actions.first?.summary as Any, "actions": details]

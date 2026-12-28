@@ -86,7 +86,7 @@ Codex can omit an unfinished assistant item from saved history after Stop. Dexy 
 | Transport, catalog, and raw response notifications | Background handling for metadata and duplicate envelopes |
 | Unknown method, unknown item type, or unsupported shape | An identifiable label and readable JSON |
 
-In Codex CLI 0.180.0, `webSearch.action` can be `search`, `openPage`, `findInPage`, `other` or null. The plugin uses the structured queries or the item's query text when no action details are available. It collects site names from HTTP and HTTPS action and result URLs. The count includes each item once, even when it has several queries or results. Start and completion update the same item.
+In Codex CLI 0.180.0, `webSearch.action` can be `search`, `openPage`, `findInPage`, `other` or null. The plugin uses the structured queries or the item's query text when no action details are available. It collects site names from HTTP and HTTPS action and result URLs. Roxy links each site to its first HTTPS destination without embedded credentials, preferring the action URL over results in that action. The count includes each item once, even when it has several queries or results. Start and completion update the same item.
 
 Codex CLI 0.180.0 can send both `item/started` and `item/completed` for a single `subAgentActivity` whose `kind` is `started`. A follow-up can produce `interacted` for the same `agentThreadId`. Roxy tracks each child by that ID and uses the event kind to update its status. For `collabAgentToolCall`, a completed spawn call can still report a child in `pendingInit`. Roxy uses `agentsStates` and receiver IDs to track the recipients. When a turn ends, any remaining running entries in that turn become idle.
 
