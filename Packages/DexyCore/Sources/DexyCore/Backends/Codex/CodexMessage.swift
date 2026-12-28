@@ -11,6 +11,17 @@ public struct CodexMessage {
         guard let fields = try JSONSerialization.jsonObject(with: frame) as? [String: Any] else {
             throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "Expected a Codex message object"))
         }
+        self.init(fields: fields, frame: frame)
+    }
+
+    // A history page already contains decoded fields. Preserve the stable
+    // item envelope for the plugin without parsing our own encoding again.
+    init(historyItem params: [String: Any]) throws {
+        let fields: [String: Any] = ["method": "item/completed", "params": params]
+        self.init(fields: fields, frame: try JSONSerialization.data(withJSONObject: fields, options: .sortedKeys))
+    }
+
+    private init(fields: [String: Any], frame: Data) {
         self.fields = fields
         method = fields["method"] as? String
         params = fields["params"] as? [String: Any]

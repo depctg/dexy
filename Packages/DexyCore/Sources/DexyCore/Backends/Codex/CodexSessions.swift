@@ -437,11 +437,7 @@ extension CodexBackend {
         for field in ["startedAtMs", "completedAtMs"] {
             if let value = timing[field] as? Double { params[field] = value }
         }
-        let payload = try JSONSerialization.data(withJSONObject: [
-            "method": "item/completed",
-            "params": params
-        ], options: [.sortedKeys])
-        return try CodexMessage(frame: payload).backendMessage(historyTurn: turn)
+        return try CodexMessage(historyItem: params).backendMessage(historyTurn: turn)
     }
 
     private struct ThreadReply: Decodable {
