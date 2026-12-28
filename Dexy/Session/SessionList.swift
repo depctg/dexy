@@ -8,13 +8,19 @@ import Foundation
 extension SessionEnvironment {
     func observeSessions(on target: TargetServer, startingWith initial: any AgentBackend,
                          reconnect: Bool = true,
+                         onDisconnect: @escaping () -> Void = {},
                          onDeletion: @escaping (String) -> Void = { _ in },
                          refresh: (any AgentBackend) async -> Void) async {
         var backend = initial
         while true {
             let (changes, output) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+            var connected = true
             let reader = Task { [backend] in
-                defer { output.finish() }
+                defer {
+                    connected = false
+                    onDisconnect()
+                    output.finish()
+                }
                 do {
                     for try await frame in backend.events {
                         guard let sessionID = frame.sessionID else { continue }
@@ -35,6 +41,7 @@ extension SessionEnvironment {
             }
             for await _ in changes {
                 do { try await Task.sleep(for: .milliseconds(200)) } catch { break }
+                guard connected else { break }
                 await refresh(backend)
             }
             reader.cancel()

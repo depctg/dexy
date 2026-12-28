@@ -38,6 +38,7 @@ final class WebClient {
     private var store: AssignedBackend
     private var listBackend: (any AgentBackend)?
     private var listWatcher: Task<Void, Never>?
+    private var listGeneration = UUID()
     private var lastDirectory: String?
     private var live: LiveSession?
     private var runner: Task<Void, Never>?
@@ -104,6 +105,7 @@ final class WebClient {
     }
 
     private func closeList() {
+        listGeneration = UUID()
         store.projectObservers[ObjectIdentifier(self)] = nil
         listWatcher?.cancel()
         listWatcher = nil
@@ -112,15 +114,22 @@ final class WebClient {
 
     private func listConnection(home: Bool) async throws -> any AgentBackend {
         if let listBackend { return listBackend }
+        // During backoff the watcher owns reconnection. Mutations can still
+        // use a one-shot connection without creating a second observer.
+        guard listWatcher == nil else { throw BackendConnectionError.closed }
         let connection = try await store.connect(to: store.server)
         listBackend = connection
         store.projectObservers[ObjectIdentifier(self)] = { [weak self] in
             guard let self else { return }
             self.send(["event": "sessions", "target": self.store.server.id.uuidString])
         }
+        let token = listGeneration
         listWatcher = Task { [store, weak self] in
-            await store.observeSessions(on: store.server, startingWith: connection, reconnect: !home, onDeletion: { [weak self] id in
-                guard !Task.isCancelled, let self, self.store === store else { return }
+            await store.observeSessions(on: store.server, startingWith: connection, reconnect: !home, onDisconnect: {
+                guard let self, self.listGeneration == token else { return }
+                self.listBackend = nil
+            }, onDeletion: { [weak self] id in
+                guard !Task.isCancelled, let self, self.listGeneration == token else { return }
                 self.send(["event": "sessions", "target": store.server.id.uuidString, "deleted": id])
             }) { backend in
                 guard !Task.isCancelled, let self, self.store === store else { return }
