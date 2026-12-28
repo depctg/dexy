@@ -119,6 +119,7 @@ public struct CodexBackend: AgentBackend {
 
         struct Capabilities: Encodable {
             let experimentalApi = true
+            let optOutNotificationMethods = CodexMessage.unusedNotifications
         }
     }
 

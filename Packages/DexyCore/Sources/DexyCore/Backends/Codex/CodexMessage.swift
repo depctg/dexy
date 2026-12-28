@@ -20,6 +20,15 @@ public struct CodexMessage {
         rawFrame = frame
     }
 
+    // These notifications duplicate item bodies or carry metadata no consumer uses.
+    // The decoder also handles servers that ignore the opt-out capability.
+    static let unusedNotifications = [
+        "rawResponseItem/completed", "rawResponse/completed",
+        "remoteControl/status/changed", "item/reasoning/summaryPartAdded", "item/reasoning/textDelta"
+    ]
+
+    var isResponse: Bool { method == nil && fields["id"] != nil && !(fields["id"] is NSNull) }
+
     public var isRequest: Bool { requestID != nil }
 
     public var type: String {
@@ -99,9 +108,8 @@ public struct CodexMessage {
             }
         case "warning":
             if let text = params["message"] as? String { return .notice(text) }
-        case "remoteControl/status/changed", "item/reasoning/summaryPartAdded", "item/reasoning/textDelta":
-            return .metadata
         default:
+            if let method, Self.unusedNotifications.contains(method) { return .metadata }
             if let status = CodexStatus.event(method: method, frame: rawFrame) { return status }
         }
         return .native

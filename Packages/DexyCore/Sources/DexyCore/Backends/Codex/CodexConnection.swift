@@ -1,30 +1,27 @@
 import Foundation
 
 actor CodexConnection {
-    private static let eventLimit = 128
-    private static let eventByteLimit = 24 * 1024 * 1024
-
     private let transport: any BackendTransport
     private let receivesEvents: Bool
-    nonisolated let events: AsyncThrowingStream<BackendMessage, any Error>
-    private let eventContinuation: AsyncThrowingStream<BackendMessage, any Error>.Continuation
+    private let inbox = InboundQueue<BackendMessage>()
+    nonisolated var events: AsyncThrowingStream<BackendMessage, any Error> {
+        AsyncThrowingStream(unfolding: inbox.next)
+    }
     private var reader: Task<Void, Never>?
     private var pending: [BackendRequestID: PendingRequest] = [:]
     private var readers: [UUID: CodexConnection] = [:]
     private var history: (socket: CodexConnection, ready: Task<Void, Error>)?
     private var failure: BackendConnectionError?
-    private var queuedFrameSizes: [Int] = []
 
     init(transport: any BackendTransport, receivesEvents: Bool = true) {
         self.transport = transport
         self.receivesEvents = receivesEvents
-        (events, eventContinuation) = AsyncThrowingStream.makeStream(bufferingPolicy: .bufferingOldest(Self.eventLimit))
     }
 
     deinit {
         reader?.cancel()
         if failure == nil { transport.close() }
-        eventContinuation.finish()
+        inbox.finish()
     }
 
     func start() {
@@ -156,7 +153,10 @@ actor CodexConnection {
 
     private func route(_ frame: Data) async {
         guard failure == nil else { return }
-        if let header = try? JSONDecoder().decode(Header.self, from: frame),
+        // Nearly all streaming frames arrive with no RPC outstanding. Avoid
+        // decoding an envelope twice on that path. Also skip unsolicited
+        // reader traffic altogether between requests.
+        if !pending.isEmpty, let header = try? JSONDecoder().decode(Header.self, from: frame),
            let id = header.id, header.method == nil {
             guard let request = pending[id] else { return }
             if let error = header.error {
@@ -164,29 +164,18 @@ actor CodexConnection {
             } else {
                 resolve(id, with: .success(frame))
             }
-        } else if receivesEvents {
-            await enqueue(frame)
+            return
         }
-    }
-
-    private func enqueue(_ frame: Data) async {
-        let event = (try? CodexMessage(frame: frame))?.backendMessage() ?? BackendMessage(backend: .codex, payload: frame)
-        switch eventContinuation.yield(event) {
-        case let .enqueued(remainingCapacity):
-            queuedFrameSizes.append(frame.count)
-            // Capacity is sampled after the yield. Earlier frames have already
-            // been consumed when there is more room than their recorded count.
-            let bufferedCount = Self.eventLimit - remainingCapacity
-            queuedFrameSizes.removeFirst(max(0, queuedFrameSizes.count - bufferedCount))
-            if queuedFrameSizes.reduce(0, +) > Self.eventByteLimit {
-                await finish(with: .eventBufferFull)
-            }
-        case .dropped:
-            await finish(with: .eventBufferFull)
-        case .terminated:
-            break
-        @unknown default:
-            await finish(with: .eventBufferFull)
+        guard receivesEvents else { return }
+        let native = try? CodexMessage(frame: frame)
+        // An RPC may have timed out or been cancelled before its reply arrived.
+        guard native?.isResponse != true else { return }
+        let event = native?.backendMessage() ?? BackendMessage(backend: .codex, payload: frame)
+        if case .metadata = event.event { return }
+        do {
+            try inbox.offer(event, bytes: frame.count)
+        } catch {
+            await finish(with: error)
         }
     }
 
@@ -206,9 +195,9 @@ actor CodexConnection {
             resolve(id, with: .failure(problem))
         }
         if case .closed = problem {
-            eventContinuation.finish()
+            inbox.finish()
         } else {
-            eventContinuation.finish(throwing: problem)
+            inbox.finish(throwing: problem)
         }
         if let history { await discardHistoryReader(history.socket) }
         let activeReaders = readers.values

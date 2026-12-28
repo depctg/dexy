@@ -38,6 +38,7 @@ public enum BackendConnectionError: LocalizedError {
     }
 
     static func transportFailure(_ error: any Error) -> Self {
+        if let failure = error as? Self { return failure }
         let urlError = (error as? URLError)?.code
         let problem = error as NSError
         let underlying = problem.userInfo[NSUnderlyingErrorKey] as? NSError

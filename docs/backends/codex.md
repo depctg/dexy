@@ -51,7 +51,11 @@ A separate Codex process can reconstruct an in-progress turn as `interrupted` wi
 
 Dexy closes the session socket in the background unless the open session is watching an opted-in turn. The background socket closes when the alert is delivered or iOS ends the execution window. On return, Dexy reconnects a closed session and loads through the previous transcript boundary. Local alerts require Dexy to receive a live completion or observe a terminal saved turn before suspension. [Apple background execution](https://developer.apple.com/documentation/uikit/extending-your-app-s-background-execution-time)
 
-History replies can exceed Foundation’s default 1 MiB WebSocket frame limit. Dexy accepts frames up to 16 MiB and bounds the unread event queue by count and bytes. The history reader shares one handshake across sequential and overlapping requests, reconnects once after a dropped socket and halves the page size on oversized replies. The first page requests 30 items. Older pages request up to 100 items, or 30 whole turns for legacy history.
+The client uses `initialize.capabilities.optOutNotificationMethods` to avoid receiving duplicate raw responses, unused reasoning metadata and remote control status. The adapter also filters these notifications locally. Reasoning summaries, item updates, server requests and unknown notifications still reach their consumers.
+
+The Codex event queue and the Linux WebSocket receive queue each hold up to 8,192 entries with a 24 MiB budget for frame bytes and queue slots. Small deltas can arrive in bursts while the host projects earlier messages. Each queue releases its budget as the consumer drains it. Saturation ends the connection with an explicit error to prevent a transcript with gaps. RPC replies bypass the event queue, including replies needed before a session can begin consuming events.
+
+History replies can exceed Foundation’s default 1 MiB WebSocket frame limit. Dexy accepts frames up to 16 MiB. The history reader shares one handshake across sequential and overlapping requests, reconnects once after a dropped socket and halves the page size on oversized replies. The first page requests 30 items. Older pages request up to 100 items, or 30 whole turns for legacy history.
 
 Roxy restores saved reading positions one whole page at a time. The host sends each transcript change before acknowledging the page and handles history reads independently of Send, Stop and session switches.
 

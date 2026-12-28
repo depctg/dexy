@@ -4,18 +4,11 @@ import FoundationNetworking
 import NIOCore
 import NIOPosix
 import WebSocketKit
-import Synchronization
 
 /// FoundationNetworking does not provide URLSession's Apple WebSocket implementation.
 public final class WebSocketTransport: BackendTransport {
-    private final class QueueSize: Sendable {
-        let bytes = Mutex(0)
-    }
-
-    private let queued = QueueSize()
     private let connection: EventLoopFuture<WebSocket>
-    private let frames: AsyncThrowingStream<Data, Error>
-    private let receiver: AsyncThrowingStream<Data, Error>.Continuation
+    private let frames = InboundQueue<Data>()
 
     public init(target: TargetServer, credentials: TargetCredentials) throws {
         let request = try Self.request(for: target, credentials: credentials)
@@ -26,9 +19,7 @@ public final class WebSocketTransport: BackendTransport {
         let group = MultiThreadedEventLoopGroup.singleton
         let ready = group.next().makePromise(of: WebSocket.self)
         connection = ready.futureResult
-        (frames, receiver) = AsyncThrowingStream.makeStream(bufferingPolicy: .bufferingOldest(128))
-        let incoming = receiver
-        let size = queued
+        let incoming = frames
         let limit = 16 * 1024 * 1024
         var configuration = WebSocketClient.Configuration(maxFrameSize: limit)
         configuration.maxAccumulatedFrameSize = limit
@@ -36,14 +27,12 @@ public final class WebSocketTransport: BackendTransport {
         let headers = HTTPHeaders((request.allHTTPHeaderFields ?? [:]).map { ($0.key, $0.value) })
         let upgraded: @Sendable (WebSocket) -> Void = { socket in
             @Sendable func accept(_ frame: Data) {
-                let allowed = size.bytes.withLock { bytes in
-                    guard bytes + frame.count <= 24 * 1024 * 1024 else { return false }
-                    bytes += frame.count
-                    return true
+                do {
+                    try incoming.offer(frame, bytes: frame.count)
+                } catch {
+                    incoming.finish(throwing: error)
+                    socket.close(promise: nil)
                 }
-                if allowed, case .enqueued = incoming.yield(frame) { return }
-                incoming.finish(throwing: BackendConnectionError.eventBufferFull)
-                socket.close(promise: nil)
             }
             socket.onText { _, text in accept(Data(text.utf8)) }
             socket.onBinary { _, bytes in accept(Data(bytes.readableBytesView)) }
@@ -69,9 +58,7 @@ public final class WebSocketTransport: BackendTransport {
     }
 
     public func receive() async throws -> Data {
-        var iterator = frames.makeAsyncIterator()
-        guard let frame = try await iterator.next() else { throw BackendConnectionError.closed }
-        queued.bytes.withLock { $0 -= frame.count }
+        guard let frame = try await frames.next() else { throw BackendConnectionError.closed }
         return frame
     }
 
@@ -80,7 +67,7 @@ public final class WebSocketTransport: BackendTransport {
     }
 
     public func close() {
-        receiver.finish()
+        frames.finish()
         connection.whenSuccess { $0.close(promise: nil) }
     }
 }
