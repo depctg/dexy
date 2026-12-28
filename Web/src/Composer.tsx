@@ -11,6 +11,7 @@ import {
   ArrowUp,
   Plus,
   Square,
+  Trash2,
   X,
   LoaderCircle,
   ChevronsUpDown,
@@ -20,7 +21,7 @@ import {
   UsersRound,
 } from "lucide-react"
 import { folder, isRunningAgent, type Session } from "./types"
-import { Icon, Timer } from "./ui"
+import { Dialog, Icon, Timer } from "./ui"
 import { Actions } from "./actions"
 import { SessionDialog, SessionTools } from "./SessionSettings"
 import { Draft, type Attachment } from "./drafts"
@@ -66,6 +67,27 @@ async function prepare(file: File): Promise<Attachment> {
     }
     reader.readAsDataURL(file)
   })
+}
+
+function DiscardDraft({ store, busy }: { store: Draft; busy: boolean }) {
+  const [confirm, setConfirm] = useState(false)
+  return (
+    <div className="tools">
+      <Icon icon={Trash2} label="Discard draft" disabled={busy} action={() => setConfirm(true)} />
+      {confirm && (
+        <Dialog title="Discard draft?" close={() => setConfirm(false)}>
+          <p>This removes the unsent text and attachments for this chat from this window.</p>
+          <button
+            className="solid"
+            disabled={busy}
+            onClick={() => store.update({ draft: "", attachments: [] })}
+          >
+            Discard
+          </button>
+        </Dialog>
+      )}
+    </div>
+  )
 }
 
 export function Composer({
@@ -230,6 +252,7 @@ export function Composer({
                 </div>
               )}
               {draft && <textarea className="message" aria-label="Unsent draft" readOnly value={draft} />}
+              <DiscardDraft store={store} busy={busy} />
             </div>
           )}
         </>

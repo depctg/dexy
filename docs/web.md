@@ -138,7 +138,7 @@ The standalone manifest, icons and safe-area layout support a separate app windo
 
 On an HTTP LAN address, the Home Screen window needs a connection at launch. If the clipboard or share sheet is unavailable, Copy and Share offer selectable text.
 
-When the service worker is active, an offline launch after installation lets you write a draft. Keep the window open until it reconnects. Each saved chat keeps its own unsent text and attachments in this window when you switch chats or servers. Drafts stay in memory until sent, cleared or the window is reloaded or closed. Sending requires a connection and a user action. Per-session alerts are off by default and can fire while the hidden window is still running. Delivery after the OS suspends or closes the page would require [Web Push](https://developer.apple.com/documentation/usernotifications/sending-web-push-notifications-in-web-apps-and-browsers).
+When the service worker is active, an offline launch after installation lets you write a draft. Keep the window open until it reconnects. Each saved chat keeps its own unsent text and attachments in this window when you switch chats or servers. Drafts stay in memory until sent, cleared or the window is reloaded or closed. In a read-only chat, copy any text you need before choosing **Discard draft** and confirming. Sending requires a connection and a user action. Per-session alerts are off by default and can fire while the hidden window is still running. Delivery after the OS suspends or closes the page would require [Web Push](https://developer.apple.com/documentation/usernotifications/sending-web-push-notifications-in-web-apps-and-browsers).
 
 ### Signing in again with Cloudflare Access
 
