@@ -8,20 +8,26 @@ import { folder, type Message, type Row } from "./types"
 export const FoldActions = createContext(true)
 type Group = { id: string; actions: Row[] }
 
+export function isAction(row: Row) {
+  const m = row.message
+  return (
+    row.role !== "user" &&
+    !row.final &&
+    !row.interruption &&
+    (m.kind === "run" ||
+      m.kind === "edits" ||
+      m.kind === "plan" ||
+      (m.kind === "detail" && m.category !== "session"))
+  )
+}
+
 // Group only at presentation time. History, search and file references still
 // have the original rows, and an in-flight item can change without being added twice.
 export function groupActions(rows: Row[], enabled: boolean): (Row | Group)[] {
   if (!enabled) return rows
   const result: (Row | Group)[] = []
   for (const row of rows) {
-    const m = row.message
-    if (
-      row.role === "user" ||
-      row.final ||
-      (m.kind === "detail" && m.category === "session") ||
-      row.interruption ||
-      !(m.kind === "run" || m.kind === "edits" || m.kind === "detail" || m.kind === "plan")
-    ) {
+    if (!isAction(row)) {
       result.push(row)
       continue
     }

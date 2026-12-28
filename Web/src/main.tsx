@@ -184,6 +184,7 @@ function App() {
   const child = useAgent(target?.id, agent?.hasThread ? agent.id : undefined)
   const displayed = useVisibleRows(
     agent ? (child.rows?.length ? child.rows : agentEvents(rows, agent.id)) : rows,
+    foldActions,
   )
   const reading = agent ? child.state : session
   // A reconnect can remove the selected child. Never render its file against another conversation's Actions.

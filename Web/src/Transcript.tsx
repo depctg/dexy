@@ -46,7 +46,7 @@ import {
 import { Popover } from "./Popover"
 import { Icon, Timer } from "./ui"
 
-import { ActionLabel, FoldActions, groupActions } from "./ActionGroups"
+import { ActionLabel, FoldActions, groupActions, isAction } from "./ActionGroups"
 import { Actions } from "./actions"
 import { ActionStatus, Working, WorkingIcon } from "./ActivityProgress"
 import { Compression } from "./Compression"
@@ -303,9 +303,9 @@ function ImageActivity({ file, title }: { file: FileRef; title: string }) {
 
 // Keep hidden reasoning out of search, copy and folded activity counts too.
 // The plugin leaves a running block at the tail until another message arrives.
-export function useVisibleRows(rows: Row[]) {
+export function useVisibleRows(rows: Row[], foldActions: boolean) {
   const tail = rows.at(-1)?.message
-  const start = tail?.kind === "reasoning" && tail.running ? tail.start : undefined
+  const start = !foldActions && tail?.kind === "reasoning" && tail.running ? tail.start : undefined
   const [tick, refresh] = useState(0)
   const revealAt = start != null ? start * 1000 + 1000 : 0
   const waiting = revealAt > Date.now()
@@ -316,26 +316,47 @@ export function useVisibleRows(rows: Row[]) {
   }, [waiting, revealAt, tick])
 
   return useMemo(() => {
-    function visible(m: Message): boolean {
-      return m.kind !== "reasoning" || (m.running ? !waiting : m.duration == null || m.duration >= 1)
+    function visible(m: Message) {
+      if (m.kind !== "reasoning") return true
+      return !foldActions && (m.running ? !waiting : m.duration == null || m.duration >= 1)
     }
-    function project(entries: Row[]) {
+    function project(entries: Row[], inActivities = false) {
       const result: Row[] = []
       for (const row of entries) {
         const m = row.message
+        // Reasoning starts as a live row and moves onto the following reply.
+        // The final reasoning row inside completed Activities can lack a turn ID.
+        const thought = m.kind === "group" ? m.items[0] : m
+        const last = result.at(-1)
+        if (
+          foldActions &&
+          thought?.kind === "reasoning" &&
+          last &&
+          isAction(last) &&
+          (last.turn === row.turn || (inActivities && !row.turn))
+        ) {
+          const action = { ...last }
+          if (thought.running) action.actionRunning = true
+          if (thought.start != null) {
+            action.actionStart = Math.min(action.actionStart ?? Infinity, thought.start)
+            if (thought.duration != null)
+              action.actionEnd = Math.max(action.actionEnd ?? -Infinity, thought.start + thought.duration)
+          }
+          result[result.length - 1] = action
+        }
         if (!visible(m)) continue
         if (m.kind === "group" && !m.items.every(visible)) {
           const items = m.items.filter(visible)
           if (items.length) result.push({ ...row, message: { ...m, items } })
         } else if (m.kind === "activities") {
-          const rows = project(m.rows)
+          const rows = project(m.rows, true)
           if (rows.length) result.push({ ...row, message: { ...m, rows } })
         } else result.push(row)
       }
       return result
     }
     return project(rows)
-  }, [rows, waiting])
+  }, [rows, waiting, foldActions])
 }
 
 function ActionGroup({ actions }: { actions: Row[] }) {

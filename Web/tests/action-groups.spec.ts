@@ -42,6 +42,14 @@ test("fold actions between messages, inside completed activities and across live
     },
   }
   const latest = "swift test --filter " + "Reading".repeat(20)
+  const thinking = {
+    kind: "reasoning",
+    running: false,
+    start: started + 8,
+    duration: 4,
+    steps: ["Hidden thought"],
+  }
+  let think: () => void
   let finish: () => void
   await page.routeWebSocket("**/ws", (ws) => {
     ws.onMessage((raw) => {
@@ -50,21 +58,41 @@ test("fold actions between messages, inside completed activities and across live
       if (op === "targets") return reply({ items: [{ name: "Test", id: "test" }] })
       if (op === "list") return reply({ items: [] })
       if (op === "open") {
-        const update = (running: boolean) => {
+        const update = (phase: "command" | "thinking" | "reply") => {
+          const running = phase !== "reply"
+          const executing = phase === "command"
           const rows = [
             {
               id: "completed",
               message: {
                 kind: "activities",
-                rows: [run("one", "closed"), run("two", "closed"), text, run("three", "closed")],
+                rows: [
+                  run("one", "closed"),
+                  run("two", "closed"),
+                  text,
+                  run("three", "closed"),
+                  { id: "final-reasoning", message: thinking },
+                ],
               },
             },
+            { id: "alone", message: { kind: "activities", rows: [{ id: "only", message: thinking }] } },
             run("separate turn", "previous"),
             run("pwd", "turn"),
             tool,
             text,
             run("build", "turn"),
-            run(latest, "turn", running),
+            run(latest, "turn", executing),
+            ...(executing
+              ? []
+              : [
+                  {
+                    id: "reason",
+                    turn: "turn",
+                    message: running
+                      ? { ...thinking, running: true, duration: undefined }
+                      : { kind: "group", items: [thinking, { kind: "text", text: "Ready to confirm." }] },
+                  },
+                ]),
             ...(!running
               ? [{ id: "required", message: { kind: "approval", title: "Confirm", choices: ["approve"] } }]
               : []),
@@ -88,8 +116,9 @@ test("fold actions between messages, inside completed activities and across live
             }),
           )
         }
-        update(true)
-        finish = () => update(false)
+        update("command")
+        think = () => update("thinking")
+        finish = () => update("reply")
       }
       reply()
     })
@@ -117,6 +146,14 @@ test("fold actions between messages, inside completed activities and across live
   await expect(current.getByRole("img", { name: "In progress" })).toBeVisible()
   await page.clock.fastForward(3000)
   await expect(current.locator(".run-status")).toHaveText("3s")
+  await page.clock.fastForward(5000)
+  think!()
+  await page.clock.fastForward(2000)
+  await expect(current.locator(".run-status")).toHaveText("10s")
+  await expect(current.locator(".action-count")).toHaveText("Run 2 actions")
+  await expect(current.locator(".last-action")).toHaveText(latest)
+  await expect(page.locator(".transcript")).not.toContainText(/Thinking|Hidden thought/)
+  await expect(page.locator("article[data-row-id=alone]")).toHaveCount(0)
   expect(await current.evaluate((el) => el.scrollWidth <= el.clientWidth && el.clientHeight < 48)).toBe(true)
   await current.click()
   const expanded = page.locator("article[data-row-id=build] [data-action-id]")
@@ -125,12 +162,15 @@ test("fold actions between messages, inside completed activities and across live
   await expect(button("Approve")).toBeVisible()
   await expect(expanded).toHaveCount(2)
   await page.clock.fastForward(10000)
-  await expect(current.locator(".run-status")).toHaveText("8s")
+  await expect(current.locator(".run-status")).toHaveText("12s")
+  await expect(page.getByText("Ready to confirm.")).toBeVisible()
   await expect(current.getByRole("img")).toHaveCount(0)
   const completed = page.locator("article[data-row-id=completed]")
   await completed.locator("summary").click()
   await expect(completed.locator(".action-count")).toHaveText(["Run 2 actions", "Run 1 action"])
   await expect(completed.locator(".prose")).toHaveText("Now checking the tests.")
+  await expect(completed.locator(".run-status").last()).toHaveText("12s")
+  await expect(page.locator(".transcript")).not.toContainText(/Thought for|Hidden thought/)
   await button("Find in chat").click()
   await page.getByPlaceholder("Find in chat").fill("result of pwd")
   await expect(page.locator("article.hit pre").last()).toHaveText("result of pwd")
