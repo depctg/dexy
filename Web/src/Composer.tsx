@@ -1,4 +1,12 @@
-import { useState, useRef, useContext, useEffect, useImperativeHandle, type RefObject } from "react"
+import {
+  useState,
+  useRef,
+  useContext,
+  useEffect,
+  useImperativeHandle,
+  useSyncExternalStore,
+  type RefObject,
+} from "react"
 import {
   ArrowUp,
   Plus,
@@ -15,9 +23,8 @@ import { folder, isRunningAgent, type Session } from "./types"
 import { Icon, Timer } from "./ui"
 import { Actions } from "./actions"
 import { SessionDialog, SessionTools } from "./SessionSettings"
+import { Draft, type Attachment } from "./drafts"
 
-type Attachment = { image: boolean; name: string; data: string; size: number }
-export type Draft = { draft: string; attachments: Attachment[]; busy: boolean; hidden?: boolean }
 const byteLimit = 6 * 1024 * 1024
 const tooLarge = "Attach up to 6 MiB in total"
 
@@ -90,11 +97,10 @@ export function Composer({
 }) {
   const { call, error } = useContext(Actions)
   const [section, setSection] = useState("")
-  const [draft, setDraft] = useState(initialDraft?.draft || ""),
-    [attachments, setAttachments] = useState<Attachment[]>(initialDraft?.attachments || [])
-  const [busy, setBusy] = useState(false),
-    [show, setShow] = useState(true)
-  useImperativeHandle(ref, () => ({ draft, attachments, busy, hidden }), [draft, attachments, busy, hidden])
+  const [store] = useState(() => initialDraft ?? new Draft())
+  const { draft, attachments, busy } = useSyncExternalStore(store.subscribe, store.read)
+  const [show, setShow] = useState(true)
+  useImperativeHandle(ref, () => store, [store])
   const input = useRef<HTMLTextAreaElement>(null)
   const commands =
     s && show && draft.startsWith("/") && !/\s/.test(draft) && !attachments.length
@@ -116,20 +122,20 @@ export function Composer({
   async function attach(files: File[]) {
     if (!files.length || busy || !s?.features.includes("attachments")) return
     if (attachments.length + files.length > 3) return error("Attach up to three files")
-    setBusy(true)
+    store.update({ busy: true })
     try {
       const next = attachments.concat(await Promise.all(files.map(prepare)))
       if (next.reduce((size, file) => size + file.size, 0) > byteLimit) return error(tooLarge)
-      setAttachments(next)
+      store.update({ attachments: next })
     } catch (e) {
       error((e as Error).message)
     } finally {
-      setBusy(false)
+      store.update({ busy: false })
     }
   }
   async function submit() {
     if (!enabled || !s) return
-    setBusy(true)
+    store.update({ busy: true })
     try {
       if (stop) await call("stop", { key: s.turn })
       else {
@@ -140,14 +146,14 @@ export function Composer({
         const result = await call("send", { value: draft, images, files })
         if (result.section) setSection(result.section)
         if (result.section || result.accepted) {
-          setDraft((v) => (v === draft ? "" : v))
-          setAttachments([])
+          const current = store.read().draft
+          store.update({ draft: current === draft ? "" : current, attachments: [] })
         }
       }
     } catch (e) {
       error((e as Error).message)
     } finally {
-      setBusy(false)
+      store.update({ busy: false })
     }
   }
   const workspace = s && !connecting && (
@@ -243,7 +249,7 @@ export function Composer({
                 <button
                   key={c.name}
                   onClick={() => {
-                    setDraft(c.name + (c.argument === "none" ? "" : " "))
+                    store.update({ draft: c.name + (c.argument === "none" ? "" : " ") })
                     setShow(false)
                     input.current?.focus()
                   }}
@@ -270,7 +276,7 @@ export function Composer({
                     label={file.image ? "Remove image" : "Remove " + file.name}
                     icon={X}
                     disabled={busy}
-                    action={() => setAttachments(attachments.filter((_, j) => j !== i))}
+                    action={() => store.update({ attachments: attachments.filter((_, j) => j !== i) })}
                   />
                 </div>
               ))}
@@ -294,7 +300,7 @@ export function Composer({
             value={draft}
             onChange={(e) => {
               setShow(true)
-              setDraft(e.target.value)
+              store.update({ draft: e.target.value })
             }}
             onPaste={(e) => {
               if (e.clipboardData.files.length) {

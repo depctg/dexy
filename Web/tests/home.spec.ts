@@ -56,7 +56,7 @@ test("Home merges independent server lists and routes identical chat IDs to thei
               archived: !!archived,
               idle: true,
               commands: [],
-              features: [],
+              features: ["attachments", "files"],
             },
             rows: thread ? [{ id: "user", role: "user", message: { kind: "text", text: server } }] : [],
           }),
@@ -95,9 +95,18 @@ test("Home merges independent server lists and routes identical chat IDs to thei
   await expect(draft).toHaveValue("Keep me")
   await rows.nth(1).locator("button").first().click()
   await expect(page.locator("article.user")).toHaveText(/Workspace/)
+  await draft.fill("Stay on Workspace")
+  await page.locator("input[type=file]").setInputFiles({
+    name: "notes.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("Workspace only"),
+  })
+  await expect(button("Remove notes.txt")).toBeVisible()
   await sidebar()
   await rows.first().locator("button").first().click()
   await expect(page.locator("article.user")).toHaveText(/Studio/)
+  await expect(draft).toHaveValue("")
+  await expect(button("Remove notes.txt")).toHaveCount(0)
   await draft.fill("Stay on Studio")
   const openCount = () => requests.filter((s) => s === "Studio/open/shared").length
   expect(openCount()).toBe(1)
@@ -108,6 +117,14 @@ test("Home merges independent server lists and routes identical chat IDs to thei
   await sidebar()
   await expect(rows).toHaveCount(32)
   await expect(page.locator("nav .thread.selected")).toContainText("Studio")
+  await rows.nth(1).locator("button").first().click()
+  await expect(draft).toHaveValue("Stay on Workspace")
+  await expect(button("Remove notes.txt")).toBeVisible()
+  await sidebar()
+  await rows.first().locator("button").first().click()
+  await expect(draft).toHaveValue("Stay on Studio")
+  await expect(button("Remove notes.txt")).toHaveCount(0)
+  await sidebar()
   await button("Projects").click()
   await expect(page.locator(".option strong")).toHaveText(["Studio · /project", "Workspace · /project"])
   await button("Close").click()

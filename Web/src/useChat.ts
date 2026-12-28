@@ -10,7 +10,7 @@ import {
   type Reading,
 } from "./readingCache"
 import { Connection } from "./connection"
-import type { Draft } from "./Composer"
+import { forgetDraft, hasSavedDrafts, saveDraft, takeDraft, type Draft } from "./drafts"
 import {
   messageText,
   rowContaining,
@@ -33,7 +33,6 @@ const listState = () => ({
 })
 const homePreference = "roxy.home"
 const preferredServer = "roxy.lastServer"
-const draftKey = (target: string, thread: string) => JSON.stringify([target, thread])
 
 // Only an update resumes this window's chat, including its original server.
 const resumeUpdate = window.history.state?.roxyUpdate
@@ -41,8 +40,7 @@ if (resumeUpdate) window.history.replaceState(null, "")
 // Other tabs may change the preference while this window has an unsent draft.
 const initialServer: string = resumeUpdate?.target || localStorage.getItem(preferredServer) || ""
 
-// Both layouts own one logical chat. Only a deliberate change of chat or
-// backend resets the draft. Reconnecting restores the same selection.
+// Both layouts own one logical chat. Reconnecting preserves its composer.
 export function useChat() {
   const connection = useRef<Connection | null>(null)
   const activeServer = useRef(initialServer)
@@ -86,26 +84,21 @@ export function useChat() {
   const [reconnectAttempt, setReconnectAttempt] = useState(0)
   const [forking, setForking] = useState(false)
   const composer = useRef<Draft>(null)
-  const forkDrafts = useRef(new Map<string, Draft>())
   const [initialDraft, setInitialDraft] = useState<Draft>()
 
   const [alert, setAlert] = useState(false)
-  const resetChat = useCallback((next: Selection = {}, fork = false, destination = activeServer.current) => {
+  const resetChat = useCallback((next: Selection = {}, destination = activeServer.current) => {
     // Snapshot only on departure, never on every token of a streaming turn.
     activeReading.current?.saveLatest()
     activeReading.current = undefined
     view.current++
     setGeneration(view.current)
     setForking(false)
-    // Keep a parent's latest edits when forking or leaving from BTW. Ordinary
-    // explicit switches retain the existing behavior of clearing the draft.
-    const draft = composer.current
-    const parent = latest.current?.id || selection.current.thread
-    if (parent && draft && (fork || draft.hidden) && (draft.draft || draft.attachments.length))
-      forkDrafts.current.set(draftKey(activeServer.current, parent), draft)
-    const key = next.thread ? draftKey(destination, next.thread) : ""
-    setInitialDraft(forkDrafts.current.get(key))
-    forkDrafts.current.delete(key)
+    // A new workspace cannot be reopened until its first turn is saved.
+    const previous = selection.current.thread
+    if (previous && composer.current && !latest.current?.deleted)
+      saveDraft(activeServer.current, previous, composer.current)
+    setInitialDraft(next.thread ? takeDraft(destination, next.thread) : undefined)
     liveRows.current = []
     setPreview(next.thread ? savedReading(readingKey(destination, next.thread)) : undefined)
     selection.current = next
@@ -119,7 +112,7 @@ export function useChat() {
   }, [])
   const resetTarget = useCallback(
     (next?: Selection, destination?: string) => {
-      resetChat(next, false, destination)
+      resetChat(next, destination)
       lists.current = listState()
       setHistory(emptyPage)
       setArchives(emptyPage)
@@ -328,14 +321,14 @@ export function useChat() {
     setTarget(destination)
     setReconnectAttempt((n) => n + 1)
   }
-  function open(next: Selection = {}, source?: Target, fork = false) {
+  function open(next: Selection = {}, source?: Target) {
     // A reconnecting socket still points to the first assignment until select
     // succeeds. Let the handshake open this chat on its confirmed destination.
     if (source && (!ready || source.id !== activeServer.current)) {
       if (!targets.some((t) => t.id === source.id)) return setError("This server is no longer available.")
       return changeServer(source, next)
     }
-    resetChat(next, fork)
+    resetChat(next)
     const token = view.current
     call("open", {
       view: token,
@@ -360,9 +353,9 @@ export function useChat() {
       if (client === connection.current) refreshLists()
       if (!current()) return
       if (!id || id === thread) throw Error("Couldn’t open the fork.")
-      if (composer.current?.busy)
+      if (composer.current?.read().busy)
         return setError("Fork saved in Recents. Finish your upload or send before switching.")
-      open({ thread: id }, undefined, true)
+      open({ thread: id })
     } catch (e) {
       if (current()) setError((e as Error).message)
     } finally {
@@ -372,7 +365,7 @@ export function useChat() {
   function reloadForUpdate() {
     if (
       !target ||
-      forkDrafts.current.size ||
+      hasSavedDrafts() ||
       unsentSettings.current ||
       latest.current?.plan ||
       window.history.state?.roxyUpdate
@@ -436,7 +429,10 @@ export function useChat() {
           if (connection.current !== client) return
           if (packet.event === "sessions") {
             if (packet.target !== activeServer.current) return
-            if (packet.deleted) forgetReading(readingKey(packet.target, packet.deleted))
+            if (packet.deleted) {
+              forgetReading(readingKey(packet.target, packet.deleted))
+              forgetDraft(packet.target, packet.deleted)
+            }
             refreshLists()
             return
           }
@@ -658,7 +654,7 @@ export function useChat() {
       const key = readingKey(owner, thread)
       if (activeReading.current?.key === key) activeReading.current = undefined
       forgetReading(key)
-      forkDrafts.current.delete(draftKey(owner, thread))
+      forgetDraft(owner, thread)
     }
     try {
       if (item.source && (!ready || owner !== activeServer.current)) {
@@ -667,10 +663,9 @@ export function useChat() {
         return
       }
       await call(op, { thread })
+      if (client === connection.current && view.current === token && thread === latest.current?.id) open()
       if (op === "delete") forget()
-      if (client !== connection.current) return
-      if (view.current === token && thread === latest.current?.id) open()
-      refreshLists()
+      if (client === connection.current) refreshLists()
     } catch (e) {
       if (client === connection.current) setError((e as Error).message)
     }

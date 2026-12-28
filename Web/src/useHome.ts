@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { forgetReading, readingKey } from "./readingCache"
+import { forgetDraft } from "./drafts"
 import { Connection } from "./connection"
 import type { Target, Thread } from "./types"
 
@@ -123,7 +124,10 @@ function observe(target: Target, limits: { history: number; archives: number }, 
     const client = new Connection(
       (event) => {
         if (source.client !== client || event.event !== "sessions" || event.target !== target.id) return
-        if (event.deleted) forgetReading(readingKey(target.id, event.deleted))
+        if (event.deleted) {
+          forgetReading(readingKey(target.id, event.deleted))
+          forgetDraft(target.id, event.deleted)
+        }
         if (event.unavailable) disconnected(client)
         else source.request(true)
       },
