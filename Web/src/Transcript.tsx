@@ -1,3 +1,4 @@
+import { SiteLink, siteURL } from "./SiteLink"
 import { references } from "./references"
 import {
   memo,
@@ -40,6 +41,7 @@ import {
   folder,
   type Message,
   type Row,
+  type WebAction,
   type FileRef,
 } from "./types"
 import { Popover } from "./Popover"
@@ -228,13 +230,26 @@ function Interaction({ m }: { m: Extract<Message, { kind: "approval" | "input" }
   )
 }
 
+function Sites({ sites, actions }: { sites: string[]; actions: WebAction[] }) {
+  return sites.map((site, index) => (
+    <span key={site}>
+      {index > 0 && ", "}
+      <SiteLink site={site} actions={actions} />
+    </span>
+  ))
+}
+
 function WebActivity({ m }: { m: Extract<Message, { kind: "detail" }> }) {
   // Older snapshots have a single search detail without the actions array.
   const actions = m.actions ?? [
     { id: "search", title: m.title, summary: m.summary, status: m.status, sites: [] },
   ]
   const sites = [...new Set(actions.flatMap((a) => a.sites))]
-  const preview = sites.join(", ") || actions.find((a) => a.summary)?.summary
+  const preview = sites.length ? (
+    <Sites sites={sites} actions={actions} />
+  ) : (
+    actions.find((a) => a.summary)?.summary
+  )
   const status = actions.find((a) => a.status && a.status !== "completed")?.status
   return (
     <Disclosure
@@ -243,7 +258,7 @@ function WebActivity({ m }: { m: Extract<Message, { kind: "detail" }> }) {
           <Globe size={16} role="img" aria-label="Web activity" />
           <span className="activity-label truncate">
             {actions.length}
-            {preview && " · " + preview}
+            {preview && <> · {preview}</>}
           </span>
           {status && <small className="run-status">{status}</small>}
         </>
@@ -254,9 +269,16 @@ function WebActivity({ m }: { m: Extract<Message, { kind: "detail" }> }) {
           <li key={action.id}>
             <strong>{action.title}</strong> {action.status && <small>{action.status}</small>}
             {action.summary?.split("\n").map((line, j) => (
-              <div key={j}>{/^https:\/\/\S+$/i.test(line) ? <Link url={line}>{line}</Link> : line}</div>
+              <div key={j}>{siteURL(line) ? <Link url={line}>{line}</Link> : line}</div>
             ))}
-            <small>{action.sites.filter((site) => !action.summary?.includes(site)).join(", ")}</small>
+            <small>
+              <Sites
+                sites={action.sites.filter(
+                  (site) => siteURL(action.summary?.split("\n", 1)[0])?.hostname !== site,
+                )}
+                actions={[action]}
+              />
+            </small>
           </li>
         ))}
       </ol>

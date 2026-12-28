@@ -1435,7 +1435,11 @@ test("web actions share a counted globe disclosure and keep search details", asy
     id: "web",
     title: "Search",
     summary: "compiler releases",
-    sites: ["swift.org"],
+    sites: ["swift.org", "unsafe.test"],
+    siteURLs: {
+      "swift.org": "https://swift.org/releases/?version=6",
+      "unsafe.test": "javascript:alert(1)",
+    },
     status: "completed",
   }
   const open = {
@@ -1484,18 +1488,37 @@ test("web actions share a counted globe disclosure and keep search details", asy
   await expect(first).not.toContainText("Web search")
   await expect(first.locator("small")).toHaveText("running")
   await expect(first.getByRole("img", { name: "Web activity" })).toBeVisible()
+  const site = first.getByRole("link", { name: "swift.org" })
+  await expect(site).toHaveAttribute("href", search.siteURLs["swift.org"])
+  await expect(site).toHaveAttribute("rel", "noopener noreferrer")
+  await expect(first.getByRole("link", { name: "unsafe.test" })).toHaveCount(0)
+  await p.context().route("https://swift.org/**", (route) => route.fulfill({ body: "Opened" }))
+  const popup = p.waitForEvent("popup")
+  await site.click()
+  const opened = await popup
+  await expect(opened).toHaveURL(search.siteURLs["swift.org"])
+  await opened.close()
   await expect(p.getByText(search.summary)).toBeHidden()
-  await first.click()
+  await first.locator(".lucide-globe").click()
   await expect(p.getByText(search.summary)).toBeVisible()
-  await expect(p.getByText(open.summary)).toBeVisible()
+  const expanded = p.locator(".web-actions")
+  await expect(expanded.getByRole("link", { name: "swift.org", exact: true })).toHaveAttribute(
+    "href",
+    search.siteURLs["swift.org"],
+  )
+  await expect(expanded.getByRole("link", { name: open.summary })).toHaveAttribute("href", open.summary)
   finish!()
   await expect(summaries).toHaveCount(2)
   await expect(first).toContainText(/3.*swift\.org.*docs\.example\.org/)
   await expect(first.locator("small")).toHaveCount(0)
   expect((await first.innerText()).match(/swift\.org/g)).toHaveLength(1)
   await expect(summaries.last()).toContainText("next version")
+  await expect(first.getByRole("link", { name: "docs.example.org" })).toHaveAttribute(
+    "href",
+    "https://docs.example.org/guide",
+  )
   await expect(p.getByText("release notes")).toBeVisible()
-  await first.click()
+  await first.locator(".lucide-globe").click()
   await expect(p.getByText(search.summary)).toBeHidden()
   await button(p, "Find in chat").click()
   await p.getByPlaceholder("Find in chat").fill("release notes")
