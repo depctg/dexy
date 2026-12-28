@@ -41,8 +41,6 @@ extension CodexSessionPlugin {
         case "enteredReviewMode", "exitedReviewMode":
             let title = item.string("type") == "enteredReviewMode" ? "Review started" : "Review completed"
             return detail(.review, title, output: item.string("review").map { interpretMarkdown($0, author: "Review") })
-        case "contextCompaction":
-            return .status("Context compaction")
         default:
             return nil
         }

@@ -112,7 +112,8 @@ struct CodexTranscriptHistory {
         var firstPromptByTurn: [String: ItemTiming] = [:]
 
         for var entry in rows {
-            if let turn = turnID(for: entry), turn != activeTurn {
+            entry.turnID = turnID(for: entry)
+            if let turn = entry.turnID, turn != activeTurn {
                 switch turnTimings[turn]?.status {
                 case .completed, .failed, .interrupted: entry.completedTurnID = turn
                 case nil where turnsWithItems.contains(turn) && latestTurn != turn: entry.completedTurnID = turn
@@ -122,6 +123,10 @@ struct CodexTranscriptHistory {
             if case let .reasoning(block) = entry.message {
                 pending = (entry, block)
                 continue
+            }
+
+            if entry.role == nil, let turn = entry.turnID {
+                applyActionTiming(to: &entry, turn: turn, active: activeTurn == turn)
             }
 
             if let timing = itemTimings[entry.id], let turn = timing.turnID {
@@ -172,6 +177,43 @@ struct CodexTranscriptHistory {
         }
         if let pending { visible.append(pending.entry) }
         return addingInterruptions(to: visible, activeTurn: activeTurn, prompts: firstPromptByTurn)
+    }
+
+    private func applyActionTiming(to entry: inout TranscriptEntry, turn: String, active: Bool) {
+        // A displayed web or edit row may contain several concurrent items.
+        let ids = groupedItemIDs(entry.message)
+        let timings = (ids.isEmpty ? [entry.id] : ids).compactMap { itemTimings[$0] }
+        let running: Bool = switch entry.message {
+        case let .run(run): run.status == .running
+        case let .web(actions): actions.contains { $0.status == .running }
+        case let .detail(detail): detail.status == .running
+        case let .fileEdits(batches): batches.contains { $0.status == .editing }
+        default: false
+        }
+        entry.actionRunning = active && (running || timings.contains { !$0.finished })
+        let terminal = turnTimings[turn]
+        for timing in timings {
+            // Prefer paired item timestamps. Stop may end the turn without
+            // completing the item, in which case use the two local receipts.
+            guard let start = timing.start else { continue }
+            entry.actionStart = min(entry.actionStart ?? start, start)
+            guard !entry.actionRunning else { continue }
+            let completion = timing.observedCompletion ?? (timing.finished ? nil : terminal?.observedCompletion)
+            let end: Date?
+            if let completedAt = timing.completedAt {
+                end = completedAt
+            } else if let receipt = timing.observedStart, let completion {
+                end = start.addingTimeInterval(completion.date.timeIntervalSince(receipt.date))
+            } else {
+                end = timing.finished ? nil : terminal?.completedAt
+            }
+            if let end, end >= start { entry.actionEnd = max(entry.actionEnd ?? end, end) }
+        }
+        if case var .detail(detail) = entry.message, detail.kind == .compression,
+           terminal?.status == .failed, timings.contains(where: { !$0.finished }) {
+            detail.status = .failed
+            entry.message = .detail(detail)
+        }
     }
 
     private func includingInterruptedReplies(in rows: [TranscriptEntry]) -> [TranscriptEntry] {
@@ -378,9 +420,10 @@ struct CodexTranscriptHistory {
            case let .web(earlier) = previous.message, earlier.first?.status != .running {
             return previous
         }
-        guard case var .detail(detail) = next.message, detail.kind == .agent,
-              case let .detail(earlier) = previous.message, earlier.kind == .agent else { return next }
+        guard case var .detail(detail) = next.message,
+              case let .detail(earlier) = previous.message, earlier.kind == detail.kind else { return next }
         if detail.status == .running, earlier.status != .running { return previous }
+        guard detail.kind == .agent else { return next }
         detail.summary = detail.summary ?? earlier.summary
         detail.output = detail.output ?? earlier.output
         if detail.agents.isEmpty { detail.agents = earlier.agents }

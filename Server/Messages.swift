@@ -17,14 +17,30 @@ extension TranscriptEntry {
         case let .run(run) where lazyOutput && run.savedOutput != nil:
             payload = ["kind": "run", "command": run.command, "summary": run.summary,
                        "status": String(describing: run.status), "exit": run.exitCode as Any, "outputKey": id]
+        case let .detail(detail) where detail.kind == .compression:
+            var compression = message.web
+            if let actionStart {
+                compression["start"] = actionStart.timeIntervalSince1970
+                if let actionEnd, actionEnd >= actionStart {
+                    compression["duration"] = actionEnd.timeIntervalSince(actionStart)
+                }
+            }
+            payload = compression
         case let .turnActivities(rows):
             payload = ["kind": "activities", "rows": rows.map { $0.web(lazyOutput: lazyOutput) }]
         default:
             payload = message.web
         }
-        return ["id": id, "message": payload, "role": role.map { String(describing: $0) } as Any,
-         "final": endsTurn, "interruption": interruption?.title as Any,
-         "time": timestamp?.timeIntervalSince1970 as Any, "duration": workDuration?.secondsValue as Any]
+        var result: Object = [
+            "id": id, "message": payload, "role": role.map { String(describing: $0) } as Any,
+            "final": endsTurn, "interruption": interruption?.title as Any,
+            "time": timestamp?.timeIntervalSince1970 as Any, "duration": workDuration?.secondsValue as Any,
+        ]
+        if let turnID { result["turn"] = turnID }
+        if let actionStart { result["actionStart"] = actionStart.timeIntervalSince1970 }
+        if let actionEnd { result["actionEnd"] = actionEnd.timeIntervalSince1970 }
+        if actionRunning { result["actionRunning"] = true }
+        return result
     }
 }
 

@@ -49,6 +49,10 @@ export type Session = {
   commands: { name: string; detail: string; argument: string }[]
 }
 export type Row = {
+  turn?: string
+  actionStart?: number
+  actionEnd?: number
+  actionRunning?: boolean
   id: string
   message: Message
   role?: string
@@ -95,6 +99,8 @@ export type Message =
       kind: "detail"
       title: string
       category: string
+      start?: number
+      duration?: number
       agentIDs?: string[]
       actions?: { id: string; title: string; summary?: string; sites: string[]; status?: string }[]
       summary?: string

@@ -46,6 +46,7 @@ import { Popover } from "./Popover"
 import { Icon, Timer } from "./ui"
 
 import { Actions } from "./actions"
+import { Compression } from "./Compression"
 import { CommandOutput, Outputs, useCommandOutput } from "./CommandOutput"
 import type { Position, Reading } from "./readingCache"
 
@@ -418,6 +419,7 @@ function Block({ m }: { m: Message }): ReactNode {
         </Disclosure>
       )
     case "detail":
+      if (m.category === "compression") return <Compression m={m} />
       if (m.category === "search") return <WebActivity m={m} />
       if (m.category === "image" && m.body?.kind === "preview")
         return <ImageActivity file={m.body} title={m.title} />
