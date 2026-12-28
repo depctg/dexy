@@ -46,6 +46,7 @@ final class WebClient {
     private var fold = false
     private var view = 0
     private var rows: [TranscriptEntry] = []
+    private var publication = 0
     private var generation = UUID()
 
     private init(socket: WebSocket, stores: [AssignedBackend]) {
@@ -165,10 +166,17 @@ final class WebClient {
     // retaining the unchanged prefix and suffix on both sides of the connection.
     private func publish(_ token: UUID, reset: Bool = false) {
         guard token == generation, let live else { return }
+        publication &+= 1
+        let current = publication
         let (state, visible) = withObservationTracking {
             (live.web(forkSource: token), live.webEntries(fold: fold))
         } onChange: { [weak self] in
-            Task { @MainActor in self?.publish(token) }
+            Task { @MainActor in
+                // An explicit publication before a history acknowledgement
+                // may already have delivered this change and renewed observation.
+                guard let self, self.publication == current else { return }
+                self.publish(token)
+            }
         }
         if let directory = live.displayStatus.workingDirectory {
             if let lastDirectory, lastDirectory != directory, !live.isTemporary, !live.observeOnly {
@@ -207,7 +215,7 @@ final class WebClient {
                     guard generation == token else { throw WebError.stale }
                     // Deliver the splice before acknowledging progress, even
                     // when the observation callback hasn't run yet.
-                    publishRows(live.webEntries(fold: fold), state: live.web(forkSource: token))
+                    if advanced { publish(token) }
                     result = ["advanced": advanced]
                 } else {
                     guard lazyOutput, let keys = action.keys, (1...100).contains(keys.count) else { throw WebError.invalid }

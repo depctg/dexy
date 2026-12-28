@@ -125,8 +125,12 @@ extension AppMessage {
 
 extension LiveSession {
     func webEntries(fold: Bool) -> [TranscriptEntry] {
-        let visible = entries.filter { !$0.isSetupNotice }
-        return fold ? TranscriptEntry.foldingActivities(in: visible) : visible
+        var visible = entries.filter { !$0.isSetupNotice }
+        if fold { return TranscriptEntry.foldingActivities(in: visible) }
+        // Completion is a folding hint, not part of the wire row. Inferring
+        // completion at the next turn can otherwise resend thousands of rows.
+        for index in visible.indices { visible[index].completedTurnID = nil }
+        return visible
     }
 
     func web(forkSource: UUID) -> Object {
