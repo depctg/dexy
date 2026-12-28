@@ -1455,6 +1455,9 @@ test("web actions share a counted globe disclosure and keep search details", asy
   const actions = [search, open]
   const rows = [{ id: "web", final: false, message: { ...web, summary: search.summary, actions } }]
   let finish: () => void
+  await p.evaluate(() => {
+    localStorage.foldActions = "false"
+  })
   await p.routeWebSocket("**/ws", (ws) => {
     const backend = ws.connectToServer()
     backend.onMessage((raw) => {
@@ -1505,6 +1508,9 @@ test("web actions share a counted globe disclosure and keep search details", asy
 test("subagent events show their status and update open details in place", async ({ page: p }) => {
   const prompt = "Review the changes. ".repeat(30).trim()
   let finish: () => void
+  await p.evaluate(() => {
+    localStorage.foldActions = "false"
+  })
   await p.routeWebSocket("**/ws", (ws) => {
     const backend = ws.connectToServer()
     backend.onMessage((raw) => {
@@ -1550,6 +1556,9 @@ test("long runs keep their entire status on one line and leave the composer visi
   isMobile,
 }) => {
   const command = "example-tool " + "a-very-long-argument".repeat(24)
+  await p.evaluate(() => {
+    localStorage.foldActions = "false"
+  })
   await p.routeWebSocket("**/ws", (ws) => {
     const backend = ws.connectToServer()
     backend.onMessage((raw) => {

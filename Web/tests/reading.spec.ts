@@ -287,7 +287,8 @@ test("Run loads deferred output only on expansion and reuses it during search", 
     })
   })
   await page.goto("/")
-  const runs = page.locator("article details")
+  await page.locator("article > details > summary").click()
+  const runs = page.locator("[data-action-id] details")
   await expect(runs).toHaveCount(3)
   expect(requests).toEqual([])
   await runs.first().locator("summary").click()
@@ -388,6 +389,7 @@ test("a deferred Run preserves its offset and folded output searches share one q
   await page.goto("/")
   await open()
   await article.locator("summary").click()
+  await article.locator("[data-action-id] summary").click()
   await expect(article).toContainText("saved output")
   await article.evaluate((item) => {
     const el = item.closest(".scroll")!
@@ -411,7 +413,7 @@ test("a deferred Run preserves its offset and folded output searches share one q
   await page.getByRole("button", { name: "Find in chat" }).click()
   const find = page.getByPlaceholder("Find in chat")
   await find.fill("ls k")
-  await expect(page.locator("article.hit details[open]")).toHaveCount(111)
+  await expect(page.locator("article.hit details[open]")).toHaveCount(112)
   await expect.poll(() => batches.length).toBe(1)
   hold = false
   waiting!()

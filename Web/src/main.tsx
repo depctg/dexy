@@ -19,6 +19,7 @@ import {
   FolderOpen,
   GitFork,
   ListFilter,
+  ListCollapse,
   Menu,
   MessageCircleQuestionMark,
   PanelLeft,
@@ -173,6 +174,7 @@ function App() {
   const [sheet, setSheet] = useState(""),
     [context, setContext] = useState<Thread>(),
     [preview, setPreview] = useState<{ file: FileRef; owner: string }>()
+  const [foldActions, setFoldActions] = useState(localStorage.foldActions !== "false")
   const [fold, setFold] = useState(localStorage.fold === "true")
   const [theme, setTheme] = useState(localStorage.theme || "system")
   const layout = useViewport(theme)
@@ -731,6 +733,7 @@ function App() {
                 </div>
               ) : (
                 <Transcript
+                  foldActions={foldActions}
                   phone={phone}
                   key={agent?.id || (btw ? "btw" : generation)}
                   rows={displayed}
@@ -899,6 +902,17 @@ function App() {
                       </option>
                     ))}
                   </select>
+                </SettingField>
+                <SettingField icon={ListCollapse} label="Fold actions between messages">
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    checked={foldActions}
+                    onChange={() => {
+                      localStorage.foldActions = String(!foldActions)
+                      setFoldActions(!foldActions)
+                    }}
+                  />
                 </SettingField>
                 <SettingField icon={PanelsTopLeft} label="Fold completed turn activities">
                   <input

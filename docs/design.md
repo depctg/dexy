@@ -380,6 +380,8 @@ Use native typography, spacing, materials, symbols, and separators rather than c
 
 Highlight completed end-of-turn replies. Show their elapsed work and completion time, and show the sent time on user messages when timestamps are available. Search within the loaded transcript and let readers load earlier pages from the search interface.
 
+Roxy enables Fold actions between messages by default. Consecutive actions in the same turn share a one-line disclosure with a count, the latest action and elapsed time when available. Show progress while work is running. Leave text and interaction prompts visible. Apply this grouping inside completed turn activities too.
+
 When Fold Completed Turn Activities is enabled, show one collapsed disclosure per ended turn with activity. Keep user messages and the final reply visible, and let search open matching activity. Leave ongoing turns expanded so readers can follow progress and act on requests.
 
 Roxy renders Markdown as the assistant reply arrives. The native iOS app shows plain text while streaming and applies Markdown, math and file previews when the item completes.

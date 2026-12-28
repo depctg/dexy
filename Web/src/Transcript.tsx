@@ -45,6 +45,7 @@ import {
 import { Popover } from "./Popover"
 import { Icon, Timer } from "./ui"
 
+import { ActionLabel, FoldActions, groupActions } from "./ActionGroups"
 import { Actions } from "./actions"
 import { Compression } from "./Compression"
 import { CommandOutput, Outputs, useCommandOutput } from "./CommandOutput"
@@ -315,6 +316,33 @@ export function useVisibleRows(rows: Row[]) {
   }, [rows, waiting])
 }
 
+function ActionGroup({ actions }: { actions: Row[] }) {
+  return (
+    <Disclosure label={<ActionLabel actions={actions} />}>
+      {actions.map((row) => (
+        <div key={row.id} data-action-id={row.id}>
+          <Block m={row.message} />
+        </div>
+      ))}
+    </Disclosure>
+  )
+}
+
+function CompletedActivities({ rows }: { rows: Row[] }) {
+  const fold = useContext(FoldActions)
+  return (
+    <Disclosure label={"Activity · " + rows.length}>
+      {groupActions(rows, fold).map((row) =>
+        "actions" in row ? (
+          <ActionGroup key={row.id} actions={row.actions} />
+        ) : (
+          <Block key={row.id} m={row.message} />
+        ),
+      )}
+    </Disclosure>
+  )
+}
+
 function Block({ m }: { m: Message }): ReactNode {
   switch (m.kind) {
     case "group":
@@ -411,13 +439,7 @@ function Block({ m }: { m: Message }): ReactNode {
         </Disclosure>
       )
     case "activities":
-      return (
-        <Disclosure label={"Activity · " + m.rows.length}>
-          {m.rows.map((row) => (
-            <Block key={row.id} m={row.message} />
-          ))}
-        </Disclosure>
-      )
+      return <CompletedActivities rows={m.rows} />
     case "detail":
       if (m.category === "compression") return <Compression m={m} />
       if (m.category === "search") return <WebActivity m={m} />
@@ -607,6 +629,7 @@ function visiblePosition(el: HTMLElement): Position | undefined {
 }
 
 export function Transcript({
+  foldActions,
   phone,
   rows,
   progress,
@@ -616,6 +639,7 @@ export function Transcript({
   close,
 }: {
   phone: boolean
+  foldActions: boolean
   rows: Row[]
   progress?: Reading
   earlier: boolean
@@ -631,9 +655,10 @@ export function Transcript({
   const [away, setAway] = useState(false)
   const [q, setQ] = useState(""),
     [index, setIndex] = useState(0)
+  const displayed = useMemo(() => groupActions(rows, foldActions), [rows, foldActions])
   const outputs = useCommandOutput(rows, search ? q : "", !!progress?.restoring)
   const { hits } = outputs
-  const match = hits[index % hits.length]
+  const match = rows[hits[index % hits.length]]?.id
   function trackScroll(el: HTMLElement) {
     if (!el.clientHeight || !rows.length) return
     if (revealing.current) {
@@ -664,7 +689,9 @@ export function Transcript({
     if (!rows.length) return
     const el = ref.current!
     const row = rowContaining(rows, saved.id)
-    const item = row && el.querySelector<HTMLElement>(`article[data-row-id="${CSS.escape(row.id)}"]`)
+    const wrapper =
+      row && displayed.find((r) => r.id === row.id || ("actions" in r && r.actions.includes(row)))
+    const item = wrapper && el.querySelector<HTMLElement>(`article[data-row-id="${CSS.escape(wrapper.id)}"]`)
     if (!item) {
       if (progress.restoring) setAway(true)
       else {
@@ -689,11 +716,14 @@ export function Transcript({
     const reveal = () => {
       const details = item.querySelectorAll("details")
       while (saved.open && index < saved.open.length) {
-        const detail = details[saved.open[index++]]
-        if (detail && !detail.open) {
+        const detail = details[saved.open[index]]
+        // A cached disclosure can already be open while its toggle event
+        // is still pending. Wait for its contents before opening the next.
+        if (detail && !detail.querySelector(":scope > .details")) {
           detail.open = true
           return
         }
+        index++
       }
       const offset = item.getBoundingClientRect().top - el.getBoundingClientRect().top
       // The saved offset may be deep inside an unloaded command output.
@@ -723,20 +753,26 @@ export function Transcript({
       anchor.current = null
     } else if (end.current && match == null) el.scrollTop = el.scrollHeight
     if (!end.current && !loading && match == null) trackScroll(el)
-  }, [rows, loading, match, outputs.values])
+  }, [displayed, loading, match, outputs.values])
   useLayoutEffect(() => {
     if (match == null) return
     const el = ref.current!.querySelector<HTMLElement>(".hit")
     if (!el) return
     function reveal() {
-      el?.querySelectorAll("details").forEach((d) => (d.open = true))
+      // Open the matching action without requesting every command's output.
+      if (el?.hasAttribute("data-action-group")) {
+        el.querySelector("details")!.open = true
+        const action = el.querySelector<HTMLElement>(`[data-action-id="${CSS.escape(match!)}"]`)
+        action?.querySelectorAll("details").forEach((d) => (d.open = true))
+        action?.scrollIntoView({ block: "center" })
+      } else el?.querySelectorAll("details").forEach((d) => (d.open = true))
     }
     const observer = new MutationObserver(reveal)
     observer.observe(el, { childList: true, subtree: true })
-    reveal()
     el.scrollIntoView({ block: "center" })
+    reveal()
     return () => observer.disconnect()
-  }, [match, q])
+  }, [match, q, foldActions])
   useLayoutEffect(() => {
     const el = ref.current!
     const observer = new ResizeObserver(() => {
@@ -791,9 +827,22 @@ export function Transcript({
             </button>
           )}
           <Outputs.Provider value={outputs}>
-            {rows.map((row, i) => (
-              <Entry key={row.id} row={row} phone={phone} hit={match === i} />
-            ))}
+            <FoldActions.Provider value={foldActions}>
+              {displayed.map((row) =>
+                "actions" in row ? (
+                  <article
+                    key={row.id}
+                    data-row-id={row.id}
+                    data-action-group=""
+                    className={match && row.actions.some((r) => r.id === match) ? "activity hit" : "activity"}
+                  >
+                    <ActionGroup actions={row.actions} />
+                  </article>
+                ) : (
+                  <Entry key={row.id} row={row} phone={phone} hit={match === row.id} />
+                ),
+              )}
+            </FoldActions.Provider>
           </Outputs.Provider>
         </div>
       </div>
