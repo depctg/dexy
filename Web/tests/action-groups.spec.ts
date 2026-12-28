@@ -33,7 +33,12 @@ test("fold actions between messages, inside completed activities and across live
       kind: "detail",
       category: "search",
       title: "Web search",
-      actions: ["example.org", "example.com"].map((site) => ({ id: site, title: "Search", sites: [site] })),
+      actions: ["example.org", "example.com"].map((site) => ({
+        id: site,
+        title: "Search",
+        sites: [site],
+        siteURLs: { [site]: "https://" + site + "/guide" },
+      })),
     },
   }
   const latest = "swift test --filter " + "Reading".repeat(20)
@@ -96,7 +101,15 @@ test("fold actions between messages, inside completed activities and across live
     "Run 3 actions",
     "Run 2 actions",
   ])
-  await expect(headers.nth(1).locator(".last-action")).toHaveText("example.com")
+  const site = headers.nth(1).getByRole("link", { name: "example.com" })
+  await expect(site).toHaveAttribute("href", "https://example.com/guide")
+  await page.context().route("https://example.com/**", (route) => route.fulfill({ body: "Guide" }))
+  const popup = page.waitForEvent("popup")
+  await site.click()
+  const opened = await popup
+  await expect(opened).toHaveURL("https://example.com/guide")
+  await opened.close()
+  await expect(page.locator("article[data-row-id=pwd] details[open]")).toHaveCount(0)
   await expect(page.locator(".prose")).toHaveText("Now checking the tests.")
   const current = headers.last()
   await expect(current).toContainText(latest)

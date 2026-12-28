@@ -2,6 +2,7 @@ import { createContext } from "react"
 import { FilePenLine, Globe, Image, SquareTerminal, UsersRound } from "lucide-react"
 import { ActivityProgress } from "./ActivityProgress"
 import { Compression } from "./Compression"
+import { SiteLink } from "./SiteLink"
 import { folder, type Message, type Row } from "./types"
 
 export const FoldActions = createContext(true)
@@ -62,7 +63,11 @@ function LastAction({ m }: { m: Message }) {
       <>
         <Globe size={15} />
         <span className="truncate">
-          {action?.sites[0] || action?.summary || m.summary || action?.title || m.title}
+          {action?.sites[0] ? (
+            <SiteLink site={action.sites[0]} actions={[action]} />
+          ) : (
+            action?.summary || m.summary || action?.title || m.title
+          )}
         </span>
       </>
     )
