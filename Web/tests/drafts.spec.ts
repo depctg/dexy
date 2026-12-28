@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test"
 async function setup(page: Page, isMobile: boolean) {
   if (isMobile)
     await page.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true }))
+  const archived = new Set<string>()
   const items = ["First", "Second"].map((title) => ({ id: title, title }))
   const sends: ((accepted: boolean) => void)[] = []
   await page.routeWebSocket("**/ws", (ws) => {
@@ -24,7 +25,16 @@ async function setup(page: Page, isMobile: boolean) {
             reset: true,
             at: 0,
             remove: 0,
-            state: { id: chat, title: chat, connected: true, idle: true, commands: [], features: [] },
+            state: {
+              id: chat,
+              title: chat,
+              connected: true,
+              idle: true,
+              commands: [],
+              features: ["attachments", "files"],
+              archived: archived.has(chat),
+              readOnly: archived.has(chat),
+            },
             rows: [{ id: "row", role: "user", message: { kind: "text", text: chat } }],
           }),
         )
@@ -39,7 +49,7 @@ async function setup(page: Page, isMobile: boolean) {
     await button(name).click()
     await expect(page.locator("article.user")).toContainText(name)
   }
-  return { button, input, open, sends }
+  return { button, input, open, sends, archived }
 }
 
 test("a delayed send clears only the submitted draft while switching chats", async ({ page, isMobile }) => {
@@ -89,4 +99,40 @@ test("an inactive draft holds an automatic update", async ({ page, isMobile }) =
   await expect(input).toHaveValue("Kept in background")
   await Promise.all([page.waitForEvent("load"), input.fill("")])
   await expect(page.locator("article.user")).toContainText("First")
+})
+
+test("discarding a read-only draft requires confirmation and only clears that chat", async ({
+  page,
+  isMobile,
+}) => {
+  const { button, input, open, sends, archived } = await setup(page, isMobile)
+  await page.goto("/")
+  await expect(page.locator("article.user")).toContainText("First")
+  await input.fill("Keep until copied")
+  await page.locator("input[type=file]").setInputFiles({
+    name: "notes.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("local"),
+  })
+  await button("Send").click()
+  await expect.poll(() => sends.length).toBe(1)
+  await open("Second")
+  await input.fill("Other draft")
+  archived.add("First")
+  await open("First")
+  const discard = button("Discard draft")
+  await expect(discard).toBeDisabled()
+  sends[0](false)
+  await discard.click()
+  await page.getByRole("dialog").getByRole("button", { name: "Close" }).click()
+  await expect(page.getByLabel("Unsent draft")).toHaveValue("Keep until copied")
+  await expect(page.locator(".attached-file")).toHaveText("notes.txt")
+  await discard.click()
+  await button("Discard").click()
+  await expect(discard).toHaveCount(0)
+  await open("Second")
+  await expect(input).toHaveValue("Other draft")
+  await open("First")
+  await expect(page.getByLabel("Unsent draft")).toHaveCount(0)
+  await expect(page.locator(".attached-file")).toHaveCount(0)
 })
