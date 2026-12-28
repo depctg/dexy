@@ -536,6 +536,7 @@ private extension ActivityDetail.Kind {
         case .image: "photo"
         case .hook: "arrow.triangle.branch"
         case .review: "checkmark.shield"
+        case .compression: "arrow.down.right.and.arrow.up.left"
         case .session: "info.circle"
         }
     }
@@ -546,6 +547,6 @@ private extension ActivityDetail.Kind {
         case .tool, .hook: .teal
         case .agent, .image: .indigo
         case .review: .orange
-        case .session: .secondary
+        case .session, .compression: .secondary
         }
     }}

@@ -1,0 +1,73 @@
+import { expect, test } from "@playwright/test"
+
+test("context compression shows progress then keeps its final elapsed time", async ({ page, isMobile }) => {
+  if (isMobile)
+    await page.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true }))
+  const now = new Date("2026-01-01T00:00:00Z")
+  await page.clock.install({ time: now })
+  await page.clock.pauseAt(new Date(now.getTime() + 1000))
+  let finish: () => void
+  await page.routeWebSocket("**/ws", (ws) => {
+    ws.onMessage((raw) => {
+      const { op, id, view } = JSON.parse(String(raw))
+      const reply = (result = {}) => ws.send(JSON.stringify({ id, result }))
+      if (op === "targets") return reply({ items: [{ name: "Test", id: "test" }] })
+      if (op === "list") return reply({ items: [] })
+      if (op === "open") {
+        const start = now.getTime() / 1000 + 1
+        const emit = (running: boolean) => {
+          const message = {
+            kind: "detail",
+            title: "Context compression",
+            category: "compression",
+            start,
+            status: running ? "running" : "completed",
+            duration: running ? undefined : 4,
+          }
+          ws.send(
+            JSON.stringify({
+              event: "state",
+              view,
+              reset: running,
+              at: 0,
+              remove: running ? 0 : 1,
+              state: {
+                id: "chat",
+                connected: true,
+                idle: !running,
+                turn: running ? "turn" : null,
+                title: "Test",
+                features: [],
+                commands: [],
+              },
+              rows: [
+                {
+                  id: "turn/compact",
+                  turn: "turn",
+                  message,
+                  actionStart: start,
+                  actionRunning: running,
+                  actionEnd: running ? undefined : start + 4,
+                },
+              ],
+            }),
+          )
+        }
+        emit(true)
+        finish = () => emit(false)
+      }
+      reply()
+    })
+  })
+  await page.goto("/")
+  const row = page.locator(".transcript article")
+  await expect(row).toContainText("Compressing context")
+  await expect(row.getByRole("img", { name: "In progress" })).toBeVisible()
+  await page.clock.fastForward(3000)
+  await expect(row).toContainText("3s")
+  finish!()
+  await expect(row).toContainText("Compressed context")
+  await expect(row.getByRole("img", { name: "In progress" })).toHaveCount(0)
+  await page.clock.fastForward(3000)
+  await expect(row).toContainText("4s")
+})

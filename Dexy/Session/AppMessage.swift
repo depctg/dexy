@@ -59,7 +59,7 @@ enum ActivityStatus: String, Sendable {
 
 struct ActivityDetail: Equatable, Sendable {
     enum Kind: Equatable, Sendable {
-        case file, tool, agent, image, hook, review, session
+        case file, tool, agent, image, hook, review, session, compression
     }
 
     let kind: Kind
@@ -156,6 +156,10 @@ struct TranscriptEntry: Identifiable, Equatable, Sendable {
     var isSetupNotice = false
     var endsTurn = false
     var interruption: TurnInterruption? = nil
+    var turnID: String? = nil
+    var actionStart: Date? = nil
+    var actionEnd: Date? = nil
+    var actionRunning = false
     var completedTurnID: String? = nil
     var timestamp: Date? = nil
     var workDuration: Duration? = nil

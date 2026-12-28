@@ -11,6 +11,11 @@ struct CodexSessionPlugin {
         switch message.method {
         case "item/started", "item/completed":
             if let item = params["item"] as? [String: Any] {
+                if item.string("type") == "contextCompaction" {
+                    let running = message.method == "item/started"
+                    return .detail(.init(kind: .compression, title: "Context compression",
+                                         status: running ? .running : .completed))
+                }
                 if item.string("type") == "webSearch" {
                     return webActivity(item, running: message.method == "item/started")
                 }
