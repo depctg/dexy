@@ -21,7 +21,6 @@ import {
   File,
   FilePenLine,
   Image as ImageIcon,
-  Loader,
   Search,
   SquareTerminal,
   UsersRound,
@@ -49,6 +48,7 @@ import { Icon, Timer } from "./ui"
 
 import { ActionLabel, FoldActions, groupActions } from "./ActionGroups"
 import { Actions } from "./actions"
+import { ActionStatus, Working, WorkingIcon } from "./ActivityProgress"
 import { Compression } from "./Compression"
 import { CommandOutput, Outputs, useCommandOutput } from "./CommandOutput"
 import type { Position, Reading } from "./readingCache"
@@ -262,7 +262,7 @@ function WebActivity({ m }: { m: Extract<Message, { kind: "detail" }> }) {
             Web access {actions.length}
             {preview && <> · {preview}</>}
           </span>
-          {status && <small className="run-status">{status}</small>}
+          <ActionStatus status={status} />
         </>
       }
     >
@@ -383,7 +383,7 @@ function Block({ m }: { m: Message }): ReactNode {
               <span className="activity-label truncate">
                 {m.status === "running" ? "Running" : "Ran"} <code>{m.summary}</code>
               </span>
-              <small className="run-status">{m.status}</small>
+              <ActionStatus status={m.status} />
             </>
           }
         >
@@ -396,7 +396,7 @@ function Block({ m }: { m: Message }): ReactNode {
       const steps = m.steps.filter((text) => text.trim())
       const label = m.running ? (
         <>
-          Thinking <Timer start={m.start} />
+          <Working>Thinking</Working> <Timer start={m.start} />
           <span className="truncate">{steps.at(-1)}</span>
         </>
       ) : m.duration != null ? (
@@ -420,6 +420,7 @@ function Block({ m }: { m: Message }): ReactNode {
           label={
             <>
               <FilePenLine size={16} />
+              {m.batches.some((b) => b.status === "editing") && <Working>Editing</Working>}
               <div className="grow">
                 {m.batches.map((b, i) => (
                   <div key={i}>
@@ -433,11 +434,11 @@ function Block({ m }: { m: Message }): ReactNode {
                                 <span className="removed">−{c.removed}</span>
                               </>
                             ) : (
-                              b.status
+                              b.status !== "editing" && b.status
                             )}
                           </div>
                         ))
-                      : b.status}
+                      : b.status !== "editing" && b.status}
                   </div>
                 ))}
               </div>
@@ -474,7 +475,7 @@ function Block({ m }: { m: Message }): ReactNode {
             <span className="activity-label truncate">
               {m.title} {m.summary && <code>{m.summary}</code>}
             </span>
-            {m.status && <small className="run-status">{m.status}</small>}
+            <ActionStatus status={m.status} />
           </>
         )
         return m.summary || m.body ? (
@@ -823,7 +824,7 @@ export function Transcript({
             }}
           />
           {outputs.searching ? (
-            <Loader size={16} aria-label="Searching output" />
+            <WorkingIcon label="Searching output" />
           ) : (
             outputs.failed && <small>Some output unavailable</small>
           )}
@@ -845,7 +846,7 @@ export function Transcript({
                 call("earlier").catch((e) => error(e.message))
               }}
             >
-              {loading ? <Loader size={16} /> : "Load earlier messages"}
+              {loading ? <WorkingIcon label="Loading earlier messages" /> : "Load earlier messages"}
             </button>
           )}
           <Outputs.Provider value={outputs}>

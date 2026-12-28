@@ -63,8 +63,18 @@ test("context compression shows progress then keeps its final elapsed time", asy
   const row = page.locator(".transcript article")
   await expect(row).toContainText("Compressing context")
   await expect(row.getByRole("img", { name: "In progress" })).toBeVisible()
+  for (const target of [page.locator(".work"), row]) {
+    await expect(target.locator(".lucide-loader-circle")).toHaveCSS("animation-name", "spin")
+    await expect(target.locator(".working-label")).toHaveCSS("animation-name", "shimmer")
+  }
   await page.clock.fastForward(3000)
   await expect(row).toContainText("3s")
+  await row.locator("summary").click()
+  const compression = row.locator(".activity-event")
+  await expect(compression.locator(".working-label")).toHaveText("Compressing context")
+  await page.emulateMedia({ reducedMotion: "reduce" })
+  await expect(compression.locator(".spin")).toHaveCSS("animation-name", "none")
+  await expect(compression.locator(".working-label")).toHaveCSS("animation-name", "none")
   finish!()
   await expect(row).toContainText("Compressed context")
   await expect(row.getByRole("img", { name: "In progress" })).toHaveCount(0)

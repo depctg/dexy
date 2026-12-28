@@ -520,7 +520,6 @@ details[open] > summary > svg:last-child {
   transform: rotate(90deg);
 }
 .action-count {
-  white-space: nowrap;
   font-weight: 500;
   color: var(--sub);
 }
@@ -540,7 +539,11 @@ details[open] > summary > svg:last-child {
 .web-actions li + li {
   margin-top: 8px;
 }
+.action-count,
 .run-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   flex: none;
   white-space: nowrap;
 }
@@ -742,6 +745,9 @@ fieldset {
   display: flex;
   align-items: center;
   gap: 4px;
+}
+.working-label {
+  white-space: nowrap;
 }
 .spin {
   animation: spin 1.7s linear infinite;
@@ -1405,7 +1411,7 @@ dl.setting-group .option {
   details > summary > svg:last-child {
     transition: transform 0.16s ease-out;
   }
-  .work span {
+  .working-label {
     background: linear-gradient(110deg, var(--muted) 35%, var(--text) 48%, var(--muted) 61%) 135% 0 / 300%
       100%;
     background-clip: text;

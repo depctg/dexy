@@ -13,7 +13,6 @@ import {
   Square,
   Trash2,
   X,
-  LoaderCircle,
   ChevronsUpDown,
   LaptopMinimal,
   Folder,
@@ -22,6 +21,7 @@ import {
 } from "lucide-react"
 import { folder, isRunningAgent, type Session } from "./types"
 import { Dialog, Icon, Timer } from "./ui"
+import { Working, WorkingIcon } from "./ActivityProgress"
 import { Actions } from "./actions"
 import { SessionDialog, SessionTools } from "./SessionSettings"
 import { Draft, type Attachment } from "./drafts"
@@ -193,8 +193,7 @@ export function Composer({
   const agentCount = s?.agents?.filter(isRunningAgent).length ?? 0
   const work = (connecting || s?.turn || s?.pending) && (
     <div className="work" role={connecting ? "status" : undefined}>
-      <LoaderCircle className="spin" size={15} />
-      <span>{connecting ? "Connecting…" : s?.turn ? "Working" : "Starting"}</span>
+      <Working>{connecting ? "Connecting…" : s?.turn ? "Working" : "Starting"}</Working>
       {!connecting && <Timer start={s?.start} />}
       {!connecting && agentCount > 0 && (
         <div
@@ -370,7 +369,7 @@ export function Composer({
               onClick={submit}
             >
               {busy || s?.pending ? (
-                <LoaderCircle className="spin" size={19} />
+                <WorkingIcon size={19} />
               ) : stop ? (
                 <Square size={15} fill="currentColor" />
               ) : (

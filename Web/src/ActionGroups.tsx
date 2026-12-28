@@ -1,6 +1,6 @@
 import { createContext } from "react"
 import { FilePenLine, Globe, Image, SquareTerminal, UsersRound } from "lucide-react"
-import { ActivityProgress } from "./ActivityProgress"
+import { ActivityTime, Working } from "./ActivityProgress"
 import { Compression } from "./Compression"
 import { SiteLink } from "./SiteLink"
 import { folder, type Message, type Row } from "./types"
@@ -94,15 +94,14 @@ export function ActionLabel({ actions }: { actions: Row[] }) {
     if (row.actionStart != null) start = Math.min(start ?? Infinity, row.actionStart)
     if (row.actionEnd != null) end = Math.max(end ?? -Infinity, row.actionEnd)
   }
+  const label = `Run ${count} ${count === 1 ? "action" : "actions"}`
   return (
     <>
-      <span className="action-count">
-        Run {count} {count === 1 ? "action" : "actions"}
-      </span>
+      <span className="action-count">{running ? <Working>{label}</Working> : label}</span>
       <span className="last-action">
         <LastAction m={actions.at(-1)!.message} />
       </span>
-      <ActivityProgress
+      <ActivityTime
         running={running}
         start={start}
         elapsed={start != null && end != null && end >= start ? end - start : undefined}

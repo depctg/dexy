@@ -1,5 +1,5 @@
 import { Minimize2 } from "lucide-react"
-import { ActivityProgress } from "./ActivityProgress"
+import { ActivityTime, Working } from "./ActivityProgress"
 import type { Message } from "./types"
 
 export function Compression({ m, compact }: { m: Extract<Message, { kind: "detail" }>; compact?: boolean }) {
@@ -12,9 +12,15 @@ export function Compression({ m, compact }: { m: Extract<Message, { kind: "detai
   if (compact) return label
   return (
     <div className="activity-event">
-      <Minimize2 size={16} />
-      {label}
-      <ActivityProgress running={running} start={m.start} elapsed={m.duration} />
+      {running ? (
+        <Working>{label}</Working>
+      ) : (
+        <>
+          <Minimize2 size={16} />
+          {label}
+        </>
+      )}
+      <ActivityTime running={running} start={m.start} elapsed={m.duration} />
     </div>
   )
 }
