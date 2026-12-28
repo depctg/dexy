@@ -38,7 +38,8 @@ public enum BackendConnectionError: LocalizedError {
     }
 
     static func transportFailure(_ error: any Error) -> Self {
-        if let failure = error as? Self { return failure }
+        // A receive-queue overflow is distinct from an unreachable server.
+        if let failure = error as? Self, case .eventBufferFull = failure { return failure }
         let urlError = (error as? URLError)?.code
         let problem = error as NSError
         let underlying = problem.userInfo[NSUnderlyingErrorKey] as? NSError
