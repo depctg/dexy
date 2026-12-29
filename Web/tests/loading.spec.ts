@@ -86,13 +86,13 @@ test("composer controls and effort picker keep their place while loading", async
   expect(await picker.boundingBox()).toEqual(pendingPicker)
 })
 
-test("cached messages stay in place when editing and read-only controls arrive", async ({
+test("cached messages stay in place as history and composer controls arrive", async ({
   page,
   isMobile,
 }) => {
   if (isMobile)
     await page.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true }))
-  const chats = ["Editable", "Read only", "Archived"]
+  const chats = ["Editable", "Read only", "Archived", "Running"]
   let hold = false
   let resume: (() => void) | undefined
   await page.routeWebSocket("**/ws", (ws) => {
@@ -105,15 +105,28 @@ test("cached messages stay in place when editing and read-only controls arrive",
       if (op !== "open" || !thread) return reply()
       // Short chat: the Edit buttons appear beside a timestamp and in an empty
       // time row. Long chats: the read-only footer changes the space at the end.
-      const readOnly = thread !== "Editable"
-      const rows = Array.from({ length: readOnly ? 20 : 4 }, (_, i) => ({
+      const running = thread === "Running"
+      const readOnly = thread === "Read only" || thread === "Archived"
+      const messages = Array.from({ length: thread === "Editable" ? 4 : 20 }, (_, i) => ({
+        turn: running ? "active" : undefined,
         id: String(i),
         role: i % 2 ? "assistant" : "user",
         time: i === 2 ? undefined : 1000 + i,
-        editable: i % 2 === 0,
-        final: i % 2 === 1,
+        editable: !running && i % 2 === 0,
+        final: !running && i % 2 === 1,
         message: { kind: i % 2 ? "markdown" : "text", text: thread + " line " + i },
       }))
+      // The last 32 rows of a running turn may fit into just a few lines.
+      const rows = running
+        ? [
+            ...messages,
+            ...Array.from({ length: 28 }, (_, i) => ({
+              id: "action" + i,
+              turn: "active",
+              message: { kind: "lazyAction", count: 1 },
+            })),
+          ]
+        : messages
       const publish = (connecting: boolean) =>
         ws.send(
           JSON.stringify({
@@ -130,8 +143,9 @@ test("cached messages stay in place when editing and read-only controls arrive",
               commands: [],
               connecting,
               connected: !connecting,
-              idle: !connecting,
+              idle: !connecting && !running,
               ...(!connecting && {
+                turn: running ? "active" : undefined,
                 editRevision: "rev",
                 readOnly,
                 archived: thread === "Archived",
@@ -150,7 +164,7 @@ test("cached messages stay in place when editing and read-only controls arrive",
     })
   })
   await page.goto("/")
-  const last = page.locator(".transcript article").last()
+  const last = page.locator(".transcript article:not([data-action-group])").last()
   for (const delayed of [false, true]) {
     hold = delayed
     for (const title of chats) {
