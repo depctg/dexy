@@ -30,11 +30,11 @@ export function ActivityTime({
   start?: number
   elapsed?: number
 }) {
-  if (running)
-    return start != null ? (
+  if (running && start != null)
+    return (
       <span className="run-status">
-        <Timer start={start} />
+        <Timer start={start} minimum={elapsed} />
       </span>
-    ) : null
+    )
   return elapsed != null ? <span className="run-status">{duration(elapsed)}</span> : null
 }

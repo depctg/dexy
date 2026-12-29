@@ -209,16 +209,24 @@ struct CodexTranscriptHistory {
                 completion?.date.timeIntervalSince(receipt.date)
             }
             let duration = timing.actionDuration ?? observed
-            if let duration, let end, start == nil {
+            if start == nil, end == nil {
+                end = completion?.date
+                start = timing.observedStart?.date
+                if let duration, let end {
+                    start = min(start ?? end, end.addingTimeInterval(-duration))
+                }
+                // A duration without a recorded time or live receipt still
+                // bounds the group's span but cannot be placed on a timeline.
+                if start == nil, end == nil, let duration {
+                    entry.actionDuration = max(entry.actionDuration ?? 0, duration)
+                }
+            } else if let duration, let end, start == nil {
                 start = end.addingTimeInterval(-duration)
             }
             if let duration, let start, end == nil {
                 end = start.addingTimeInterval(duration)
             }
-            if start == nil, end == nil {
-                start = timing.observedStart?.date
-                end = completion?.date
-            } else if end == nil, !timing.finished {
+            if end == nil, !timing.finished {
                 end = terminal?.completedAt
             }
             if let start { entry.actionStart = min(entry.actionStart ?? start, start) }

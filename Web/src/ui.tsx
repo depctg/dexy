@@ -102,12 +102,12 @@ export function SettingDetails({ items }: { items: Record<string, string | undef
   )
 }
 
-export function Timer({ start }: { start?: number }) {
+export function Timer({ start, minimum = 0 }: { start?: number; minimum?: number }) {
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
     if (!start) return
     const id = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(id)
   }, [start])
-  return start ? duration(now / 1000 - start) : null
+  return start ? duration(Math.max(minimum, now / 1000 - start)) : null
 }

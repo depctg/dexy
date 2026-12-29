@@ -59,6 +59,7 @@ export type Row = {
   turn?: string
   actionStart?: number
   actionEnd?: number
+  actionDuration?: number
   actionRunning?: boolean
   id: string
   message: Message

@@ -41,11 +41,14 @@ export function groupActions(rows: Row[], enabled: boolean): (Row | Group)[] {
 export function ActionLabel({ actions }: { actions: Row[] }) {
   let count = 0
   let running = false
+  let minimum = 0
   let start: number | undefined, end: number | undefined
   for (const row of actions) {
     const m = row.message
     count += actionCount(m)
     if (row.actionRunning) running = true
+    // Unplaced durations can overlap. Use the longest as a lower bound.
+    minimum = Math.max(minimum, row.actionDuration ?? 0)
     // A saved item may have just one timestamp. It still bounds the group,
     // even if the only fully timed item is the last command.
     const first = row.actionStart ?? row.actionEnd
@@ -53,6 +56,8 @@ export function ActionLabel({ actions }: { actions: Row[] }) {
     if (first != null) start = Math.min(start ?? Infinity, first)
     if (last != null) end = Math.max(end ?? -Infinity, last)
   }
+  // Subtracting epoch seconds can yield 22.9999998 for an exact 23s span.
+  const span = start != null && end != null ? Math.round((end - start) * 1000) / 1000 : 0
   const label = `Run ${count} ${count === 1 ? "action" : "actions"}`
   return (
     <>
@@ -60,7 +65,7 @@ export function ActionLabel({ actions }: { actions: Row[] }) {
       <ActivityTime
         running={running}
         start={start}
-        elapsed={start != null && end != null && end > start ? end - start : undefined}
+        elapsed={Math.max(minimum, span) || undefined}
       />
     </>
   )

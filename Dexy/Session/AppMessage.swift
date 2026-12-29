@@ -166,6 +166,7 @@ struct TranscriptEntry: Identifiable, Equatable, Sendable {
     var turnID: String? = nil
     var actionStart: Date? = nil
     var actionEnd: Date? = nil
+    var actionDuration: TimeInterval? = nil
     var actionRunning = false
     var completedTurnID: String? = nil
     var timestamp: Date? = nil
