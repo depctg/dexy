@@ -1,27 +1,10 @@
-import { useState, useRef, useMemo, useCallback, useEffect, useLayoutEffect } from "react"
+import { useState, useRef, useCallback, useEffect } from "react"
 import { needsSignIn } from "./access"
 import { useHome } from "./useHome"
-import {
-  forgetReading,
-  clearReading,
-  readingFor,
-  readingKey,
-  savedReading,
-  storedReading,
-  type Reading,
-} from "./readingCache"
+import { useTranscript } from "./useTranscript"
 import { Connection } from "./connection"
 import { forgetDraft, hasSavedDrafts, saveDraft, takeDraft, Draft } from "./drafts"
-import {
-  messageText,
-  transcriptOptions,
-  rowContaining,
-  type Call,
-  type Row,
-  type Session,
-  type Target,
-  type Thread,
-} from "./types"
+import { messageText, transcriptOptions, type Call, type Target, type Thread } from "./types"
 
 type Page = { items: Thread[]; cursor?: string }
 type Selection = { thread?: string; archived?: boolean; title?: string; value?: string; inherit?: string }
@@ -53,7 +36,6 @@ export function useChat() {
   const [home, setHome] = useState<boolean>(
     () => resumeUpdate?.home ?? localStorage.getItem(homePreference) === "true",
   )
-  const combined = useHome(targets, home, target?.id)
   const homeActive = useRef(home)
   const [lost, setLost] = useState<"offline" | "sign-in" | null>(navigator.onLine ? null : "offline")
   const [ready, setReady] = useState(false),
@@ -66,18 +48,14 @@ export function useChat() {
   const [listing, setListing] = useState(false)
   const [canRename, setCanRename] = useState(false)
   const lists = useRef(listState())
-  const [session, setSession] = useState<Session>(),
-    [rows, setRows] = useState<Row[]>([])
-  const latest = useRef<Session | undefined>(undefined),
-    selection = useRef<Selection>(resumeUpdate?.selection ?? {})
-  // Cached rows are a read-only placeholder. The host always splices against
-  // its own fresh projection, never against last visit's rows.
-  const [preview, setPreview] = useState(() => {
-    const thread = selection.current.thread
-    return thread ? savedReading(readingKey(initialServer, thread)) : undefined
-  })
-  const activeReading = useRef<Reading>(undefined)
-  const liveRows = useRef<Row[]>([])
+  const selection = useRef<Selection>(resumeUpdate?.selection ?? {})
+  const { transcript, session, rows, shown, reading } =
+    useTranscript(connection, target?.id, selection.current.thread, ready, setError)
+  const forget = useCallback((server: string, thread: string) => {
+    transcript.remove(server, thread)
+    forgetDraft(server, thread)
+  }, [transcript])
+  const combined = useHome(targets, home, target?.id, forget)
   // A fresh chat reserves a view before the host confirms its settings.
   // Navigating away while it opens must never reuse that view.
   const nextView = useRef(0)
@@ -94,29 +72,22 @@ export function useChat() {
   const [alert, setAlert] = useState(false)
   const resetChat = useCallback(
     (next: Selection = {}, destination = activeServer.current, token = ++nextView.current) => {
-      // Snapshot only on departure, never on every token of a streaming turn.
-      activeReading.current?.saveLatest()
-      activeReading.current = undefined
       view.current = token
       setGeneration(token)
       setCreating(undefined)
       // A new workspace cannot be reopened until its first turn is saved.
       const previous = selection.current.thread
-      if (previous && composer.current && !latest.current?.deleted)
+      if (previous && composer.current && !transcript.latest?.deleted)
         saveDraft(activeServer.current, previous, composer.current)
       setInitialDraft((next.thread && takeDraft(destination, next.thread)) || new Draft())
-      liveRows.current = []
-      setPreview(next.thread ? savedReading(readingKey(destination, next.thread)) : undefined)
+      transcript.reset(destination, next.thread)
       selection.current = next
       lastUser.current = { thread: next.thread }
       unsentSettings.current = !!next.value || !!next.inherit
-      latest.current = undefined
-      setSession(undefined)
-      setRows([])
       setError("")
       setAlert(false)
     },
-    [],
+    [transcript],
   )
   const resetTarget = useCallback(
     (next?: Selection, destination?: string) => {
@@ -137,7 +108,7 @@ export function useChat() {
     const client = connection.current
     if (!client) return Promise.reject(Error("Disconnected"))
     const request = client.call(op, {
-      thread: latest.current?.id,
+      thread: transcript.latest?.id,
       ...(op === "edit" && { view: view.current }),
       ...fields,
     })
@@ -151,132 +122,15 @@ export function useChat() {
           if (
             view.current === token &&
             connection.current === client &&
-            (result as { accepted?: boolean }).accepted &&
-            activeReading.current?.restoring
-          ) {
-            activeReading.current.save()
-          }
+            (result as { accepted?: boolean }).accepted
+          )
+            transcript.accepted()
         },
         () => {},
       )
     }
     return request
-  }, [])
-  const shown = preview?.rows.length ? preview.rows : rows
-  const thread = session?.id ?? selection.current.thread
-  // A cold preview races the server. A lookup from another selection, or
-  // one that finishes after the session opens, must never replace live rows.
-  useEffect(() => {
-    if (
-      !target ||
-      !thread ||
-      preview?.rows.length ||
-      session?.connected ||
-      session?.issue ||
-      !targets.some((item) => item.id === target.id)
-    )
-      return
-    let cancelled = false
-    storedReading(readingKey(target.id, thread)).then((snapshot) => {
-      if (
-        !cancelled &&
-        generation === view.current &&
-        activeServer.current === target.id &&
-        !latest.current?.connected &&
-        !latest.current?.issue &&
-        snapshot?.rows.length
-      )
-        setPreview(snapshot)
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [target, thread, targets, generation, preview?.rows.length, session?.connected, session?.issue])
-  const reading = useMemo(
-    () =>
-      target && thread && !session?.deleted
-        ? readingFor(
-            readingKey(target.id, thread),
-            shown,
-            !!preview,
-            () => {
-              if (latest.current?.connected) setPreview(undefined)
-            },
-            session?.earlier,
-            session?.turnContext,
-            session?.loadingRecent,
-          )
-        : undefined,
-    [target, thread, shown, preview, session?.deleted, session?.earlier, session?.turnContext, session?.loadingRecent],
-  )
-  useLayoutEffect(() => {
-    activeReading.current = session?.connected ? reading : undefined
-  }, [reading, session?.connected])
-
-  // Throttle snapshots instead of waiting for a full second of silence,
-  // which a busy turn may never provide.
-  const snapshotTimer = useRef(0)
-  useEffect(() => {
-    if (!session?.connected || !reading || reading.restoring || snapshotTimer.current) return
-    snapshotTimer.current = window.setTimeout(() => {
-      snapshotTimer.current = 0
-      activeReading.current?.saveLatest()
-    }, 2000)
-  }, [session?.connected, reading])
-  useEffect(() => {
-    const save = () => activeReading.current?.saveLatest()
-    const hidden = () => {
-      if (document.hidden) save()
-    }
-    window.addEventListener("pagehide", save)
-    document.addEventListener("visibilitychange", hidden)
-    return () => {
-      clearTimeout(snapshotTimer.current)
-      snapshotTimer.current = 0
-      window.removeEventListener("pagehide", save)
-      document.removeEventListener("visibilitychange", hidden)
-    }
-  }, [])
-
-  // One background read at a time, bounded by the previously loaded row.
-  // Newer turns can change the number of pages since the last visit. The
-  // host acknowledges each batch after publishing its transcript splice.
-  useEffect(() => {
-    const client = connection.current
-    if (!preview || !client || generation !== view.current || !ready || !session?.connected) return
-    // Let the host finish its initial automatic prepends before resuming
-    // towards a deeper bookmark. Current live controls stay usable at the tail.
-    if (preview.first && session.loadingRecent) return
-    const boundary = preview.first ?? preview.rows[0]?.id
-    let cancelled = false
-    const current = () => !cancelled && connection.current === client && view.current === generation
-    async function restore() {
-      while (
-        current() &&
-        boundary &&
-        activeReading.current?.position &&
-        latest.current?.earlier &&
-        !latest.current.notice &&
-        !rowContaining(liveRows.current, boundary)
-      ) {
-        const first = liveRows.current[0]?.id
-        const result = await client!.call("earlier", { thread, restore: true })
-        // Old hosts acknowledge without an advanced flag. Avoid looping
-        // if neither the host cursor nor the first visible message moved.
-        if (!(result.advanced ?? first !== liveRows.current[0]?.id)) break
-      }
-    }
-    restore()
-      .catch((error) => {
-        if (current()) setError(error.message)
-      })
-      .finally(() => {
-        if (current()) setPreview(undefined)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [preview, generation, ready, session?.connected, session?.loadingRecent, thread])
+  }, [transcript])
 
   const load = useCallback(async function load(archived = false, cursor?: string, refresh = false) {
     const client = connection.current
@@ -370,14 +224,14 @@ export function useChat() {
     })
   }
   async function createChat(kind: "fork" | "fresh") {
-    const thread = latest.current?.id
+    const thread = transcript.latest?.id
     if (!thread || creating) return
     if (kind === "fresh" && !selection.current.thread && composer.current?.occupied)
       return setError("Send or clear this draft before starting another chat.")
     const client = connection.current
     const token = view.current
     const current = () =>
-      client === connection.current && token === view.current && latest.current?.id === thread
+      client === connection.current && token === view.current && transcript.latest?.id === thread
     setCreating(kind)
     setError("")
     try {
@@ -411,7 +265,7 @@ export function useChat() {
       !target ||
       hasSavedDrafts() ||
       unsentSettings.current ||
-      latest.current?.plan ||
+      transcript.latest?.plan ||
       window.history.state?.roxyUpdate
     )
       return
@@ -430,7 +284,7 @@ export function useChat() {
   }
   function reconnect() {
     if (home) combined.refresh()
-    if (!ready || !latest.current?.id) {
+    if (!ready || !transcript.latest?.id) {
       // A stalled handshake has no live session to retry. Restart the
       // connection without changing the selected chat or its draft.
       setReady(false)
@@ -480,8 +334,7 @@ export function useChat() {
           if (packet.event === "sessions") {
             if (packet.target !== activeServer.current) return
             if (packet.deleted) {
-              forgetReading(readingKey(packet.target, packet.deleted))
-              forgetDraft(packet.target, packet.deleted)
+              forget(packet.target, packet.deleted)
               // The host follows deletion cleanup with a coalesced list refresh.
               return
             }
@@ -489,22 +342,18 @@ export function useChat() {
             return
           }
           if (packet.event === "reverted") {
-            clearReading(readingKey(activeServer.current, packet.thread))
-            if (packet.view === view.current && packet.thread === selection.current.thread) {
-              activeReading.current = undefined
-              setPreview(undefined)
-              // Keep the visible prefix on screen while waiting for the
-              // replacement splice, whose indices still refer to liveRows.
-              const draft = composer.current
-              const key = draft?.read().busy && draft.readEdit()?.key
-              const cut = key ? liveRows.current.findIndex((row) => row.id === key) : -1
-              setRows(cut < 0 ? [] : liveRows.current.slice(0, cut))
-            }
+            const draft = composer.current
+            transcript.revert(
+              activeServer.current,
+              packet.thread,
+              packet.view === view.current && packet.thread === selection.current.thread,
+              draft?.read().busy ? draft.readEdit()?.key : undefined,
+            )
             return
           }
           if (packet.view !== view.current) return
           if (packet.event === "finished") {
-            const prev = latest.current
+            const prev = transcript.latest
             if (
               prev?.turn === packet.turn &&
               prev.id &&
@@ -520,10 +369,6 @@ export function useChat() {
             return
           }
           const s = packet.state
-          // Earlier context arrives just once on the active turn, independently
-          // of transcript splices. Never carry it across views or turns.
-          if (!packet.reset && s.turn && s.turn === latest.current?.turn)
-            s.turnContext ??= latest.current.turnContext
           if (s.id && s.id === selection.current.thread) selection.current.archived = s.archived
           // A new thread can have an ID before its first turn has been persisted.
           // Reopen an empty workspace as new so an unsent draft stays editable.
@@ -535,28 +380,8 @@ export function useChat() {
             }
             if (!selection.current.thread && s.directory) selection.current.value = s.directory
           }
-          if (packet.reset) {
-            const id = s.id ?? selection.current.thread
-            // A socket reconnect can reset the same chat without resetChat.
-            activeReading.current?.saveLatest()
-            const snapshot = id ? savedReading(readingKey(activeServer.current, id)) : undefined
-            setPreview(snapshot)
-          }
-          if (s.deleted && s.id && !latest.current?.deleted) {
-            activeReading.current = undefined
-            forgetReading(readingKey(activeServer.current, s.id))
-            setPreview(undefined)
-          }
-          if (s.issue && !s.connecting && !s.connected) setPreview(undefined)
-          latest.current = s
-          setSession(s)
+          transcript.receive(activeServer.current, selection.current.thread, packet)
           setAlert(!!s.id && localStorage[notificationKey(activeServer.current, s.id)] === "true")
-          if (packet.reset || packet.remove || packet.rows.length) {
-            const next = packet.reset ? [] : liveRows.current.slice()
-            next.splice(packet.at, packet.remove, ...packet.rows)
-            liveRows.current = next
-            setRows(next)
-          }
         },
         async () => {
           opened = true
@@ -597,8 +422,7 @@ export function useChat() {
                 // available without reopening the draft under default permissions.
                 if (!selection.current.inherit || view.current !== token) throw e
                 if (connection.current === client) {
-                  latest.current = undefined
-                  setSession(undefined)
+                  transcript.reset()
                   setError(e.message)
                 }
               })
@@ -641,9 +465,9 @@ export function useChat() {
         connect()
       } else if (
         ws.readyState === WebSocket.OPEN &&
-        latest.current?.id &&
-        !latest.current.connected &&
-        !latest.current.connecting
+        transcript.latest?.id &&
+        !transcript.latest.connected &&
+        !transcript.latest.connecting
       )
         call("retry").catch((e) => setError(e.message))
     }
@@ -663,7 +487,7 @@ export function useChat() {
       connection.current?.ws.close()
       connection.current = null
     }
-  }, [reconnectAttempt, call, refreshLists, resetTarget])
+  }, [reconnectAttempt, call, refreshLists, resetTarget, forget, transcript])
   const userRow = rows.findLast((row) => row.role === "user")?.id
   useEffect(() => {
     if (!session?.connected || !session.id || !userRow || session.archived) return
@@ -735,21 +559,15 @@ export function useChat() {
     const owner = item.source?.id ?? activeServer.current
     const client = connection.current
     const token = view.current
-    const forget = () => {
-      const key = readingKey(owner, thread)
-      if (activeReading.current?.key === key) activeReading.current = undefined
-      forgetReading(key)
-      forgetDraft(owner, thread)
-    }
     try {
       if (item.source && (!ready || owner !== activeServer.current)) {
         await combined.act(op, item)
-        if (op === "delete") forget()
+        if (op === "delete") forget(owner, thread)
         return
       }
       await call(op, { thread })
-      if (client === connection.current && view.current === token && thread === latest.current?.id) open()
-      if (op === "delete") forget()
+      if (client === connection.current && view.current === token && thread === transcript.latest?.id) open()
+      if (op === "delete") forget(owner, thread)
       if (client === connection.current) refreshLists()
     } catch (e) {
       if (client === connection.current) setError((e as Error).message)

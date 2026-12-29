@@ -8,7 +8,7 @@ import {
   unchanged,
   type Snapshot,
 } from "./transcriptPreview"
-import type { Row, TurnContext } from "./types"
+import type { Row, Session, TurnContext } from "./types"
 
 export type Position = { id: string; offset: number; open?: number[] }
 export type Reading = {
@@ -23,37 +23,43 @@ export type Reading = {
 }
 
 type Bookmark = { position: Position; first: string }
-
 export const readingKey = (target: string, thread: string) =>
   "roxy.reading." + JSON.stringify([target, thread])
 
 const snapshots = new Map<string, Snapshot>()
+const loading = new Map<string, Promise<Snapshot | undefined>>()
 const deleted = new Set<string>()
-const dirty = new Set<string>()
-function channel() {
-  try {
-    return new BroadcastChannel("roxy.transcripts")
-  } catch {
-    // Cross-window notifications are optional when storage is restricted.
-  }
-}
-const changes = channel()
-changes?.addEventListener("message", ({ data }) => {
-  for (const key of data.keys) evict(key)
-  if (data.deleted) {
-    deleted.add(data.deleted)
-    pending.delete(data.deleted)
-  }
-})
 let used = 0
+let changes: BroadcastChannel | undefined
+try {
+  changes = new BroadcastChannel("roxy.transcripts")
+  changes.onmessage = ({ data }) => {
+    if (data.deleted) deleted.add(data.deleted)
+    for (const key of data.keys) {
+      if (key === data.invalidated) pending.delete(key)
+      if (!pending.has(key)) evict(key)
+    }
+  }
+} catch {
+  // Cross-window notifications are optional when storage is restricted.
+}
+window.addEventListener("storage", ({ key }) => {
+  if (key && !pending.has(key)) evict(key)
+})
+
 function evict(key: string) {
-  dirty.delete(key)
+  loading.delete(key)
   used -= snapshots.get(key)?.bytes ?? 0
   snapshots.delete(key)
 }
-function remember(key: string, snapshot: Snapshot) {
+function remember(key: string, snapshot?: Snapshot) {
   evict(key)
-  while (used + snapshot.bytes > budget && snapshots.size) evict(snapshots.keys().next().value!)
+  if (!snapshot) return
+  while (used + snapshot.bytes > budget && snapshots.size) {
+    const oldest = snapshots.keys().next().value!
+    flush(oldest)
+    evict(oldest)
+  }
   snapshots.set(key, snapshot)
   used += snapshot.bytes
 }
@@ -61,77 +67,40 @@ function remember(key: string, snapshot: Snapshot) {
 async function persist(key: string, snapshot?: Snapshot) {
   try {
     const removed = await storeSnapshot(key, snapshot)
-    for (const old of removed) evict(old)
+    for (const old of removed) if (!pending.has(old)) evict(old)
     changes?.postMessage({ keys: [key, ...removed] })
   } catch {
     // IndexedDB may be unavailable or out of quota. Keep the memory copy.
   }
 }
 
-function cache(key: string, rows: Row[], earlier: boolean, first?: string, recovered?: TurnContext) {
-  if (deleted.has(key)) return
-  const previous = snapshots.get(key)
-  const snapshot =
-    first !== undefined
-      ? bookmarkedSnapshot(rows, earlier, recovered)
-      : recentSnapshot(rows, earlier, recovered ?? previous?.context)
-  if (unchanged(previous, snapshot) && snapshot) return
-  if (!snapshot) {
-    evict(key)
-    void persist(key)
-    return
-  }
-  remember(key, snapshot)
-  if (first === undefined) void persist(key, snapshot)
-  else dirty.add(key)
-}
-
-const pending = new Map<string, Bookmark>()
+// A scroll may move the bookmark many times over the same immutable snapshot.
+// Batch the two writes together, updating IndexedDB only when rows changed.
+const pending = new Map<string, { mark: Bookmark; dirty: boolean }>()
 let timer = 0
-function flush() {
+function flush(key: string) {
+  const update = pending.get(key)
+  if (!update) return
+  if (update.dirty) void persist(key, snapshots.get(key))
+  writeBookmark(key, update.mark)
+}
+export function flushReadings() {
   clearTimeout(timer)
   timer = 0
-  for (const [key, bookmark] of pending) {
-    if (dirty.delete(key)) void persist(key, snapshots.get(key))
-    try {
-      localStorage.setItem(key, JSON.stringify(bookmark))
-    } catch {
-      // Storage may be full or disabled.
-    }
-  }
-  pending.clear()
+  for (const key of pending.keys()) flush(key)
 }
-window.addEventListener("pagehide", flush)
-document.addEventListener("visibilitychange", () => {
-  if (document.hidden) flush()
-})
-window.addEventListener("storage", ({ key }) => {
-  if (key && !pending.has(key)) evict(key)
-})
-
-export function forgetReading(key: string) {
-  deleted.add(key)
-  changes?.postMessage({ keys: [key], deleted: key })
-  clearReading(key)
-}
-
-export function clearReading(key: string) {
-  evict(key)
-  clearBookmark(key)
-  void persist(key)
-}
-
-function clearBookmark(key: string) {
+function writeBookmark(key: string, mark?: Bookmark) {
   pending.delete(key)
   try {
-    localStorage.removeItem(key)
+    if (mark) localStorage.setItem(key, JSON.stringify(mark))
+    else localStorage.removeItem(key)
   } catch {
-    // No persistent storage.
+    // Storage may be full or disabled.
   }
 }
 
 function bookmark(key: string): Bookmark | undefined {
-  if (pending.has(key)) return pending.get(key)
+  if (pending.has(key)) return pending.get(key)!.mark
   try {
     const mark: Bookmark = JSON.parse(localStorage.getItem(key) || "null")
     if (
@@ -147,47 +116,79 @@ function bookmark(key: string): Bookmark | undefined {
   }
 }
 
-export function savedReading(key: string) {
-  const mark = bookmark(key)
-  const entry = snapshots.get(key)
-  // Another tab may have changed the bookmark before its storage event.
-  if (entry && entry.first === mark?.first) {
-    snapshots.delete(key)
-    snapshots.set(key, entry)
-    void loadSnapshot(key, true).catch(() => {})
-    return { ...mark, rows: entry.rows }
-  }
-  if (mark) return { ...mark, rows: [] }
+export function invalidateReading(key: string, reason: "delete" | "revert") {
+  if (deleted.has(key)) return
+  if (reason === "delete") deleted.add(key)
+  evict(key)
+  writeBookmark(key)
+  void persist(key)
+  changes?.postMessage({ keys: [key], invalidated: key, deleted: reason === "delete" ? key : undefined })
 }
 
-// Cold startup only. A slow database must never gate opening a live session.
-export async function storedReading(key: string) {
-  try {
-    const entry = await loadSnapshot(key)
-    if (!entry || deleted.has(key) || entry.first !== bookmark(key)?.first) return
-    if (snapshots.has(key)) return savedReading(key)
-    remember(key, entry)
-    return { ...bookmark(key), rows: entry.rows }
-  } catch {
-    // A cache miss or storage failure leaves the server as the source of truth.
+// Both sources must match the current bookmark, which another tab may have
+// changed before the storage event. A bookmark alone still drives paging.
+function matchingPreview(key: string, snapshot?: Snapshot) {
+  if (deleted.has(key)) return
+  const mark = bookmark(key)
+  if (snapshot && snapshot.first === mark?.first) {
+    remember(key, snapshot)
+    return { first: mark?.first, rows: snapshot.rows }
   }
+  if (mark) return { first: mark.first, rows: [] }
+}
+
+export function savedReading(key: string) {
+  const preview = matchingPreview(key, snapshots.get(key))
+  if (preview?.rows.length) void loadSnapshot(key, "touch").catch(() => {})
+  return preview
+}
+
+// A write, revert or deletion detaches any outstanding read for this key.
+// An obsolete result must not even repopulate the warm cache.
+export async function storedReading(key: string) {
+  if (deleted.has(key)) return
+  const request = loading.get(key) ?? loadSnapshot(key)
+  loading.set(key, request)
+  try {
+    const snapshot = await request
+    if (loading.get(key) === request) return matchingPreview(key, snapshot)
+    return matchingPreview(key, snapshots.get(key))
+  } catch {
+    // The server remains authoritative when the database is unavailable.
+  } finally {
+    if (loading.get(key) === request) loading.delete(key)
+  }
+}
+
+function save(key: string, snapshot?: Snapshot, mark?: Bookmark) {
+  if (deleted.has(key)) return
+  const changed = !snapshot || !unchanged(snapshots.get(key), snapshot)
+  if (changed) remember(key, snapshot)
+  if (!mark) {
+    if (changed) void persist(key, snapshot)
+    return
+  }
+  pending.set(key, { mark, dirty: changed || !!pending.get(key)?.dirty })
+  if (!timer) timer = window.setTimeout(flushReadings, 250)
 }
 
 export function readingFor(
   key: string,
   rows: Row[],
+  session: Session | undefined,
   restoring: boolean,
-  onLatest?: () => void,
-  earlier = false,
-  recovered?: TurnContext,
-  loadingRecent = false,
+  onLatest: () => void,
 ): Reading {
   let mark = bookmark(key)
   const cached = snapshots.get(key)
-  if (restoring) earlier = !!cached?.earlier
-  const prefix = !restoring && loadingRecent && earlier ? cachedPrefix(rows, cached) : undefined
+  const earlier = restoring ? !!cached?.earlier : !!session?.earlier
+  const prefix = !restoring && session?.loadingRecent && earlier ? cachedPrefix(rows, cached) : undefined
   const visible = prefix ? prefix.concat(rows) : rows
-  const context = restoring || earlier ? missingContext(visible, recovered ?? cached?.context) : undefined
+  const recovered = session?.turnContext ?? cached?.context
+  const context = restoring || earlier ? missingContext(visible, recovered) : undefined
+  function saveTail() {
+    if (rows.length && !deleted.has(key)) save(key, recentSnapshot(visible, earlier, recovered))
+  }
   return {
     key,
     restoring,
@@ -198,29 +199,31 @@ export function readingFor(
       return mark?.position
     },
     saveLatest() {
-      if (pending.has(key)) flush()
-      // Avoid replacing the previous conversation with just the first page.
+      flush(key)
+      // Avoid replacing a longer active turn with its first live page.
       const prior = snapshots.get(key)?.rows
-      if (loadingRecent && prior && prior.length > rows.length && prior.at(-1)?.turn === rows.at(-1)?.turn)
+      if (
+        session?.loadingRecent &&
+        prior &&
+        prior.length > rows.length &&
+        prior.at(-1)?.turn === rows.at(-1)?.turn
+      )
         return
       // Switching chats must not clear a bookmark set by another window.
-      if (rows.length && !restoring && !mark && !bookmark(key))
-        cache(key, visible, earlier, undefined, recovered)
+      if (!restoring && !mark && !bookmark(key)) saveTail()
     },
     save(position) {
       if (deleted.has(key)) return
       if (!position) {
-        if (mark) clearBookmark(key)
+        if (mark) writeBookmark(key)
         mark = undefined
-        if (rows.length) cache(key, visible, earlier, undefined, recovered)
-        if (restoring) onLatest?.()
+        saveTail()
+        if (restoring) onLatest()
         return
       }
       if (!rows.length) return
       mark = { first: visible[0].id, position }
-      cache(key, visible, earlier, mark.first, context)
-      pending.set(key, mark)
-      if (!timer) timer = window.setTimeout(flush, 250)
+      save(key, bookmarkedSnapshot(visible, earlier, context), mark)
     },
   }
 }

@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from "react"
-import { forgetReading, readingKey } from "./readingCache"
-import { forgetDraft } from "./drafts"
 import { Connection } from "./connection"
 import type { Target, Thread } from "./types"
 
+type Forget = (server: string, thread: string) => void
 type Page = { items: Thread[]; cursor?: string }
 type Source = {
   target: Target
@@ -37,7 +36,7 @@ const pageSize = 30
 
 // Each server has its own cursor and lifecycle subscription. An unresponsive
 // server mustn't queue up requests ahead of chats or lists on the others.
-function observe(target: Target, limits: { history: number; archives: number }, publish: () => void) {
+function observe(target: Target, limits: { history: number; archives: number }, publish: () => void, forget: Forget) {
   let timer = 0,
     attempt = 0
   let selected = false,
@@ -125,8 +124,7 @@ function observe(target: Target, limits: { history: number; archives: number }, 
       (event) => {
         if (source.client !== client || event.event !== "sessions" || event.target !== target.id) return
         if (event.deleted) {
-          forgetReading(readingKey(target.id, event.deleted))
-          forgetDraft(target.id, event.deleted)
+          forget(target.id, event.deleted)
           // The host sends one coalesced invalidation for the whole burst.
           return
         }
@@ -153,7 +151,7 @@ function observe(target: Target, limits: { history: number; archives: number }, 
   return source
 }
 
-export function useHome(targets: Target[], enabled: boolean, selected?: string) {
+export function useHome(targets: Target[], enabled: boolean, selected: string | undefined, forget: Forget) {
   const [snapshot, setSnapshot] = useState(empty)
   const sources = useRef<Source[]>([])
   const limits = useRef({ history: pageSize, archives: 0 })
@@ -165,7 +163,7 @@ export function useHome(targets: Target[], enabled: boolean, selected?: string) 
     }
     const depth = { history: pageSize, archives: 0 }
     limits.current = depth
-    const servers = targets.map((target) => observe(target, depth, publish))
+    const servers = targets.map((target) => observe(target, depth, publish, forget))
     sources.current = servers
     function publish() {
       const online = servers.filter((s) => s.online)
@@ -194,7 +192,7 @@ export function useHome(targets: Target[], enabled: boolean, selected?: string) 
       sources.current = []
       for (const server of servers) server.close()
     }
-  }, [targets, enabled])
+  }, [targets, enabled, forget])
 
   function load(archived = false, cursor?: string) {
     const key = archived ? "archives" : "history"

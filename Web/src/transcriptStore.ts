@@ -57,7 +57,7 @@ export async function storeSnapshot(key: string, snapshot?: Snapshot) {
   return evicted
 }
 
-export async function loadSnapshot(key: string, touchOnly = false) {
+export async function loadSnapshot(key: string, mode: "read" | "touch" = "read") {
   const store = await database()
   const tx = store.transaction(["messages", "usage"], "readwrite")
   const usage = tx.objectStore("usage")
@@ -66,7 +66,7 @@ export async function loadSnapshot(key: string, touchOnly = false) {
   if (!entries || i < 0) return
   entries.push(...entries.splice(i, 1))
   const [snapshot] = await Promise.all([
-    touchOnly ? undefined : tx.objectStore("messages").get(key),
+    mode === "touch" ? undefined : tx.objectStore("messages").get(key),
     usage.put(entries, "lru"),
     tx.done,
   ])
