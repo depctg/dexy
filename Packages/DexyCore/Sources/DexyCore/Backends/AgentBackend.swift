@@ -25,6 +25,8 @@ public protocol AgentBackend: Sendable {
     func permissionProfiles(workingDirectory: String?) async throws -> [BackendPermissionProfile]
     func updateSession(_ update: BackendSessionUpdate, sessionID: String) async throws
     func send(_ input: [BackendInput], to sessionID: String, options: BackendTurnOptions) async throws -> BackendTurn
+    func replaceTurn(_ edit: BackendTurnEdit, with input: [BackendInput], options: BackendTurnOptions,
+                     didRevert: @Sendable () async throws -> Void) async throws -> BackendTurn
     func steer(_ input: [BackendInput], sessionID: String, turnID: String) async throws
     func interrupt(sessionID: String, turnID: String) async throws
     func respond(to reply: BackendInteractionReply) async throws
@@ -35,6 +37,11 @@ public protocol AgentBackend: Sendable {
 }
 
 public extension AgentBackend {
+    func replaceTurn(_ edit: BackendTurnEdit, with input: [BackendInput], options: BackendTurnOptions,
+                     didRevert: @Sendable () async throws -> Void) async throws -> BackendTurn {
+        throw BackendContentError.unsupportedOperation
+    }
+
     func createSession(inheriting settings: BackendSessionSettings) async throws -> BackendSession {
         throw BackendContentError.unsupportedOperation
     }
@@ -198,12 +205,14 @@ public struct BackendSession: Identifiable, Sendable {
     public let access: BackendSessionAccess?
     public let interactionMode: BackendInteractionMode?
     let historyFormat: String?
+    public let canRevertTurns: Bool
 
     public init(
         id: String, name: String?, preview: String, updatedAt: TimeInterval, status: Status,
         workingDirectory: String? = nil, model: String? = nil, reasoningLevel: String? = nil,
         modelProvider: String? = nil, originator: String? = nil, historyFormat: String? = nil,
-        access: BackendSessionAccess? = nil, interactionMode: BackendInteractionMode? = nil
+        access: BackendSessionAccess? = nil, interactionMode: BackendInteractionMode? = nil,
+        canRevertTurns: Bool = false
     ) {
         self.id = id
         self.name = name
@@ -218,6 +227,18 @@ public struct BackendSession: Identifiable, Sendable {
         self.access = access
         self.interactionMode = interactionMode
         self.historyFormat = historyFormat
+        self.canRevertTurns = canRevertTurns
+    }
+}
+
+public struct BackendTurnEdit: Sendable {
+    public let sessionID, turnID, itemID, latestTurnID: String
+
+    public init(sessionID: String, turnID: String, itemID: String, latestTurnID: String) {
+        self.sessionID = sessionID
+        self.turnID = turnID
+        self.itemID = itemID
+        self.latestTurnID = latestTurnID
     }
 }
 
@@ -248,6 +269,7 @@ public enum BackendInput: Sendable {
     case text(String)
     case image(data: Data, mimeType: String)
     case file(name: String, data: Data)
+    case uploadedFile(name: String, path: String)
 }
 
 public enum BackendCommand: Hashable, Sendable {
@@ -264,6 +286,7 @@ public enum BackendContentError: LocalizedError {
     case unsupportedOperation
     case invalidDirectory
     case missingCommandArgument
+    case staleEdit
 
     public var errorDescription: String? {
         switch self {
@@ -274,6 +297,7 @@ public enum BackendContentError: LocalizedError {
         case .unavailableResource: "Connect to the server to open this file."
         case .unsupportedOperation: "This server doesn’t support that action."
         case .invalidDirectory: "Enter an existing absolute directory path on the server."
+        case .staleEdit: "The conversation changed or this message isn’t the start of a turn. Reopen it before editing."
         case .missingCommandArgument: "Enter an argument for this command."
         }
     }

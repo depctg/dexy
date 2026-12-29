@@ -49,6 +49,17 @@ actor InterruptedReplyStore {
         try JSONEncoder().encode(replies).write(to: location, options: options)
     }
 
+    #if !os(iOS)
+    func discard(_ turns: Set<String>, for target: TargetServer, threadID: String) throws {
+        let location = file(for: target, threadID: threadID)
+        let replies = try load(from: location)
+        let kept = replies.filter { !turns.contains($0.turnID) }
+        guard kept.count != replies.count else { return }
+        if kept.isEmpty { return try removeIfPresent(location) }
+        try JSONEncoder().encode(kept).write(to: location, options: .atomic)
+    }
+    #endif
+
     func remove(for target: TargetServer, threadID: String) throws {
         let location = file(for: target, threadID: threadID)
         deletedSessions.insert(location)

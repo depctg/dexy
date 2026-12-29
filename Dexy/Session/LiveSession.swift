@@ -53,6 +53,9 @@ final class LiveSession {
     private(set) var nextCursor: String?
     private var earlierBuffer: [BackendMessage] = []
     private var earlierTurn: String?
+    private(set) var editRevision = UUID()
+    private enum Replacement { case pending, notified, confirmed }
+    @ObservationIgnored private var replacement: Replacement?
     private(set) var earlierTurnInfo: EarlierTurn?
     private(set) var sendingReplies: Set<String> = []
     private(set) var images: [DraftImage] = []
@@ -90,6 +93,7 @@ final class LiveSession {
     #else
     @ObservationIgnored var recentPageOptions: (lazyOutput: Bool, lazyToolOutput: Bool)?
     @ObservationIgnored var onCompletion: ((BackendTurn) -> Void)?
+    @ObservationIgnored var onRevert: ((_ local: Bool) -> Void)?
     #endif
     @ObservationIgnored private var submittingTurn = false
 
@@ -356,6 +360,8 @@ final class LiveSession {
     }
 
     func run(using store: any SessionEnvironment) async {
+        editRevision = UUID()
+        replacement = nil
         diagnosticStore = store
         let id = UUID()
         generation = id
@@ -412,7 +418,7 @@ final class LiveSession {
     }
 
     func loadEarlier(restoring: Bool, lazyOutput: Bool, lazyToolOutput: Bool = false) async -> Bool {
-        guard connected, !loadingEarlier, hasEarlierHistory, let backend, let thread else { return false }
+        guard connected, replacement == nil, !loadingEarlier, hasEarlierHistory, let backend, let thread else { return false }
         let id = generation
         loadingEarlier = true
         defer { if generation == id { loadingEarlier = false } }
@@ -486,6 +492,76 @@ final class LiveSession {
         stagedTranscript?.threadName = name
     }
 
+    #if !os(iOS)
+    var canEdit: Bool {
+        isIdle && !isTemporary && !loadingRecent && thread?.canRevertTurns == true
+    }
+
+    // A successful revert and a successful replacement are separate outcomes.
+    // Never turn a failed edit into a normal append or replay a revert.
+    func edit(_ edit: BackendTurnEdit, with input: [BackendInput]) async throws -> Bool {
+        guard let backend, canEdit, !loadingEarlier, sessionID == edit.sessionID else { throw BackendContentError.staleEdit }
+        let id = generation
+        let settingsRevision = generationSettingsRevision
+        let options = pendingOptions
+        sending = true
+        replacement = .pending
+        notice = nil
+        defer {
+            if generation == id {
+                sending = false
+                replacement = nil
+            }
+        }
+        do {
+            let turn = try await backend.replaceTurn(edit, with: input, options: options ?? .init()) { [weak self] in
+                try await self?.applyRevert(edit, generation: id)
+            }
+            guard isCurrent(id) else { throw CancellationError() }
+            submitted(turn, options: options, settingsRevision: settingsRevision)
+            return true
+        } catch {
+            guard isCurrent(id) else { throw error }
+            // An external revert can invalidate a pending request.
+            if replacement == .notified { onRevert?(false) }
+            guard replacement == .confirmed else { throw error }
+            notice = "History was reverted, but the replacement couldn’t be confirmed. Check the chat before retrying."
+            return false
+        }
+    }
+
+    private func applyRevert(_ edit: BackendTurnEdit, generation id: UUID) throws {
+        guard isCurrent(id), connected, allowsWrites, activeTurnID == nil else { throw BackendContentError.staleEdit }
+        replacement = .confirmed
+        editRevision = UUID()
+        earlierTurnInfo = nil
+        onRevert?(true)
+        if let first = entries.firstIndex(where: { $0.turnID == edit.turnID }),
+           let store = diagnosticStore?.interruptedReplies {
+            let removed = Set(entries[first...].compactMap(\.turnID))
+            Task { [target] in try? await store.discard(removed, for: target, threadID: edit.sessionID) }
+        }
+        transcript.discardFromTurn(edit.turnID)
+        publishEntries()
+    }
+    #endif
+
+    private func submitted(_ turn: BackendTurn, options: BackendTurnOptions?, settingsRevision: Int) {
+        #if os(iOS)
+        turnAlert.started(turn)
+        #endif
+        if let options {
+            if settingsRevision == generationSettingsRevision {
+                transcript.applyStatus(.settings(
+                    workingDirectory: transcript.status.workingDirectory,
+                    reasoningLevel: options.reasoningEffort, model: options.model
+                ))
+            }
+            pendingOptions = nil
+        }
+        transcript.submitted(turn)
+    }
+
     func send() async {
         guard let backend, let thread, canSend else { return }
         if let command = draftCommand {
@@ -517,19 +593,7 @@ final class LiveSession {
             } else {
                 let turn = try await backend.send(input, to: thread.id, options: options ?? .init())
                 guard isCurrent(id) else { return }
-                #if os(iOS)
-                turnAlert.started(turn)
-                #endif
-                if let options {
-                    if settingsRevision == generationSettingsRevision {
-                        transcript.applyStatus(.settings(
-                            workingDirectory: transcript.status.workingDirectory,
-                            reasoningLevel: options.reasoningEffort, model: options.model
-                        ))
-                    }
-                    pendingOptions = nil
-                }
-                transcript.submitted(turn)
+                submitted(turn, options: options, settingsRevision: settingsRevision)
             }
             guard isCurrent(id) else { return }
             if draft == text { draft = "" }
@@ -1026,7 +1090,17 @@ final class LiveSession {
                     case .sessionLifecycle(.closed) where !readOnly:
                         openingIssue = .init(title: "Session closed", detail: "Reconnect to continue.")
                         return
+                    #if !os(iOS)
+                    case .sessionLifecycle(.reverted):
+                        switch replacement {
+                        case nil: onRevert?(false)
+                        case .pending: replacement = .notified
+                        case .notified, .confirmed: break
+                        }
+                        continue
+                    #endif
                     case let .turnStarted(turn):
+                        editRevision = UUID()
                         #if os(iOS)
                         turnAlert.started(turn)
                         #endif

@@ -12,6 +12,7 @@ protocol SessionPlugin {
     var hasSavedItems: Bool { get }
     var oldestUnfinishedActivityID: String? { get }
 
+    mutating func discardFromTurn(_ turn: String)
     mutating func prepend(_ messages: [BackendMessage])
     func savedTurnPage(in messages: [BackendMessage]) -> EarlierTurn.Page
     func earlierBoundary(in messages: [BackendMessage]) -> Int?

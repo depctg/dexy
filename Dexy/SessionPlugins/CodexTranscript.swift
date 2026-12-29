@@ -53,6 +53,11 @@ struct CodexTranscript: SessionPlugin {
         try await CodexPreviews.load(request, backend: backend)
     }
 
+    mutating func discardFromTurn(_ turn: String) {
+        history.discardFromTurn(turn)
+        status.contextUsage = nil
+    }
+
     mutating func prepend(_ messages: [BackendMessage]) {
         let earlier = savedEntries(from: messages)
         history.prepend(earlier)
