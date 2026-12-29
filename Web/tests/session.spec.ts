@@ -713,6 +713,26 @@ test("editing an earlier message cancels safely or replaces the rest of the save
   await expectReplacement()
 })
 
+test("editing the first message keeps its uploaded file and image", async ({ page: p }) => {
+  const binary = { name: "attachment-fixture.bin", mimeType: "", buffer: Buffer.from([0, 255, 128, 88]) }
+  const picker = p.locator("input[type=file]")
+  await picker.setInputFiles([binary])
+  await expect(p.locator(".attached-file")).toHaveCount(1)
+  await picker.setInputFiles("public/icon-180.png")
+  await expect(p.locator(".attachments img")).toHaveCount(1)
+  await send(p, "Check my files")
+  const summary = "received an image. The attached binary matches."
+  await expect(p.locator(".final")).toContainText(summary)
+  await button(p, "Edit message").click()
+  await expect(p.locator("article")).toHaveCount(0)
+  await expect(p.getByLabel("Message", { exact: true })).toHaveValue("Check my files")
+  await expect(p.locator(".attachments img")).toHaveCount(1)
+  await expect(button(p, "Remove " + binary.name)).toBeEnabled()
+  await send(p, "Check those files again")
+  await expect(p.locator("article.user")).toContainText("Check those files again")
+  await expect(p.locator(".final")).toContainText(summary)
+})
+
 test("history, search, archive and confirmed deletion", async ({ page: p, isMobile }) => {
   const title = "A test chat " + Date.now()
   await send(p, title)
