@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import type { Call, Row, Session } from "./types"
+import { transcriptOptions, type Call, type Row, type Session } from "./types"
 import { Connection } from "./connection"
 
 type SideChat = { thread: string; state?: Session; rows: Row[]; error?: string }
@@ -39,12 +39,13 @@ export function useSideChat(mode: "observe" | "btw", target?: string, thread?: s
           await client.call("select", { target })
           if (connection.current !== client) return
           if (mode === "observe")
-            await client.call("observe", { thread, lazyOutput: true, lazyToolOutput: true })
+            await client.call("observe", { thread, view: 0, ...transcriptOptions() })
           else
             await client.call("fork", {
               thread,
               forkSource,
               temporary: true,
+              ...transcriptOptions(),
               fold: localStorage.fold === "true",
             })
         } catch (e) {
@@ -64,7 +65,7 @@ export function useSideChat(mode: "observe" | "btw", target?: string, thread?: s
   const call = useCallback<Call>(
     (op, fields) => {
       if (!connection.current || !destination) return Promise.reject(new Error("Disconnected"))
-      if (mode === "observe" && op !== "earlier" && op !== "preview" && op !== "output")
+      if (mode === "observe" && op !== "earlier" && op !== "preview" && op !== "output" && op !== "actions")
         return Promise.reject(new Error("This conversation is read-only."))
       return connection.current.call(op, { ...fields, thread: destination })
     },

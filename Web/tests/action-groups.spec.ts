@@ -141,8 +141,9 @@ test("fold actions between messages, inside completed activities and across live
     "Run 3 actions",
     "Run 2 actions",
   ])
-  await expect(headers.nth(1).locator(".last-action")).toHaveText("Web access · example.com")
-  const site = headers.nth(1).getByRole("link", { name: "example.com" })
+  await expect(headers.nth(1)).not.toContainText("example.com")
+  await headers.nth(1).click()
+  const site = page.locator("article[data-row-id=pwd]").getByRole("link", { name: "example.com" })
   await expect(site).toHaveAttribute("href", "https://example.com/guide")
   await page.context().route("https://example.com/**", (route) => route.fulfill({ body: "Guide" }))
   const popup = page.waitForEvent("popup")
@@ -150,10 +151,11 @@ test("fold actions between messages, inside completed activities and across live
   const opened = await popup
   await expect(opened).toHaveURL("https://example.com/guide")
   await opened.close()
+  await headers.nth(1).click()
   await expect(page.locator("article[data-row-id=pwd] details[open]")).toHaveCount(0)
   await expect(page.locator(".prose")).toHaveText("Now checking the tests.")
   const current = headers.last()
-  await expect(current).toContainText(latest)
+  await expect(current).not.toContainText(latest)
   await expect(current.getByRole("img", { name: "In progress" })).toBeVisible()
   await page.clock.fastForward(3000)
   await expect(current.locator(".run-status")).toHaveText("3s")
@@ -162,7 +164,6 @@ test("fold actions between messages, inside completed activities and across live
   await page.clock.fastForward(2000)
   await expect(current.locator(".run-status")).toHaveText("10s")
   await expect(current.locator(".action-count")).toHaveText("Run 2 actions")
-  await expect(current.locator(".last-action")).toHaveText(latest)
   await expect(page.locator(".transcript")).not.toContainText(/Thinking|Hidden thought/)
   await expect(page.locator("article[data-row-id=alone]")).toHaveCount(0)
   expect(await current.evaluate((el) => el.scrollWidth <= el.clientWidth && el.clientHeight < 48)).toBe(true)
@@ -198,4 +199,79 @@ test("fold actions between messages, inside completed activities and across live
   await page.reload()
   await expect(page.locator("article[data-row-id=pwd] summary")).toContainText("Ran pwd")
   await expect(headers).toHaveCount(0)
+})
+
+test("folded actions request details only on demand and batch live additions", async ({ page, isMobile }) => {
+  if (isMobile)
+    await page.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true }))
+  const requests: { open: boolean; keys?: string[]; all?: boolean }[] = []
+  let append!: () => void
+  let optedIn = false
+  await page.routeWebSocket("**/ws", (ws) => {
+    let count = 10
+    const expanded = new Set<string>()
+    let all = false
+    ws.onMessage((raw) => {
+      const request = JSON.parse(String(raw))
+      const { op, id, view, open, keys } = request
+      const reply = (result = {}) => ws.send(JSON.stringify({ id, result }))
+      if (op === "targets") return reply({ items: [{ name: "Test", id: "test" }] })
+      if (op === "list") return reply({ items: [] })
+      const publish = (remove: number) => {
+        const rows = Array.from({ length: count }, (_, i) => ({
+          id: String(i),
+          turn: "turn",
+          actionStart: 100 + i,
+          actionEnd: 101 + i,
+          message: all || expanded.has(String(i))
+            ? { kind: "run", status: "completed", command: "test " + i, summary: "test " + i }
+            : { kind: "lazyAction", count: 1 },
+        }))
+        ws.send(JSON.stringify({
+          event: "state", view, at: 0, remove, reset: remove === 0, rows,
+          state: {
+            id: "chat", connected: true, title: "Test", features: [], commands: [],
+            lazyActions: true, allActions: all,
+          },
+        }))
+      }
+      if (op === "open") {
+        optedIn = request.lazyActions && !request.all
+        append = () => publish(count++)
+        publish(0)
+      }
+      if (op === "actions") {
+        requests.push({ open, keys, all: request.all })
+        if (request.all) all = open
+        else for (const key of keys) open ? expanded.add(key) : expanded.delete(key)
+        publish(count)
+      }
+      reply()
+    })
+  })
+  await page.goto("/")
+  const header = page.locator("article[data-action-group] > details > summary")
+  await expect(header).toContainText("Run 10 actions")
+  await expect(header).toContainText("10s")
+  expect(optedIn).toBe(true)
+  expect(requests).toEqual([])
+  await header.click()
+  await expect(page.locator("[data-action-id]")).toHaveCount(10)
+  await expect(header).toContainText("10s")
+  expect(requests).toEqual([{ open: true, keys: Array.from({ length: 10 }, (_, i) => String(i)) }])
+  append()
+  await expect(page.locator("[data-action-id]")).toHaveCount(11)
+  expect(requests.slice(1)).toEqual([{ open: true, keys: ["10"] }])
+  await header.click()
+  await expect.poll(() => requests[2]?.keys?.length).toBe(11)
+  expect(requests[2].open).toBe(false)
+  await expect(header).toContainText("11s")
+  await page.getByRole("button", { name: "Find in chat" }).click()
+  await page.getByPlaceholder("Find in chat").fill("test 7")
+  await expect(page.locator(".hit").first()).toBeVisible()
+  expect(requests[3]).toEqual({ open: true, all: true })
+  await page.getByRole("button", { name: "Close search" }).click()
+  await expect.poll(() => requests.filter(r => r.all)).toEqual([
+    { open: true, all: true }, { open: false, all: true },
+  ])
 })

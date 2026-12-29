@@ -14,6 +14,7 @@ import { Connection } from "./connection"
 import { forgetDraft, hasSavedDrafts, saveDraft, takeDraft, Draft } from "./drafts"
 import {
   messageText,
+  transcriptOptions,
   rowContaining,
   type Call,
   type Row,
@@ -362,8 +363,7 @@ export function useChat() {
     call("open", {
       view: token,
       ...next,
-      lazyOutput: true,
-      lazyToolOutput: true,
+      ...transcriptOptions(),
       fold: localStorage.fold === "true",
     }).catch((e) => {
       if (token === view.current) setError(e.message)
@@ -386,8 +386,7 @@ export function useChat() {
         const { inherit } = await call("fresh", {
           thread,
           view: next,
-          lazyOutput: true,
-          lazyToolOutput: true,
+          ...transcriptOptions(),
           fold: localStorage.fold === "true",
         })
         // The host acknowledges first, followed by the new view's reset.
@@ -590,8 +589,7 @@ export function useChat() {
               .call("open", {
                 view: token,
                 ...selection.current,
-                lazyOutput: true,
-                lazyToolOutput: true,
+                ...transcriptOptions(),
                 fold: localStorage.fold === "true",
               })
               .catch((e) => {

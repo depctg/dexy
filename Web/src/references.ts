@@ -27,6 +27,10 @@ export function references(m: Message) {
     case "preview":
       files.push(m)
       break
+    case "lazyAction":
+      m.paths?.forEach(add)
+      if (m.files) files.push(...m.files)
+      break
     case "edits":
       for (const batch of m.batches)
         for (const change of batch.changes)

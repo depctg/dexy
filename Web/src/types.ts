@@ -14,6 +14,8 @@ export type Profile = { id: string; description?: string; allowed: boolean }
 export type Agent = { id: string; name: string; status: string; hasThread: boolean }
 export type TurnContext = { turn: string; prompt?: string; update?: string }
 export type Session = {
+  lazyActions?: boolean
+  allActions?: boolean
   turnContext?: TurnContext
   agents?: Agent[]
   id?: string
@@ -98,6 +100,7 @@ export type Message =
   | { kind: "code"; text: string; diff: boolean }
   | { kind: "group"; items: Message[] }
   | { kind: "activities"; rows: Row[] }
+  | { kind: "lazyAction"; count: number; agentIDs?: string[]; paths?: string[]; files?: FileRef[] }
   | { kind: "actionSummary"; category: string; label: string; status?: string; count: number }
   | {
       kind: "run"
@@ -159,8 +162,16 @@ type Results = {
   fresh: { id: string; inherit: string }
   preview: FileRef
 }
+export const transcriptOptions = () => ({
+  lazyActions: true,
+  all: localStorage.foldActions === "false",
+  lazyOutput: true,
+  lazyToolOutput: true,
+})
+
 export type Operation =
   | keyof Results
+  | "actions"
   | "open"
   | "observe"
   | "close"
@@ -224,6 +235,8 @@ export function messageText(m: Message, output?: (key: string) => string): strin
         m.summary,
         m.outputKey ? output?.(m.outputKey) : m.body && messageText(m.body, output),
       ].join("\n")
+    case "lazyAction":
+      return ""
     case "actionSummary":
       return m.label
     case "run":
@@ -254,7 +267,7 @@ export function messageText(m: Message, output?: (key: string) => string): strin
 }
 
 export function actionCount(m: Message) {
-  if (m.kind === "actionSummary") return m.count
+  if (m.kind === "actionSummary" || m.kind === "lazyAction") return m.count
   if (m.kind === "detail") return m.actions?.length || 1
   if (m.kind === "edits") return m.batches.length || 1
   return 1

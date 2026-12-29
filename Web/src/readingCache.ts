@@ -1,5 +1,5 @@
 import { budget, loadSnapshot, storeSnapshot, type Snapshot } from "./transcriptStore"
-import { actionCount, folder, type Message, type Row, type TurnContext } from "./types"
+import { actionCount, type Message, type Row, type TurnContext } from "./types"
 
 export type Position = { id: string; offset: number; open?: number[] }
 export type Reading = {
@@ -128,7 +128,7 @@ function missingContext(rows: Row[], context?: TurnContext) {
   return context
 }
 
-// Keep only labels, counts and status for actions in either preview.
+// Retain only action counts and row timing, including after explicit expansion.
 // Real rows return with history. Deferred results live only in the active view.
 const summaries = new WeakMap<Row, Row>()
 const summarized = new WeakMap<Row[], Row[]>()
@@ -141,13 +141,6 @@ function summaryRows(rows: Row[]): Row[] {
 }
 
 function preview(m: Message): Message {
-  const label = (category: string, text: string, status?: string): Message => ({
-    kind: "actionSummary",
-    category,
-    label: text.length > 128 ? text.slice(0, 128) + "…" : text,
-    status,
-    count: actionCount(m),
-  })
   switch (m.kind) {
     case "group":
       return { kind: "group", items: m.items.map(preview) }
@@ -156,20 +149,15 @@ function preview(m: Message): Message {
     case "reasoning":
       // Preserve the action timer without storing hidden reasoning steps.
       return { ...m, steps: [] }
-    case "run":
-      return label("run", m.summary, m.status)
-    case "edits": {
-      const batch = m.batches.at(-1)
-      const change = batch?.changes.at(-1)
-      return label("edits", change ? folder(change.destination || change.path) : "File edits", batch?.status)
-    }
-    case "plan":
-      return label("plan", m.title)
-    case "detail": {
+    case "detail":
       if (m.category === "session" || m.category === "compression") return m
-      const site = m.actions?.at(-1)?.sites[0]
-      return label(m.category, site ? "Web access · " + site : m.title, m.status)
-    }
+      // Fall through to the same placeholder used by the live projection.
+    case "lazyAction":
+    case "actionSummary":
+    case "run":
+    case "edits":
+    case "plan":
+      return { kind: "lazyAction", count: actionCount(m) }
     default:
       return m
   }

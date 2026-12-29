@@ -39,6 +39,7 @@ import {
   clock,
   duration,
   folder,
+  type Session,
   type Message,
   type Row,
   type WebAction,
@@ -47,7 +48,7 @@ import {
 import { Popover } from "./Popover"
 import { Icon, Timer } from "./ui"
 
-import { ActionLabel, FoldActions, groupActions, isAction, LastAction } from "./ActionGroups"
+import { ActionLabel, FoldActions, groupActions, isAction, ExpandedActions, useActionDetails } from "./ActionGroups"
 import { Actions } from "./actions"
 import { ActionStatus, Working, WorkingIcon } from "./ActivityProgress"
 import { Compression } from "./Compression"
@@ -360,14 +361,26 @@ export function useVisibleRows(rows: Row[], foldActions: boolean) {
   }, [rows, waiting, foldActions])
 }
 
-function ActionGroup({ actions }: { actions: Row[] }) {
+function GroupContents({ actions }: { actions: Row[] }) {
+  const register = useContext(ExpandedActions)
+  useEffect(() => register?.(actions), [actions, register])
+  const waiting = actions.some((row) => row.message.kind === "lazyAction")
   return (
-    <Disclosure label={<ActionLabel actions={actions} />}>
-      {actions.map((row) => (
+    <>
+      {actions.map((row) => row.message.kind !== "lazyAction" && (
         <div key={row.id} data-action-id={row.id}>
           <Block m={row.message} />
         </div>
       ))}
+      {waiting && <small data-output-pending>Loading actions…</small>}
+    </>
+  )
+}
+
+function ActionGroup({ actions }: { actions: Row[] }) {
+  return (
+    <Disclosure label={<ActionLabel actions={actions} />}>
+      <GroupContents actions={actions} />
     </Disclosure>
   )
 }
@@ -397,13 +410,8 @@ function Block({ m }: { m: Message }): ReactNode {
     case "text":
       return <div className="plain">{m.text}</div>
     case "actionSummary":
-      if (m.category === "compression") return <Compression status={m.status} />
-      return (
-        <div className="activity-event" data-output-pending>
-          <LastAction m={m} />
-          <ActionStatus status={m.status} />
-        </div>
-      )
+    case "lazyAction":
+      return <small data-output-pending>Run {m.count} {m.count === 1 ? "action" : "actions"}</small>
     case "run":
       return (
         <Disclosure
@@ -703,6 +711,8 @@ function visiblePosition(item: HTMLElement, top: number): Position | undefined {
 const noRows: Row[] = []
 
 export function Transcript({
+  view,
+  actionSession,
   foldActions,
   phone,
   rows,
@@ -713,6 +723,8 @@ export function Transcript({
   close,
 }: {
   phone: boolean
+  view: number
+  actionSession?: Session
   foldActions: boolean
   rows: Row[]
   progress?: Reading
@@ -752,6 +764,8 @@ export function Transcript({
     if (foldActions) for (const row of displayed) if ("actions" in row) groupKeys.current.add(row.key)
   }, [displayed, foldActions])
   const visible = useRef<{ first: string; node: HTMLElement; y: number } | undefined>(undefined)
+  const querying = search && !!q
+  const subscribe = useActionDetails(progress?.restoring ? undefined : actionSession, view, !foldActions || querying)
   const outputs = useActionOutput(rows, search ? q : "", !!progress?.restoring)
   const { hits } = outputs
   const match = rows[hits[index % hits.length]]?.id
@@ -821,6 +835,8 @@ export function Transcript({
       const details = item.querySelectorAll("details")
       while (saved.open && index < saved.open.length) {
         const detail = details[saved.open[index]]
+        // The group can be open while its individual rows are still in flight.
+        if (!detail && item.querySelector("[data-output-pending]")) break
         // A cached disclosure can already be open while its toggle event
         // is still pending. Wait for its contents before opening the next.
         if (detail && !detail.querySelector(":scope > .details")) {
@@ -913,7 +929,7 @@ export function Transcript({
               if (e.key === "Escape") close()
             }}
           />
-          {outputs.searching ? (
+          {outputs.searching || (querying && actionSession?.lazyActions && !actionSession.allActions) ? (
             <WorkingIcon label="Searching output" />
           ) : (
             outputs.failed && <small>Some output unavailable</small>
@@ -954,31 +970,33 @@ export function Transcript({
               <small>Some intervening activity isn’t loaded.</small>
             </div>
           )}
-          <Outputs.Provider value={outputs}>
-            <FoldActions.Provider value={foldActions}>
-              {displayed.map((row) =>
-                "actions" in row ? (
-                  <article
-                    key={row.key}
-                    data-row-id={row.id}
-                    data-action-group=""
-                    inert={cached.has(row.id)}
-                    className={match && row.actions.some((r) => r.id === match) ? "activity hit" : "activity"}
-                  >
-                    <ActionGroup actions={row.actions} />
-                  </article>
-                ) : (
-                  <Entry
-                    key={row.id}
-                    row={row}
-                    phone={phone}
-                    hit={match === row.id}
-                    cached={cached.has(row.id)}
-                  />
-                ),
-              )}
-            </FoldActions.Provider>
-          </Outputs.Provider>
+          <ExpandedActions.Provider value={subscribe}>
+            <Outputs.Provider value={outputs}>
+              <FoldActions.Provider value={foldActions}>
+                {displayed.map((row) =>
+                  "actions" in row ? (
+                    <article
+                      key={row.key}
+                      data-row-id={row.id}
+                      data-action-group=""
+                      inert={cached.has(row.id)}
+                      className={match && row.actions.some((r) => r.id === match) ? "activity hit" : "activity"}
+                    >
+                      <ActionGroup actions={row.actions} />
+                    </article>
+                  ) : (
+                    <Entry
+                      key={row.id}
+                      row={row}
+                      phone={phone}
+                      hit={match === row.id}
+                      cached={cached.has(row.id)}
+                    />
+                  ),
+                )}
+              </FoldActions.Provider>
+            </Outputs.Provider>
+          </ExpandedActions.Provider>
         </div>
       </div>
       {away && (

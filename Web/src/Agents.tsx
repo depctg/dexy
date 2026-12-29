@@ -46,7 +46,7 @@ export function Agents({
 export function agentEvents(rows: Row[], id: string): Row[] {
   return rows.flatMap((row) => {
     if (row.message.kind === "activities") return agentEvents(row.message.rows, id)
-    return row.message.kind === "detail" && row.message.agentIDs?.includes(id) ? [row] : []
+    return (row.message.kind === "detail" || row.message.kind === "lazyAction") && row.message.agentIDs?.includes(id) ? [row] : []
   })
 }
 

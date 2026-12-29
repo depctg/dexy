@@ -467,12 +467,9 @@ test("recent and bookmarked previews store only action summaries after expansion
       return snapshot && !!snapshot.first
     }).toBe(bookmark)
     const snapshot = JSON.stringify((await cached())!.rows)
-    expect(snapshot.match(/check task/g)).toHaveLength(2)
+    expect(snapshot.match(/"kind":"lazyAction"/g)).toHaveLength(6)
     expect(snapshot).toContain("start")
-    expect(snapshot).toContain("Saved tool")
-    expect(snapshot).toContain("example.ts")
-    expect(snapshot).toContain("Spawned agent")
-    expect(snapshot).toContain("Web access · example.org")
+    expect(snapshot).not.toMatch(/check task|Saved tool|example.ts|Spawned agent|Web access|example.org/)
     expect(snapshot).toContain('"count":2')
     expect(snapshot).not.toMatch(/long-script|transient/)
   }
@@ -668,6 +665,8 @@ test("a running chat keeps its prompt and progress beyond a long tail of command
     { id: "update", turn, role: "assistant", message: { kind: "markdown", text: progress } },
     ...Array.from({ length: 550 }, (_, i) => ({
       id: "command-" + i,
+      actionStart: 1000 + i,
+      actionEnd: 1001 + i,
       turn,
       message: {
         kind: "run",
@@ -795,7 +794,8 @@ test("a running chat keeps its prompt and progress beyond a long tail of command
   }
   const transcript = page.locator(".scroll")
   const check = async (visit: number) => {
-    await expect(transcript.getByText("live check " + visit, { exact: true })).toBeInViewport()
+    await expect(transcript.getByText("Run 551 actions")).toBeInViewport()
+    await expect(transcript.getByText("live check " + visit, { exact: true })).toHaveCount(0)
     await expect(transcript.getByText(progress)).toBeInViewport()
     await expect(transcript.getByText(prompt)).toBeInViewport()
   }
@@ -811,6 +811,7 @@ test("a running chat keeps its prompt and progress beyond a long tail of command
     await expect.poll(() => !!resume).toBe(true)
     await expect(transcript.getByText(prompt)).toBeInViewport()
     await expect(transcript.getByText(progress)).toBeInViewport()
+    await expect(transcript.locator("[data-action-group] .run-status")).toHaveText("9m 10s")
     const previousAnswer = transcript.locator('article[data-row-id="answer"]')
     await expect(previousAnswer).toBeVisible()
     const cached = await previousAnswer.elementHandle()

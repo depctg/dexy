@@ -199,8 +199,9 @@ function App() {
   const [agentID, selectAgent] = useState<string>()
   const agent = session?.agents?.find((a) => a.id === agentID)
   const child = useAgent(target?.id, agent?.hasThread ? agent.id : undefined)
+  const usingChild = !!agent && !!child.rows?.length
   const displayed = useVisibleRows(
-    agent ? (child.rows?.length ? child.rows : agentEvents(rows, agent.id)) : rows,
+    usingChild ? child.rows! : agent ? agentEvents(rows, agent.id) : rows,
     foldActions,
   )
   const reading = agent ? child.state : session
@@ -282,7 +283,7 @@ function App() {
     session.editRevision
   const actions = useMemo(
     () => ({
-      call: agent ? child.call : call,
+      call: usingChild ? child.call : call,
       edit: revision
         ? (row: Row) => {
             setSearch(false)
@@ -298,6 +299,7 @@ function App() {
     [
       call,
       child.call,
+      usingChild,
       revision,
       initialDraft,
       !!agent,
@@ -793,6 +795,8 @@ function App() {
               ) : (
                 <Transcript
                   foldActions={foldActions}
+                  actionSession={usingChild ? child.state : session}
+                  view={usingChild || btw ? 0 : generation}
                   phone={phone}
                   key={agent?.id || (btw ? "btw" : cut >= 0 ? "edit-" + generation : generation)}
                   rows={displayed}
