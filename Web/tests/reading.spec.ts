@@ -501,6 +501,7 @@ test("a running chat keeps its prompt and progress beyond a long tail of command
       },
     })),
   ]
+  let append: () => void
   let opens = 0
   let resume: (() => void) | undefined
   await page.routeWebSocket("**/ws", (ws) => {
@@ -532,6 +533,28 @@ test("a running chat keeps its prompt and progress beyond a long tail of command
           turn,
           message: { kind: "run", command: summary, summary, status: "running", output: "" },
         })
+      }
+      if (active && reset) {
+        append = () =>
+          ws.send(
+            JSON.stringify({
+              event: "state",
+              view,
+              at: rows.length,
+              remove: 0,
+              rows: [{ ...rows.at(-1), id: "appended" }],
+              state: {
+                id: thread,
+                title: thread,
+                connected: true,
+                earlier: true,
+                idle: false,
+                turn,
+                features: [],
+                commands: [],
+              },
+            }),
+          )
       }
       const deliver = () => {
         ws.send(
@@ -587,6 +610,28 @@ test("a running chat keeps its prompt and progress beyond a long tail of command
     await expect(transcript.locator(".transcript[inert]")).toHaveCount(0)
     await expect(transcript.locator(".cached-context")).toHaveCount(1)
   }
+  // Reading the excerpt above expanded commands creates a mid-chat bookmark.
+  await transcript.locator("[data-action-group] summary").first().click()
+  await expect(transcript.locator("[data-action-id]")).toHaveCount(30)
+  await transcript.evaluate((el) => {
+    el.scrollTop = 0
+  })
+  await expect(page.getByRole("button", { name: "Jump to latest" })).toBeVisible()
+  const excerpt = transcript.locator(".cached-context")
+  await expect(excerpt).toBeInViewport()
+  const top = await excerpt.evaluate((el) => el.getBoundingClientRect().top)
+  append!()
+  await expect(transcript.locator("[data-action-id]")).toHaveCount(31)
+  await expect(excerpt).toBeInViewport()
+  expect(await excerpt.evaluate((el) => el.getBoundingClientRect().top)).toBeCloseTo(top, 0)
+  await open("Other")
+  resume = undefined
+  await open("Build")
+  await expect.poll(() => !!resume).toBe(true)
+  await expect(excerpt).toBeInViewport()
+  resume!()
+  await expect(transcript.locator(".transcript[inert]")).toHaveCount(0)
+  await expect(excerpt).toBeInViewport()
   const earlier = transcript.getByRole("button", { name: "Load earlier messages" })
   for (let i = 0; i < 3; i++) await earlier.click()
   await expect(transcript.locator(".cached-context")).toHaveCount(0)

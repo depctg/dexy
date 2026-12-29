@@ -140,11 +140,14 @@ function summary(row: Row) {
 function cache(key: string, rows: Row[], first?: string, recovered?: TurnContext) {
   if (deleted.has(key)) return
   const previous = snapshots.get(key)
-  if (previous?.first === first && previous?.rows === rows) return
+  if (previous?.first === first && previous?.rows === rows && previous.context === recovered) return
   let context: TurnContext | undefined
   let bytes = 1
   if (first !== undefined) {
-    bytes = sizeOf(rows)
+    // A bookmark can point into the excerpt above the first loaded row.
+    // Keep it with the snapshot so live deltas and reopens retain that offset.
+    context = recovered
+    bytes = sizeOf(rows) + (context ? new Blob([JSON.stringify(context)]).size : 0)
     if (bytes > budget) {
       if (previous) {
         evict(key)
@@ -297,13 +300,12 @@ export function readingFor(
   recovered?: TurnContext,
 ): Reading {
   let mark = bookmark(key)
+  const context =
+    restoring || earlier ? missingContext(rows, recovered ?? snapshots.get(key)?.context) : undefined
   return {
     key,
     restoring,
-    context:
-      !mark && (restoring || earlier)
-        ? missingContext(rows, recovered ?? snapshots.get(key)?.context)
-        : undefined,
+    context,
     get position() {
       return mark?.position
     },
@@ -323,7 +325,7 @@ export function readingFor(
       }
       if (!rows.length) return
       mark = { first: rows[0].id, position }
-      cache(key, rows, mark.first)
+      cache(key, rows, mark.first, context)
       pending.set(key, mark)
       if (!timer) timer = window.setTimeout(flush, 250)
     },
