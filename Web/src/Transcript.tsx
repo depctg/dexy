@@ -20,6 +20,7 @@ import {
   Copy,
   File,
   FilePenLine,
+  Pencil,
   Image as ImageIcon,
   Search,
   SquareTerminal,
@@ -629,6 +630,7 @@ function ReplyActions({ row, phone }: { row: Row; phone: boolean }) {
 }
 
 const Entry = memo(function Entry({ row, hit, phone }: { row: Row; hit: boolean; phone: boolean }) {
+  const { edit } = useContext(Actions)
   const [showTime, setShowTime] = useState(false)
   const bubble = phone && row.role === "user" && row.message.kind === "text" && row.time != null
   return (
@@ -659,6 +661,9 @@ const Entry = memo(function Entry({ row, hit, phone }: { row: Row; hit: boolean;
         <div className="time">
           {row.duration != null && "Worked for " + duration(row.duration) + "  "}
           {row.time && clock(row.time)}
+          {row.role === "user" && row.editable && edit && (
+            <Icon label="Edit message" icon={Pencil} action={() => edit(row)} />
+          )}
         </div>
       )}
     </article>

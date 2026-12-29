@@ -3,6 +3,7 @@ import { needsSignIn } from "./access"
 import { useHome } from "./useHome"
 import {
   forgetReading,
+  clearReading,
   readingFor,
   readingKey,
   savedReading,
@@ -10,7 +11,7 @@ import {
   type Reading,
 } from "./readingCache"
 import { Connection } from "./connection"
-import { forgetDraft, hasSavedDrafts, saveDraft, takeDraft, type Draft } from "./drafts"
+import { forgetDraft, hasSavedDrafts, saveDraft, takeDraft, Draft } from "./drafts"
 import {
   messageText,
   rowContaining,
@@ -87,7 +88,7 @@ export function useChat() {
   const [reconnectAttempt, setReconnectAttempt] = useState(0)
   const [creating, setCreating] = useState<"fork" | "fresh">()
   const composer = useRef<Draft>(null)
-  const [initialDraft, setInitialDraft] = useState<Draft>()
+  const [initialDraft, setInitialDraft] = useState(() => new Draft())
 
   const [alert, setAlert] = useState(false)
   const resetChat = useCallback(
@@ -102,7 +103,7 @@ export function useChat() {
       const previous = selection.current.thread
       if (previous && composer.current && !latest.current?.deleted)
         saveDraft(activeServer.current, previous, composer.current)
-      setInitialDraft(next.thread ? takeDraft(destination, next.thread) : undefined)
+      setInitialDraft((next.thread && takeDraft(destination, next.thread)) || new Draft())
       liveRows.current = []
       setPreview(next.thread ? savedReading(readingKey(destination, next.thread)) : undefined)
       selection.current = next
@@ -134,7 +135,11 @@ export function useChat() {
   const call = useCallback<Call>((op, fields) => {
     const client = connection.current
     if (!client) return Promise.reject(Error("Disconnected"))
-    const request = client.call(op, { thread: latest.current?.id, ...fields })
+    const request = client.call(op, {
+      thread: latest.current?.id,
+      ...(op === "edit" && { view: view.current }),
+      ...fields,
+    })
     const token = view.current
     if (["model", "effort", "profile", "directory"].includes(op)) unsentSettings.current = true
     if (op === "send") {
@@ -482,6 +487,16 @@ export function useChat() {
               return
             }
             refreshLists()
+            return
+          }
+          if (packet.event === "reverted") {
+            clearReading(readingKey(activeServer.current, packet.thread))
+            if (packet.view === view.current && packet.thread === selection.current.thread) {
+              activeReading.current = undefined
+              setPreview(undefined)
+              // Preserve splice indices in liveRows until the host replaces the tail.
+              setRows([])
+            }
             return
           }
           if (packet.view !== view.current) return

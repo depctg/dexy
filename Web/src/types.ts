@@ -34,6 +34,7 @@ export type Session = {
   pending: boolean
   canStop: boolean
   idle: boolean
+  editRevision?: string
   features: string[]
   forkSource?: string
   model?: string
@@ -52,6 +53,7 @@ export type Session = {
   commands: { name: string; detail: string; argument: string }[]
 }
 export type Row = {
+  editable?: boolean
   turn?: string
   actionStart?: number
   actionEnd?: number
@@ -150,6 +152,7 @@ type Results = {
   profiles: { items: Profile[] }
   earlier: { advanced?: boolean }
   output: { outputs: Record<string, string>; split?: false } | { split: true }
+  edit: { accepted: boolean; rolledBack: boolean }
   send: { accepted?: boolean; section?: string }
   fork: { id: string }
   fresh: { id: string; inherit: string }
@@ -177,6 +180,7 @@ export type Call = <K extends Operation>(
   fields?: Record<string, unknown>,
 ) => Promise<K extends keyof Results ? Results[K] : unknown>
 export type Update =
+  | { event: "reverted"; view: number; thread: string }
   | { event: "sessions"; target: string; unavailable?: boolean; deleted?: string }
   | { event: "state"; view: number; reset?: boolean; state: Session; at: number; remove: number; rows: Row[] }
   | { event: "finished"; view: number; turn: string; status: string }

@@ -281,6 +281,10 @@ window.addEventListener("storage", ({ key }) => {
 export function forgetReading(key: string) {
   deleted.add(key)
   changes?.postMessage({ keys: [key], deleted: key })
+  clearReading(key)
+}
+
+export function clearReading(key: string) {
   evict(key)
   clearBookmark(key)
   void persist(key)

@@ -1,7 +1,17 @@
 import { Popover } from "./Popover"
 import { Install, needsInstallation, PhoneInstall, useAppUpdate } from "./Install"
 import { openSignIn } from "./access"
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, lazy, Suspense } from "react"
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  lazy,
+  Suspense,
+} from "react"
 import { createRoot } from "react-dom/client"
 import {
   Archive,
@@ -41,7 +51,7 @@ import { AgentHeader, Agents, agentEvents, useAgent } from "./Agents"
 import { Composer } from "./Composer"
 import { SessionDialog } from "./SessionSettings"
 import { accountLabel, Dialog, Icon, SettingDetails, SettingField } from "./ui"
-import { messageText, folder, type FileRef, type Thread } from "./types"
+import { messageText, folder, type Row, type FileRef, type Thread } from "./types"
 import { useViewport } from "./viewport"
 import { useSwipe } from "./useSwipe"
 import "./style.css"
@@ -159,7 +169,14 @@ function App() {
   const side = useSideChat("btw", btw?.target, btw?.thread, btw?.forkSource)
   const failure = side.error || side.state?.issue
   const session = btw ? side.state : mainSession
-  const rows = btw ? side.rows || [] : mainRows
+  const edit = useSyncExternalStore(initialDraft.subscribe, initialDraft.readEdit)
+  // Hide the replaced tail only in this view. History and bookmarks remain
+  // intact until the server confirms the edit.
+  const cut =
+    !btw && edit && !edit.reverted && (edit.revision === session?.editRevision || initialDraft.read().busy)
+      ? mainRows.findIndex((row) => row.id === edit.key)
+      : -1
+  const rows = btw ? side.rows || [] : cut >= 0 ? mainRows.slice(0, cut) : mainRows
   const call = btw ? side.call : mainCall
   const error = btw ? btwError : mainError
   const setError = btw ? setBtwError : setMainError
@@ -251,9 +268,27 @@ function App() {
     },
     [copy],
   )
+  const revision =
+    !btw &&
+    !agent &&
+    !creating &&
+    !edit &&
+    connected &&
+    session?.connected &&
+    session.idle &&
+    !session.readOnly &&
+    !session.archived &&
+    !session.pending &&
+    session.editRevision
   const actions = useMemo(
     () => ({
       call: agent ? child.call : call,
+      edit: revision
+        ? (row: Row) => {
+            setSearch(false)
+            initialDraft.beginEdit(row, revision)
+          }
+        : undefined,
       copy,
       share,
       preview: (file: FileRef) => setPreview({ file, owner: previewOwner }),
@@ -263,6 +298,8 @@ function App() {
     [
       call,
       child.call,
+      revision,
+      initialDraft,
       !!agent,
       copy,
       share,
@@ -374,6 +411,7 @@ function App() {
     )
   }, [page.items, q, projectKey, projectServer])
   const empty =
+    cut < 0 &&
     !(selectedThread && opening) &&
     !session?.readOnly &&
     !session?.earlier &&
@@ -388,7 +426,8 @@ function App() {
   useEffect(() => {
     document.title = chatTitle ? `Roxy - ${chatTitle}` : "Roxy"
   }, [chatTitle])
-  const canCreate = !btw && !!target && !!session?.id && !session.archived && !actions.locked && !creating
+  const canCreate =
+    !edit && !btw && !!target && !!session?.id && !session.archived && !actions.locked && !creating
   const canFork = canCreate && !empty && session.features.includes("fork")
   const forkSource = canFork && session?.forkSource
   function openBtw() {
@@ -755,9 +794,9 @@ function App() {
                 <Transcript
                   foldActions={foldActions}
                   phone={phone}
-                  key={agent?.id || (btw ? "btw" : generation)}
+                  key={agent?.id || (btw ? "btw" : cut >= 0 ? "edit-" + generation : generation)}
                   rows={displayed}
-                  progress={btw || agent ? undefined : progress}
+                  progress={btw || agent || cut >= 0 ? undefined : progress}
                   earlier={!opening && !!reading?.earlier}
                   loading={!opening && !!reading?.loadingEarlier}
                   search={search}

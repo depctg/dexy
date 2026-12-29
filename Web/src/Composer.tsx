@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useSyncExternalStore,
   type RefObject,
 } from "react"
@@ -124,21 +125,37 @@ export function Composer({
   const [show, setShow] = useState(true)
   useImperativeHandle(ref, () => store, [store])
   const input = useRef<HTMLTextAreaElement>(null)
+  const edit = store.readEdit()
+  const stale = edit && !busy && !edit.reverted && s?.connected && s.editRevision !== edit.revision
+  useLayoutEffect(() => {
+    if (edit && !hidden) input.current?.focus()
+  }, [edit, hidden])
   const commands =
-    s && show && draft.startsWith("/") && !/\s/.test(draft) && !attachments.length
+    !edit && s && show && draft.startsWith("/") && !/\s/.test(draft) && !attachments.length
       ? s.commands.filter((c) => c.name.startsWith(draft.toLowerCase()) && (!s.turn || c.name === "/stop"))
       : []
   const hasDraft = !!draft.trim() || attachments.length > 0
   useEffect(() => {
-    if (update && s?.connected && !s.turn && !s.pending && !busy && !section && !draft && !attachments.length)
+    if (
+      update &&
+      !edit &&
+      s?.connected &&
+      !s.turn &&
+      !s.pending &&
+      !busy &&
+      !section &&
+      !draft &&
+      !attachments.length
+    )
       update()
-  }, [update, s, busy, section, draft, attachments])
-  const stop = !!s?.turn && !hasDraft
+  }, [update, edit, s, busy, section, draft, attachments])
+  const stop = !edit && !!s?.turn && !hasDraft
   const enabled =
     online &&
     !connecting &&
     s?.connected &&
     !s.pending &&
+    (!edit || (!stale && s.idle && !s.turn && !s.readOnly)) &&
     !busy &&
     (stop ? s.canStop : hasDraft && (s.idle || (!!s.turn && s.features.includes("steer"))))
   async function attach(files: File[]) {
@@ -156,18 +173,32 @@ export function Composer({
     }
   }
   async function submit() {
-    if (!enabled || !s) return
+    if (!enabled || !s || store.read().busy) return
     store.update({ busy: true })
     try {
       if (stop) await call("stop", { key: s.turn })
       else {
         if (phone) input.current?.blur()
         const images = attachments.filter((f) => f.image).map((f) => f.data)
-        const files = attachments.filter((f) => !f.image).map(({ name, data }) => ({ name, data }))
+        const files = attachments.filter((f) => !f.image && !f.path).map(({ name, data }) => ({ name, data }))
         if (files.length && !s.features.includes("files")) return error("This server only supports images")
+        if (edit && !edit.reverted) {
+          const result = await call("edit", {
+            key: edit.key,
+            revision: edit.revision,
+            value: draft,
+            images,
+            files,
+            keys: attachments.flatMap((file) => (file.path ? [file.path] : [])),
+          })
+          if (result.accepted) store.finishEdit()
+          else if (result.rolledBack) store.retryAfterRevert()
+          return
+        }
         const result = await call("send", { value: draft, images, files })
         if (result.section) setSection(result.section)
         if (result.section || result.accepted) {
+          if (edit) return store.finishEdit()
           const current = store.read().draft
           store.update({ draft: current === draft ? "" : current, attachments: [] })
         }
@@ -225,6 +256,20 @@ export function Composer({
       )}
       {s?.refreshFailed && <small>Couldn’t refresh saved messages. Retrying…</small>}
       {s?.notice && <div className="issue">{s.notice}</div>}
+      {edit && (
+        <div className="issue" role="status">
+          <span>
+            {edit.reverted
+              ? "Later messages were removed. Send again to retry the replacement."
+              : stale
+                ? "Chat changed. Copy your edit, then cancel and try again."
+                : "Sending replaces this message and everything after it. File changes remain."}
+          </span>
+          <button disabled={busy} aria-label="Cancel edit" onClick={() => store.finishEdit()}>
+            Cancel
+          </button>
+        </div>
+      )}
       {phone && !s?.readOnly ? (
         <div className="composer-meta">
           {workspace}
@@ -251,7 +296,7 @@ export function Composer({
                 </div>
               )}
               {draft && <textarea className="message" aria-label="Unsent draft" readOnly value={draft} />}
-              <DiscardDraft store={store} busy={busy} />
+              {!edit && <DiscardDraft store={store} busy={busy} />}
             </div>
           )}
         </>
@@ -306,6 +351,7 @@ export function Composer({
           )}
           <textarea
             ref={input}
+            readOnly={!!edit && busy}
             autoFocus={autoFocus}
             rows={1}
             className="message"
@@ -365,7 +411,7 @@ export function Composer({
             <button
               className="submit icon"
               disabled={!enabled}
-              aria-label={stop ? "Stop" : s?.turn ? "Send follow-up" : "Send"}
+              aria-label={stop ? "Stop" : !edit && s?.turn ? "Send follow-up" : "Send"}
               onClick={submit}
             >
               {busy || s?.pending ? (

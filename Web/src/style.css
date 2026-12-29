@@ -475,7 +475,15 @@ article.user {
   margin-top: 7px;
   color: var(--muted);
 }
+.user .time .icon {
+  margin-block: -6px;
+  margin-left: 4px;
+}
+.user .time .icon svg {
+  width: 15px;
+}
 .user .time {
+  align-items: center;
   justify-content: flex-end;
   margin-right: 10px;
 }
