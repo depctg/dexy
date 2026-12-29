@@ -34,6 +34,9 @@ test("Run group keeps earlier timestamps when the final action takes over", asyn
                 commands: [],
               },
               rows: [
+                { ...row, id: "early", turn: "prev", actionDuration: 20 },
+                { ...row, id: "overlap", turn: "prev", actionDuration: 8 },
+                { ...row, id: "late", turn: "prev", actionStart: start - 2, actionEnd: start },
                 { ...row, id: "one", actionEnd: start - 10 },
                 {
                   ...row,
@@ -46,7 +49,7 @@ test("Run group keeps earlier timestamps when the final action takes over", asyn
                   id: "three",
                   actionStart: start - 2,
                   actionRunning: running,
-                  actionEnd: running ? undefined : start + 4,
+                  actionEnd: running ? undefined : start + 3.9999998,
                 },
               ],
             }),
@@ -58,7 +61,9 @@ test("Run group keeps earlier timestamps when the final action takes over", asyn
     })
   })
   await page.goto("/")
-  const timer = page.locator("article[data-action-group] > details > summary .run-status")
+  const timers = page.locator("article[data-action-group] > details > summary .run-status")
+  await expect(timers.first()).toHaveText("20s")
+  const timer = timers.last()
   await expect(timer).toHaveText("10s")
   await page.clock.fastForward(4000)
   finish!()

@@ -38,6 +38,7 @@ struct ActionSummary: Equatable {
     let id: String
     let turn: String?
     let start, end: Date?
+    let duration: TimeInterval?
     let running: Bool
     private var count = 1
     private var agentIDs: [String] = []
@@ -68,6 +69,7 @@ struct ActionSummary: Equatable {
         turn = entry.turnID
         start = entry.actionStart
         end = entry.actionEnd
+        duration = entry.actionDuration
         running = entry.actionRunning
     }
 
@@ -80,6 +82,7 @@ struct ActionSummary: Equatable {
         if let turn { result["turn"] = turn }
         if let start { result["actionStart"] = start.timeIntervalSince1970 }
         if let end { result["actionEnd"] = end.timeIntervalSince1970 }
+        if let duration { result["actionDuration"] = duration }
         if running { result["actionRunning"] = true }
         return result
     }
@@ -148,6 +151,7 @@ extension TranscriptEntry {
         if let turnID { result["turn"] = turnID }
         if let actionStart { result["actionStart"] = actionStart.timeIntervalSince1970 }
         if let actionEnd { result["actionEnd"] = actionEnd.timeIntervalSince1970 }
+        if let actionDuration { result["actionDuration"] = actionDuration }
         if actionRunning { result["actionRunning"] = true }
         return result
     }
