@@ -9,7 +9,7 @@ import {
   storedReading,
   type Reading,
 } from "./readingCache"
-import { hasHistoryGap } from "./transcriptPreview"
+import { hasHistoryGap, needsResponse } from "./transcriptPreview"
 import { rowContaining, type Row, type Session, type Update } from "./types"
 
 type StatePacket = Extract<Update, { event: "state" }>
@@ -162,6 +162,8 @@ export function useTranscript(
     }
   }, [])
 
+  // Never strand a live request behind a stalled history page or bookmark.
+  const prompt = !!preview && rows.some((row) => needsResponse(row.message))
   // Keep the preview inert until a live prepend bridges the gap or
   // automatic paging finishes, whichever comes first.
   const waitingForHistory = !!(
@@ -174,7 +176,9 @@ export function useTranscript(
   // The host acknowledges each page after publishing its live splice.
   useEffect(() => {
     const client = connection.current
-    if (!preview || !client || !ready || !session?.connected || waitingForHistory) return
+    if (!preview || !client || !ready || !session?.connected) return
+    if (prompt) return setPreview(undefined)
+    if (waitingForHistory) return
     const boundary = preview.first ?? preview.rows[0]?.id
     let cancelled = false
     const current = () => !cancelled && connection.current === client && revision.current === epoch
@@ -203,7 +207,7 @@ export function useTranscript(
     return () => {
       cancelled = true
     }
-  }, [connection, preview, ready, session?.connected, waitingForHistory, thread, epoch, onError])
+  }, [connection, preview, ready, session?.connected, prompt, waitingForHistory, thread, epoch, onError])
 
   return { transcript, session, rows, shown, reading }
 }

@@ -92,7 +92,7 @@ test("cached messages stay in place as history and composer controls arrive", as
 }) => {
   if (isMobile)
     await page.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true }))
-  const chats = ["Editable", "Read only", "Archived", "Running"]
+  const chats = ["Editable", "Read only", "Archived", "Running", "Approval", "Question"]
   let backfill!: () => void
   let hold = false
   let resume: (() => void) | undefined
@@ -106,7 +106,7 @@ test("cached messages stay in place as history and composer controls arrive", as
       if (op !== "open" || !thread) return reply()
       // Short chat: the Edit buttons appear beside a timestamp and in an empty
       // time row. Long chats: the read-only footer changes the space at the end.
-      const running = thread === "Running"
+      const running = thread === "Running" || thread === "Approval" || thread === "Question"
       const readOnly = thread === "Read only" || thread === "Archived"
       const messages = Array.from({ length: thread === "Editable" ? 4 : 20 }, (_, i) => ({
         turn: running ? "active" : undefined,
@@ -128,6 +128,17 @@ test("cached messages stay in place as history and composer controls arrive", as
             })),
           ]
         : messages
+      const latest = thread === "Approval"
+        ? { kind: "approval", id: "confirm", title: "Allow action?", choices: ["approve"] }
+        : thread === "Question"
+          ? {
+              kind: "group",
+              items: [
+                { kind: "text", text: "Before continuing" },
+                { kind: "input", id: "ask", questions: [{ id: "q", question: "Which?", options: [] }] },
+              ],
+            }
+          : { kind: "lazyAction", count: 1 }
       const publish = (connecting: boolean, gap = false) =>
         ws.send(
           JSON.stringify({
@@ -139,7 +150,7 @@ test("cached messages stay in place as history and composer controls arrive", as
             rows: connecting
               ? []
               : gap
-                ? [{ id: "next", turn: "active", message: { kind: "lazyAction", count: 1 } }]
+                ? [{ id: "next", turn: "active", message: latest }]
                 : rows,
             state: {
               id: thread,
@@ -188,6 +199,13 @@ test("cached messages stay in place as history and composer controls arrive", as
         const cached = await last.elementHandle()
         const top = await last.evaluate((el) => el.getBoundingClientRect().top)
         resume!()
+        // A live request must be actionable even if no further pages arrive.
+        if (title === "Approval" || title === "Question") {
+          await expect(page.locator(".transcript[inert]")).toHaveCount(0)
+          if (title === "Question") await page.getByPlaceholder("Your answer").fill("Yes")
+          await expect(page.getByRole("button", { name: title === "Approval" ? "Approve" : "Submit" })).toBeEnabled()
+          continue
+        }
         if (title === "Running") {
           // The first page consists entirely of newer actions. Don't drop
           // the visible chat while the server fetches the missing history.

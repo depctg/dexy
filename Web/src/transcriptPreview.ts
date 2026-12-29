@@ -214,6 +214,12 @@ function stoppedRow(row: Row): Row {
   return row.actionRunning || message !== row.message ? { ...row, actionRunning: false, message } : row
 }
 
+export function needsResponse(message: Message): boolean {
+  if (message.kind === "group") return message.items.some(needsResponse)
+  if (message.kind === "activities") return message.rows.some((row) => needsResponse(row.message))
+  return (message.kind === "approval" || message.kind === "input") && !message.resolution
+}
+
 function overlap(cached: Row[], first: Row | undefined) {
   return first ? cached.findIndex((row) => row.id === first.id && row.turn === first.turn) : -1
 }
