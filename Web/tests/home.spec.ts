@@ -41,6 +41,7 @@ test("Home merges independent server lists and routes identical chat IDs to thei
       requests.push([server, op, thread].join("/"))
       if (op === "rename" && server === "Studio") studioTitle = value
       if (op === "open") {
+        if (value) requests.push(server + "/directory/" + value)
         active = ws
         ws.send(
           JSON.stringify({
@@ -128,7 +129,23 @@ test("Home merges independent server lists and routes identical chat IDs to thei
   await sidebar()
   await button("Projects").click()
   await expect(page.locator(".option strong")).toHaveText(["Studio · /project", "Workspace · /project"])
+  await page.locator(".option").filter({ hasText: "Studio · /project" }).getByText("Pin").click()
   await button("Close").click()
+  const project = button("Studio · project")
+  const create = button("New chat in /project on Studio")
+  await expect(project).toBeVisible()
+  if (isMobile) await expect(create).toHaveCount(0)
+  else {
+    await page.mouse.move(600, 100)
+    await expect(create).toHaveCSS("opacity", "0")
+    await project.hover()
+    await expect(create).toHaveCSS("opacity", "1")
+    await project.focus()
+    await page.mouse.move(600, 100)
+    await page.keyboard.press("Tab")
+    await expect(create).toBeFocused()
+    await expect(create).toHaveCSS("opacity", "1")
+  }
   await button("Archives").click()
   await expect(page.locator("dialog .thread")).toHaveCount(2)
   await button("Close").click()
@@ -137,6 +154,18 @@ test("Home merges independent server lists and routes identical chat IDs to thei
   await button("Workspace").click()
   await expect(page.locator(".top .title")).toHaveText("Workspace")
   await expect(draft).toHaveValue("")
+  if (!isMobile) {
+    await project.hover()
+    await create.click()
+    await expect
+      .poll(() => requests.filter((r) => r.includes("/directory/")))
+      .toEqual(["Studio/directory//project"])
+    await expect(page.locator(".top .title")).toHaveText("Studio")
+    await project.click()
+    await button("Unpin").click()
+    await button("Close").click()
+    await expect(project).toHaveCount(0)
+  }
   offline = false
   await sidebar()
   await expect(menu).toContainText("3 of 3 online")

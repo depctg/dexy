@@ -23,7 +23,7 @@ Select **Home** in the server list to combine chats from all reachable servers, 
 
 **Projects** groups chats by server and current working directory. Changing the working directory in Session settings or with `/cd` moves the chat to its new group. Reopen Projects to pick up directory changes made outside Roxy.
 
-Switching to Home keeps your open chat and draft on their current server. The chat header shows that server. Choose **New chat** to pick a destination, or start a chat from a project to use its server and directory.
+Switching to Home keeps your open chat and draft on their current server. The chat header shows that server. Choose **New chat** to pick a destination, or start a chat from a project to use its server and directory. On desktop, hover over a pinned project or tab to its pencil icon to start a chat there.
 
 For one server, set `DEXY_NAME` and `DEXY_ENDPOINT` if the defaults of `Local` and `ws://127.0.0.1:4500` do not apply. Optional upstream credentials come from `DEXY_BEARER`, `DEXY_ACCESS_ID` and `DEXY_ACCESS_SECRET`.
 
