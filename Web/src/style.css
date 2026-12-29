@@ -455,7 +455,7 @@ main,
 }
 /* The desktop status strip uses the gap above the composer so that
    removing Connecting doesn't move the messages at the bottom. */
-:root:not([data-compact]) .chat:has(> footer > .work) .transcript {
+:root:not([data-compact]) .chat:has(> footer:not([data-read-only]) > .work) .transcript {
   padding-bottom: calc(46px - 39px);
 }
 article {
@@ -788,6 +788,11 @@ fieldset {
 }
 footer {
   padding-bottom: 24px;
+}
+.pending-read-only {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 footer.empty {
   margin-bottom: auto;

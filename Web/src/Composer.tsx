@@ -25,6 +25,7 @@ import { Dialog, Icon, Placeholder, Timer } from "./ui"
 import { Working, WorkingIcon } from "./ActivityProgress"
 import { Actions } from "./actions"
 import { SessionDialog, SessionTools } from "./SessionSettings"
+import type { Reading } from "./readingCache"
 import { Draft, type Attachment } from "./drafts"
 
 const byteLimit = 6 * 1024 * 1024
@@ -94,6 +95,7 @@ function DiscardDraft({ store, busy }: { store: Draft; busy: boolean }) {
 export function Composer({
   ref,
   initialDraft,
+  reading,
   autoFocus,
   hidden,
   phone,
@@ -107,6 +109,7 @@ export function Composer({
 }: {
   ref?: RefObject<Draft | null>
   initialDraft?: Draft
+  reading?: Reading
   autoFocus?: boolean
   hidden?: boolean
   update?: () => void
@@ -243,8 +246,23 @@ export function Composer({
     !phone && empty && s && !s.readOnly && <Placeholder className="work" />
   )
   if (hidden) return null
+  // The read-only footer can include a wrapped notice or just a single
+  // button. Restore its space without caching the notice or any permissions.
+  if (connecting && reading?.readOnlyHeight)
+    return (
+      <footer className="column" style={{ height: reading.readOnlyHeight }}>
+        <div className="pill pending-read-only" role="status">
+          <Working>Connecting…</Working>
+        </div>
+      </footer>
+    )
   return (
     <footer
+      ref={(node) => {
+        if (reading && s?.readOnly && !connecting)
+          reading.measureReadOnly = node ? () => node.getBoundingClientRect().height : undefined
+      }}
+      data-read-only={s?.readOnly || undefined}
       className={"column " + (empty ? "empty" : "")}
       onMouseDown={(event) => {
         // Dismissing the keyboard on press can move a control before the tap completes.

@@ -18,6 +18,8 @@ export type Reading = {
   context?: TurnContext
   prefix?: Row[]
   firstVisible?: () => string | undefined
+  readOnlyHeight?: number
+  measureReadOnly?: () => number
   previewEarlier?: boolean
   save: (position?: Position) => void
   saveLatest: () => void
@@ -187,15 +189,20 @@ export function readingFor(
   const visible = prefix ? prefix.concat(rows) : rows
   const recovered = session?.turnContext ?? cached?.context
   const context = restoring || earlier ? missingContext(visible, recovered) : undefined
+  function saveSnapshot(snapshot?: Snapshot, position?: Bookmark) {
+    if (snapshot) snapshot.readOnlyHeight = reading.measureReadOnly?.()
+    save(key, snapshot, position)
+  }
   function saveTail() {
     if (rows.length && !deleted.has(key))
-      save(key, recentSnapshot(visible, earlier, recovered, reading.firstVisible?.()))
+      saveSnapshot(recentSnapshot(visible, earlier, recovered, reading.firstVisible?.()))
   }
   const reading: Reading = {
     key,
     restoring,
     prefix,
     previewEarlier: restoring && earlier,
+    readOnlyHeight: restoring ? cached?.readOnlyHeight : undefined,
     context,
     get position() {
       return mark?.position
@@ -225,7 +232,7 @@ export function readingFor(
       }
       if (!rows.length) return
       mark = { first: visible[0].id, position }
-      save(key, bookmarkedSnapshot(visible, earlier, context), mark)
+      saveSnapshot(bookmarkedSnapshot(visible, earlier, context), mark)
     },
   }
   return reading

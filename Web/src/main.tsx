@@ -814,6 +814,7 @@ function App() {
                 phone={phone}
                 key={"draft" + generation}
                 s={mainSession}
+                reading={progress}
                 picker={picker}
                 connecting={waitingForSession || creating === "fresh"}
                 online={ready}

@@ -7,6 +7,7 @@ export type Snapshot = {
   first?: string
   context?: TurnContext
   earlier?: boolean
+  readOnlyHeight?: number
 }
 
 const recentBudget = 2 * 1024 * 1024
@@ -188,6 +189,7 @@ export function unchanged(previous: Snapshot | undefined, next: Snapshot | undef
   if (!previous || !next) return previous === next
   return (
     previous.first === next.first &&
+    previous.readOnlyHeight === next.readOnlyHeight &&
     previous.earlier === next.earlier &&
     previous.context?.turn === next.context?.turn &&
     previous.context?.prompt === next.context?.prompt &&
@@ -212,12 +214,23 @@ function stoppedRow(row: Row): Row {
   return row.actionRunning || message !== row.message ? { ...row, actionRunning: false, message } : row
 }
 
+function overlap(cached: Row[], first: Row | undefined) {
+  return first ? cached.findIndex((row) => row.id === first.id && row.turn === first.turn) : -1
+}
+
+// A page of new actions may have no rows in common with the cached turn.
+// A new prompt or a different turn is authoritative even without overlap.
+export function hasHistoryGap(cached: Row[], rows: Row[], turn?: string) {
+  if (!turn || cached.at(-1)?.turn !== turn) return false
+  return !rows.some((row) => row.role === "user") && overlap(cached, rows[0]) < 0
+}
+
 // The first live page can be just a few actions. Keep the older cached
 // rows read-only until a live page actually reaches them. Automatic paging
 // can stop when a new turn arrives, even with older history outstanding.
 export function cachedPrefix(rows: Row[], cached?: Snapshot, activeTurn?: string) {
   if (!cached || !rows.length) return
-  const start = cached.rows.findIndex((row) => row.id === rows[0].id && row.turn === rows[0].turn)
+  const start = overlap(cached.rows, rows[0])
   if (start <= 0) return
   const live = new Set(rows.map((row) => row.id))
   return cached.rows
