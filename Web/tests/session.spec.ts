@@ -670,6 +670,7 @@ test("editing an earlier message cancels safely or replaces the rest of the save
   const replies = p.locator("article.final")
   async function reopen() {
     await p.reload()
+    await expect(button(p, "Add files")).toBeEnabled()
     if (isMobile) await button(p, "Open sidebar").click()
     await p.locator("nav .thread").filter({ hasText: first }).locator("button").first().click()
     // Wait for live history, since a cached preview may still show the old turn.
@@ -713,6 +714,24 @@ test("editing an earlier message cancels safely or replaces the rest of the save
   await expectReplacement()
 })
 
+test("reconnecting preserves the edit but blocks an outdated rollback", async ({ page: p, isMobile }) => {
+  const input = p.getByLabel("Message", { exact: true })
+  await send(p, "Original prompt")
+  await expect(p.locator(".final")).toBeVisible()
+  if (isMobile) await p.locator("article.user button.plain").tap()
+  await button(p, "Edit message").click()
+  await input.fill("Pending edit")
+  await settings(p)
+  await p.getByRole("button", { name: /^Reconnect\b/ }).click()
+  if (isMobile) await button(p, "Close sidebar").click()
+  await expect(p.getByText(/Chat changed/)).toBeVisible()
+  await expect(button(p, "Send")).toBeDisabled()
+  await expect(input).toHaveValue("Pending edit")
+  await button(p, "Cancel edit").click()
+  await expect(input).toHaveValue("")
+  await expect(p.locator("article.user")).toContainText("Original prompt")
+})
+
 test("editing the first message keeps its uploaded file and image", async ({ page: p }) => {
   const binary = { name: "attachment-fixture.bin", mimeType: "", buffer: Buffer.from([0, 255, 128, 88]) }
   const picker = p.locator("input[type=file]")
@@ -738,6 +757,7 @@ test("history, search, archive and confirmed deletion", async ({ page: p, isMobi
   await send(p, title)
   await expect(p.locator(".final")).toBeVisible()
   await p.reload()
+  await expect(button(p, "Add files")).toBeEnabled()
   if (isMobile) await button(p, "Open sidebar").click()
   await button(p, "Search chats").click()
   await p.getByPlaceholder("Search chats and directories").fill(title)

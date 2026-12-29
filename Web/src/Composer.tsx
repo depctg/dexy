@@ -155,7 +155,7 @@ export function Composer({
     !connecting &&
     s?.connected &&
     !s.pending &&
-    (!edit || (!stale && s.idle && !s.turn && !s.readOnly)) &&
+    (!edit || (!stale && s.idle && !s.turn && !s.readOnly && !s.loadingEarlier)) &&
     !busy &&
     (stop ? s.canStop : hasDraft && (s.idle || (!!s.turn && s.features.includes("steer"))))
   async function attach(files: File[]) {
