@@ -717,6 +717,12 @@ fieldset {
   display: flex;
   margin: 0 auto 15px;
 }
+.earlier {
+  position: relative;
+}
+.earlier .spin {
+  position: absolute;
+}
 .jump {
   height: 0;
   position: relative;

@@ -17,6 +17,7 @@ export type Reading = {
   readonly position?: Position
   context?: TurnContext
   prefix?: Row[]
+  firstVisible?: () => string | undefined
   previewEarlier?: boolean
   save: (position?: Position) => void
   saveLatest: () => void
@@ -187,9 +188,10 @@ export function readingFor(
   const recovered = session?.turnContext ?? cached?.context
   const context = restoring || earlier ? missingContext(visible, recovered) : undefined
   function saveTail() {
-    if (rows.length && !deleted.has(key)) save(key, recentSnapshot(visible, earlier, recovered))
+    if (rows.length && !deleted.has(key))
+      save(key, recentSnapshot(visible, earlier, recovered, reading.firstVisible?.()))
   }
-  return {
+  const reading: Reading = {
     key,
     restoring,
     prefix,
@@ -226,4 +228,5 @@ export function readingFor(
       save(key, bookmarkedSnapshot(visible, earlier, context), mark)
     },
   }
+  return reading
 }

@@ -46,7 +46,7 @@ import {
   type FileRef,
 } from "./types"
 import { Popover } from "./Popover"
-import { Icon, Timer } from "./ui"
+import { Icon, Placeholder, Timer } from "./ui"
 
 import {
   ActionLabel, FoldActions, groupActions, isAction, ExpandedActions, useActionDetails, useFoldActions,
@@ -648,9 +648,13 @@ function ReplyActions({ row, phone }: { row: Row; phone: boolean }) {
   )
 }
 
-function EditMessage({ row }: { row: Row }) {
+function EditMessage({ row, cached }: { row: Row; cached?: boolean }) {
   const { edit } = useContext(Actions)
-  return edit ? <Icon label="Edit message" icon={Pencil} action={() => edit(row)} /> : null
+  return edit && !cached ? (
+    <Icon label="Edit message" icon={Pencil} action={() => edit(row)} />
+  ) : (
+    <Placeholder className="icon" />
+  )
 }
 
 const Entry = memo(function Entry({
@@ -690,7 +694,7 @@ const Entry = memo(function Entry({
         <div className="time">
           {row.duration != null && "Worked for " + duration(row.duration) + "  "}
           {row.time && clock(row.time)}
-          {row.role === "user" && row.editable && !cached && <EditMessage row={row} />}
+          {row.role === "user" && row.editable && <EditMessage row={row} cached={cached} />}
         </div>
       )}
     </article>
@@ -807,6 +811,18 @@ export function Transcript({
       if (position) progress.save(position)
     }
   }
+  // Only measure the visible range when a tail snapshot is actually saved.
+  useLayoutEffect(() => {
+    if (!progress) return
+    progress.firstVisible = () => {
+      const el = ref.current
+      if (el?.clientHeight)
+        return firstVisible(el.firstElementChild!.children, el.getBoundingClientRect().top)?.dataset.rowId
+    }
+    return () => {
+      progress.firstVisible = undefined
+    }
+  }, [progress])
   // Position both the cached transcript and the reconciled server transcript.
   // A user can keep scrolling between the two, so read the latest position.
   useLayoutEffect(() => {
@@ -924,6 +940,7 @@ export function Transcript({
     observer.observe(el.firstElementChild!)
     return () => observer.disconnect()
   }, [])
+  const paging = loading && !prefix.length
   return (
     <>
       {search && (
@@ -965,7 +982,8 @@ export function Transcript({
                 call("earlier").catch((e) => error(e.message))
               }}
             >
-              {loading && !prefix.length ? <WorkingIcon label="Loading earlier messages" /> : "Load earlier messages"}
+              <span className={paging ? "placeholder" : undefined}>Load earlier messages</span>
+              {paging && <WorkingIcon label="Loading earlier messages" />}
             </button>
           )}
           {progress?.context && (

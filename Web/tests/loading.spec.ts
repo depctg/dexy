@@ -93,6 +93,7 @@ test("cached messages stay in place as history and composer controls arrive", as
   if (isMobile)
     await page.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true }))
   const chats = ["Editable", "Read only", "Archived", "Running"]
+  let backfill!: () => void
   let hold = false
   let resume: (() => void) | undefined
   await page.routeWebSocket("**/ws", (ws) => {
@@ -127,7 +128,7 @@ test("cached messages stay in place as history and composer controls arrive", as
             })),
           ]
         : messages
-      const publish = (connecting: boolean) =>
+      const publish = (connecting: boolean, gap = false) =>
         ws.send(
           JSON.stringify({
             event: "state",
@@ -135,7 +136,9 @@ test("cached messages stay in place as history and composer controls arrive", as
             reset: connecting,
             at: 0,
             remove: 0,
-            rows: connecting ? [] : rows,
+            rows: connecting ? [] : gap
+              ? [{ id: "next", turn: "active", message: { kind: "lazyAction", count: 1 } }]
+              : rows,
             state: {
               id: thread,
               title: thread,
@@ -144,6 +147,9 @@ test("cached messages stay in place as history and composer controls arrive", as
               connecting,
               connected: !connecting,
               idle: !connecting && !running,
+              earlier: gap,
+              loadingRecent: gap,
+              loadingEarlier: gap,
               ...(!connecting && {
                 turn: running ? "active" : undefined,
                 editRevision: "rev",
@@ -156,7 +162,8 @@ test("cached messages stay in place as history and composer controls arrive", as
         )
       publish(true)
       const deliver = () => {
-        publish(false)
+        publish(false, running && hold)
+        backfill = () => publish(false)
         reply()
       }
       if (hold) resume = deliver
@@ -179,6 +186,15 @@ test("cached messages stay in place as history and composer controls arrive", as
         const cached = await last.elementHandle()
         const top = await last.evaluate((el) => el.getBoundingClientRect().top)
         resume!()
+        if (title === "Running") {
+          // The first page consists entirely of newer actions. Don't drop
+          // the visible chat while the server fetches the missing history.
+          await expect(page.locator("footer")).toContainText("Working")
+          await expect(page.locator(".transcript[inert]")).toBeVisible()
+          expect(await cached!.evaluate((el) => el.isConnected)).toBe(true)
+          backfill()
+          await expect(page.locator(".transcript")).toContainText("Run 29 actions")
+        }
         await expect(page.locator(".transcript[inert]")).toHaveCount(0)
         expect(await cached!.evaluate((el) => el.isConnected)).toBe(true)
         const live = await last.evaluate((el) => el.getBoundingClientRect().top)

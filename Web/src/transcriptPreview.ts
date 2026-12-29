@@ -142,10 +142,18 @@ export function bookmarkedSnapshot(
 
 // At the bottom, prefer a small recent conversation over a fixed row count.
 // A single folded activity may contain hundreds of individual actions.
-export function recentSnapshot(rows: Row[], earlier: boolean, recovered?: TurnContext): Snapshot | undefined {
+export function recentSnapshot(
+  rows: Row[],
+  earlier: boolean,
+  recovered?: TurnContext,
+  firstVisible?: string,
+): Snapshot | undefined {
   const context = turnContext(rows, recovered)
   let bytes = 1 + (context ? byteLength(context) : 0)
   const tail: Row[] = []
+  // A folded conversation can fit many messages in one viewport. Cutting
+  // through it leaves a gap at the bottom until older live pages arrive.
+  let covered = !firstVisible
   let prompts = 0
   let messages = 0
   for (let i = rows.length - 1; i >= 0 && tail.length < 2500; i--) {
@@ -156,7 +164,8 @@ export function recentSnapshot(rows: Row[], earlier: boolean, recovered?: TurnCo
     bytes = next
     if (row.role === "user") prompts++
     if (row.role) messages++
-    if (tail.length >= 32 && prompts && (messages >= 6 || (prompts >= 2 && messages > prompts))) break
+    covered ||= row.id === firstVisible
+    if (covered && tail.length >= 32 && prompts && (messages >= 6 || (prompts >= 2 && messages > prompts))) break
   }
   if (!tail.length && context) {
     // A large message or attachment can exceed the whole preview budget.
