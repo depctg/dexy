@@ -4,6 +4,87 @@ import Foundation
 // The web contract ends at plugin output. No transport frames or native request IDs.
 typealias Object = [String: Any]
 
+// Keep details on the live session. Opted-in browsers group the smaller rows
+// by turn and ask to reveal just the IDs in an open disclosure.
+struct ActionVisibility {
+    var enabled = false
+    var all = false
+    var opened: Set<String> = []
+
+    func matches(_ old: TranscriptEntry, _ new: TranscriptEntry, previous: Self?) -> Bool {
+        guard old.id == new.id else { return false }
+        if let previous {
+            // A disclosure can change without any change to the underlying transcript.
+            if case let .turnActivities(lhs) = old.message, case let .turnActivities(rhs) = new.message {
+                return lhs.elementsEqual(rhs) { matches($0, $1, previous: previous) }
+            }
+            if let summary = previous.summary(old) { return summary == self.summary(new) }
+            return summary(new) == nil && old == new
+        }
+        if old == new { return true }
+        guard let before = summary(old) else { return false }
+        return before == summary(new)
+    }
+
+    func summary(_ entry: TranscriptEntry) -> ActionSummary? {
+        guard enabled, !all, !opened.contains(entry.id) else { return nil }
+        return ActionSummary(entry)
+    }
+}
+
+// Compare the same compact representation that goes over the wire. Output
+// deltas to collapsed commands must not invalidate an otherwise unchanged row.
+struct ActionSummary: Equatable {
+    let id: String
+    let turn: String?
+    let start, end: Date?
+    let running: Bool
+    private var count = 1
+    private var agentIDs: [String] = []
+    private var paths: [String] = []
+    private var files: [[String: String]] = []
+
+    init?(_ entry: TranscriptEntry) {
+        guard entry.role == nil, !entry.endsTurn, entry.interruption == nil else { return nil }
+        switch entry.message {
+        case .run, .plan: break
+        case let .web(actions): count = max(1, actions.count)
+        case let .fileEdits(batches):
+            count = max(1, batches.count)
+            for batch in batches {
+                for change in batch.changes where change.kind != .delete {
+                    paths.append(change.destination ?? change.path)
+                }
+            }
+        case let .detail(detail) where detail.kind != .compression && detail.kind != .session:
+            agentIDs = detail.agents.map(\.id)
+            if case let .preview(file) = detail.output,
+               case let .remote(path, _, ext) = file.source {
+                files.append(["title": file.title, "path": path, "ext": ext])
+            }
+        default: return nil
+        }
+        id = entry.id
+        turn = entry.turnID
+        start = entry.actionStart
+        end = entry.actionEnd
+        running = entry.actionRunning
+    }
+
+    var web: Object {
+        var message: Object = ["kind": "lazyAction", "count": count]
+        if !agentIDs.isEmpty { message["agentIDs"] = agentIDs }
+        if !paths.isEmpty { message["paths"] = paths }
+        if !files.isEmpty { message["files"] = files }
+        var result: Object = ["id": id, "message": message, "final": false]
+        if let turn { result["turn"] = turn }
+        if let start { result["actionStart"] = start.timeIntervalSince1970 }
+        if let end { result["actionEnd"] = end.timeIntervalSince1970 }
+        if running { result["actionRunning"] = true }
+        return result
+    }
+}
+
 extension Duration {
     var secondsValue: Double {
         Double(components.seconds) + Double(components.attoseconds) / 1e18
@@ -34,7 +115,8 @@ extension TranscriptEntry {
         return attachments <= 3 ? parts : nil
     }
 
-    func web(lazyOutput: Bool, lazyToolOutput: Bool = false) -> Object {
+    func web(lazyOutput: Bool, lazyToolOutput: Bool = false, actions: ActionVisibility = .init()) -> Object {
+        if let summary = actions.summary(self) { return summary.web }
         let payload: Object
         switch message {
         case let .run(run) where lazyOutput && run.savedOutput != nil:
@@ -53,7 +135,7 @@ extension TranscriptEntry {
             }
             payload = compression
         case let .turnActivities(rows):
-            payload = ["kind": "activities", "rows": rows.map { $0.web(lazyOutput: lazyOutput, lazyToolOutput: lazyToolOutput) }]
+            payload = ["kind": "activities", "rows": rows.map { $0.web(lazyOutput: lazyOutput, lazyToolOutput: lazyToolOutput, actions: actions) }]
         default:
             payload = message.web
         }

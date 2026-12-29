@@ -11,6 +11,7 @@ private struct Action: Decodable {
     let thread, title, cursor, value, key, choice, forkSource, inherit: String?
     let archived, fold, temporary, home: Bool?
     let restore, lazyOutput, lazyToolOutput: Bool?
+    let lazyActions, all, open: Bool?
     let keys: [String]?
     let revision: UUID?
     let answers: [String: String]?
@@ -48,6 +49,7 @@ final class WebClient {
     private var lazyOutput = false
     private var lazyToolOutput = false
     private var fold = false
+    private var actions = ActionVisibility()
     private var view = 0
     private var rows: [TranscriptEntry] = []
     private var publication = 0
@@ -165,10 +167,19 @@ final class WebClient {
         sentContextTurn = nil
         preset = nil
         rows = []
+        actions.opened.removeAll()
     }
 
-    private func start(_ session: LiveSession, preset: UUID? = nil) {
+    private func start(_ session: LiveSession, preset: UUID? = nil, options: Action? = nil) {
         close()
+        if let options {
+            view = options.view ?? 0
+            fold = options.fold == true
+            lazyOutput = options.lazyOutput == true
+            lazyToolOutput = lazyOutput && options.lazyToolOutput == true
+            actions.enabled = options.lazyActions == true
+            actions.all = options.all == true
+        }
         self.preset = preset
         live = session
         store.register(session, for: generation)
@@ -192,7 +203,7 @@ final class WebClient {
 
     // Observe the same coalesced projection as SwiftUI. Send a contiguous splice,
     // retaining the unchanged prefix and suffix on both sides of the connection.
-    private func publish(_ token: UUID, reset: Bool = false) {
+    private func publish(_ token: UUID, reset: Bool = false, previous: ActionVisibility? = nil) {
         guard token == generation, let live else { return }
         publication &+= 1
         let current = publication
@@ -226,16 +237,31 @@ final class WebClient {
             sentContextTurn = earlier.turnID
             state["turnContext"] = ["turn": earlier.turnID, "prompt": earlier.prompt as Any, "update": earlier.update as Any]
         }
-        publishRows(visible, state: state, reset: reset)
+        if actions.enabled {
+            state["lazyActions"] = true
+            state["allActions"] = actions.all
+        }
+        publishRows(visible, state: state, reset: reset, previous: previous)
     }
 
-    private func publishRows(_ visible: [TranscriptEntry], state: Object, reset: Bool = false) {
+    private func publishRows(_ visible: [TranscriptEntry], state: Object, reset: Bool, previous: ActionVisibility?) {
         let shared = min(rows.count, visible.count)
         var first = 0
-        while first < shared, rows[first] == visible[first] { first += 1 }
+        while first < shared, actions.matches(rows[first], visible[first], previous: previous) { first += 1 }
         var tail = 0
-        while tail < shared - first, rows[rows.count - 1 - tail] == visible[visible.count - 1 - tail] { tail += 1 }
-        let inserted = visible[first..<(visible.count - tail)].map { $0.web(lazyOutput: lazyOutput, lazyToolOutput: lazyToolOutput) }
+        while tail < shared - first,
+              actions.matches(rows[rows.count - 1 - tail], visible[visible.count - 1 - tail], previous: previous) {
+            tail += 1
+        }
+        // A rollback or snapshot refresh may remove an open row before its
+        // disclosure closes. Subscriptions belong only to currently loaded IDs.
+        if !actions.opened.isEmpty, first + tail < rows.count, previous == nil,
+           rows.count != visible.count || rows[first].id != visible[first].id, let live {
+            actions.opened.formIntersection(live.entries.lazy.map(\.id))
+        }
+        let inserted = visible[first..<(visible.count - tail)].map {
+            $0.web(lazyOutput: lazyOutput, lazyToolOutput: lazyToolOutput, actions: actions)
+        }
         send(["event": "state", "view": view, "reset": reset, "state": state, "at": first, "remove": rows.count - first - tail, "rows": inserted])
         rows = visible
     }
@@ -276,6 +302,28 @@ final class WebClient {
     }
 
     private func handle(_ action: Action) async throws -> Object {
+        if action.op == "actions" {
+            guard actions.enabled, let live, let thread = live.sessionID, thread == action.thread,
+                  action.view == view, let open = action.open else { throw WebError.stale }
+            let previous = actions
+            if action.all == true {
+                actions.all = open
+            } else {
+                guard let keys = action.keys, (1...10_000).contains(keys.count) else { throw WebError.invalid }
+                if open {
+                    let requested = Set(keys)
+                    for entry in live.entries where requested.contains(entry.id) && ActionSummary(entry) != nil {
+                        actions.opened.insert(entry.id)
+                    }
+                } else {
+                    actions.opened.subtract(keys)
+                }
+            }
+            if actions.all != previous.all || (!actions.all && actions.opened != previous.opened) {
+                publish(generation, previous: previous)
+            }
+            return [:]
+        }
         if live?.observeOnly == true, !["preview", "close"].contains(action.op) {
             throw WebError.invalid
         }
@@ -324,17 +372,11 @@ final class WebClient {
             return try await fork(action)
         case "observe":
             guard let id = action.thread, !id.isEmpty else { throw WebError.invalid }
-            lazyOutput = action.lazyOutput == true
-            lazyToolOutput = lazyOutput && action.lazyToolOutput == true
-            start(LiveSession(target: store.server, threadID: id, title: "Subagent", archived: false, observeOnly: true))
+            start(LiveSession(target: store.server, threadID: id, title: "Subagent", archived: false, observeOnly: true), options: action)
         case "open":
-            view = action.view ?? 0
-            lazyOutput = action.lazyOutput == true
-            lazyToolOutput = lazyOutput && action.lazyToolOutput == true
-            fold = action.fold == true
             start(LiveSession(target: store.server, threadID: action.thread, title: action.title ?? "New chat",
                               archived: action.archived == true, directory: action.value,
-                              newChatOptions: store.newChatOptions))
+                              newChatOptions: store.newChatOptions), options: action)
         case "close": close()
         case "retry":
             guard let live, action.thread == live.sessionID else { throw WebError.stale }
@@ -349,7 +391,7 @@ final class WebClient {
     private func fresh(_ action: Action) async throws {
         let settings: BackendSessionSettings
         let token: UUID
-        guard let nextView = action.view, live?.observeOnly != true, live?.isTemporary != true else { throw WebError.invalid }
+        guard action.view != nil, live?.observeOnly != true, live?.isTemporary != true else { throw WebError.invalid }
         if action.op == "fresh" {
             guard let live, let id = action.thread, live.sessionID == id,
                   let current = live.freshSettings else { throw WebError.stale }
@@ -372,12 +414,8 @@ final class WebClient {
             // Keep the previous chat live through verification. Acknowledge the
             // switch before publishing the initial reset for the new view.
             send(["id": action.id, "result": ["id": child.id, "inherit": token.uuidString]])
-            view = nextView
-            fold = action.fold == true
-            lazyOutput = action.lazyOutput == true
-            lazyToolOutput = lazyOutput && action.lazyToolOutput == true
             start(LiveSession(target: store.server, threadID: nil, title: "New chat", archived: false,
-                              prepared: .init(backend: backend, session: child)), preset: token)
+                              prepared: .init(backend: backend, session: child)), preset: token, options: action)
         } catch {
             await backend.close()
             if case BackendConnectionError.invalidResponse = error { throw WebError.changedSettings }
@@ -404,10 +442,8 @@ final class WebClient {
                 guard status.workingDirectory == child.workingDirectory, status.access == child.access else {
                     throw WebError.changedWorkspace
                 }
-                view = action.view ?? 0
-                fold = action.fold == true
                 start(LiveSession(target: store.server, threadID: nil, title: "BTW", archived: false,
-                                  prepared: .init(backend: backend, session: child), isTemporary: true))
+                                  prepared: .init(backend: backend, session: child), isTemporary: true), options: action)
             } else {
                 await backend.close()
             }
@@ -423,10 +459,7 @@ final class WebClient {
         switch action.op {
         case "fold":
             fold = action.fold == true
-            let visible = live.webEntries(fold: fold)
-            send(["event": "state", "view": view, "state": live.web(forkSource: generation),
-                  "at": 0, "remove": rows.count, "rows": visible.map { $0.web(lazyOutput: lazyOutput, lazyToolOutput: lazyToolOutput) }])
-            rows = visible
+            publish(generation)
         case "edit":
             guard action.view == view, action.revision == live.editRevision, live.canEdit,
                   let thread = live.sessionID, let key = action.key,
