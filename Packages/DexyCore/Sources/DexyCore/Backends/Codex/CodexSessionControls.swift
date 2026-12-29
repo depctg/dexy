@@ -127,7 +127,32 @@ extension CodexBackend {
 }
 
 struct CodexPermissionID: Decodable { let id: String }
-struct CodexSandbox: Decodable { let type: String }
+struct CodexSandbox: Decodable, Equatable, Sendable {
+    let type: String
+    let networkAccess: NetworkPolicy?
+    let writableRoots: [String]?
+    let excludeTmpdirEnvVar: Bool?
+    let excludeSlashTmp: Bool?
+
+    // External sandboxes report a string instead of a boolean.
+    enum NetworkPolicy: Decodable, Equatable, Sendable {
+        case enabled(Bool), external(String)
+
+        init(from decoder: Decoder) throws {
+            let value = try decoder.singleValueContainer()
+            if let flag = try? value.decode(Bool.self) { self = .enabled(flag) }
+            else { self = .external(try value.decode(String.self)) }
+        }
+    }
+}
+
+struct CodexAccessPolicy: Equatable, Sendable {
+    let sandbox: CodexSandbox?
+    let approval: CodexApprovalPolicy?
+    let reviewer: String?
+    let roots: [String]?
+}
+
 struct CodexCollaborationMode: Decodable {
     let mode: String
 
@@ -140,25 +165,38 @@ struct CodexCollaborationMode: Decodable {
     }
 }
 
-struct CodexApprovalPolicy: Decodable {
-    let label: String?
+enum CodexApprovalPolicy: Codable, Sendable, Equatable {
+    case named(String)
+    case granular([String: [String: Bool]])
 
     init(from decoder: Decoder) throws {
-        if let policy = try? decoder.singleValueContainer().decode(String.self) {
-            label = switch policy {
-            case "untrusted": "Untrusted commands"
-            case "on-request": "On request"
-            case "on-failure": "On failure"
-            case "never": "Never"
-            default: policy
-            }
-        } else {
-            label = "Granular"
+        let container = try decoder.singleValueContainer()
+        if let policy = try? container.decode(String.self) { self = .named(policy) }
+        else { self = .granular(try container.decode([String: [String: Bool]].self)) }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .named(let value): try container.encode(value)
+        case .granular(let rules): try container.encode(rules)
+        }
+    }
+
+    var label: String {
+        guard case let .named(policy) = self else { return "Granular" }
+        return switch policy {
+        case "untrusted": "Untrusted commands"
+        case "on-request": "On request"
+        case "on-failure": "On failure"
+        case "never": "Never"
+        default: policy
         }
     }
 }
 
-func codexAccess(profile: CodexPermissionID?, sandbox: CodexSandbox?, approval: CodexApprovalPolicy?) -> BackendSessionAccess? {
+func codexAccess(profile: CodexPermissionID?, sandbox: CodexSandbox?, approval: CodexApprovalPolicy?,
+                 reviewer: String?, roots: [String]?) -> BackendSessionAccess? {
     guard profile != nil || sandbox != nil || approval != nil else { return nil }
     let mode = switch sandbox?.type {
     case "readOnly": "Read Only"
@@ -167,5 +205,7 @@ func codexAccess(profile: CodexPermissionID?, sandbox: CodexSandbox?, approval: 
     case "externalSandbox": "External Sandbox"
     default: sandbox?.type
     }
-    return .init(profileID: profile?.id, mode: mode, approvalPolicy: approval?.label)
+    var access = BackendSessionAccess(profileID: profile?.id, mode: mode, approvalPolicy: approval?.label)
+    access.codex = .init(sandbox: sandbox, approval: approval, reviewer: reviewer, roots: roots)
+    return access
 }
