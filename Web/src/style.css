@@ -322,7 +322,12 @@ main,
   display: none;
 }
 /* Leave room for the chat title even with the sidebar and file preview open. */
-@container conversation (min-width: 31rem) {
+@container conversation (28rem <= width < 31rem) {
+  :root:not([data-compact]) .chat-actions {
+    gap: 2px;
+  }
+}
+@container conversation (min-width: 28rem) {
   :root:not([data-compact]) .inline-actions {
     display: contents;
   }
