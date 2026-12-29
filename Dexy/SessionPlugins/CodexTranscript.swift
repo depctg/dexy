@@ -58,15 +58,32 @@ struct CodexTranscript: SessionPlugin {
         history.prepend(earlier)
     }
 
-    func savedSubagents(in messages: [BackendMessage]) -> [Subagent] {
-        messages.flatMap { frame -> [Subagent] in
+    func savedTurnPage(in messages: [BackendMessage]) -> EarlierTurn.Page {
+        var page = EarlierTurn.Page()
+        // History pages arrive in transcript order. Keep only the newest
+        // conversational text and never include tool output or image data.
+        for frame in messages {
             guard case .itemCompleted = frame.event,
                   let message = try? CodexMessage(frame: frame.payload),
-                  let item = message.params?["item"] as? [String: Any],
-                  item.string("type") == "subAgentActivity" || item.string("type") == "collabAgentToolCall",
-                  case let .detail(detail) = plugin.interpretActivity(item) else { return [] }
-            return detail.agents
+                  let item = message.params?["item"] as? [String: Any] else { continue }
+            switch item.string("type") {
+            case "subAgentActivity", "collabAgentToolCall":
+                if case let .detail(detail) = plugin.interpretActivity(item) {
+                    page.agents.append(contentsOf: detail.agents)
+                }
+            case "userMessage":
+                let body = plugin.interpret(message)
+                if case let .text(_, text) = body { page.prompt = text }
+                if case let .group(parts) = body {
+                    for case let .text(_, text) in parts { page.prompt = text; break }
+                }
+                page.update = nil
+            case "agentMessage":
+                if let text = item.string("text"), !text.isEmpty { page.update = text }
+            default: break
+            }
         }
+        return page
     }
 
     func earlierBoundary(in messages: [BackendMessage]) -> Int? {

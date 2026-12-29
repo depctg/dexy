@@ -136,7 +136,7 @@ extension LiveSession {
     func web(forkSource: UUID) -> Object {
         let source = canFork ? forkSource.uuidString : nil
         let info = displayStatus
-        let roster = Subagent.roster(in: entries, activeTurnID: activeTurnID, earlier: earlierAgents)
+        let roster = Subagent.roster(in: entries, activeTurnID: activeTurnID, earlier: earlierTurnInfo)
         let agents = roster.enumerated().map { index, agent -> Object in
             ["id": agent.id, "name": agent.name ?? "Subagent \(index + 1)", "status": agent.status.rawValue,
              "hasThread": agent.hasThread]

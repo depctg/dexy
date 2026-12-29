@@ -82,7 +82,7 @@ struct Subagent: Equatable, Sendable {
 
     // Reduce the reconciled transcript before folding. Replaying history or an
     // updated tool call must never add another copy of the same agent.
-    static func roster(in entries: [TranscriptEntry], activeTurnID: String?, earlier: EarlierAgents? = nil) -> [Subagent] {
+    static func roster(in entries: [TranscriptEntry], activeTurnID: String?, earlier: EarlierTurn? = nil) -> [Subagent] {
         var agents: [Subagent] = []
         var indices: [String: Int] = [:]
         func record(_ updates: [Subagent], active: Bool) {

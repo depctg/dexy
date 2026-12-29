@@ -75,21 +75,25 @@ struct CodexAgentActivityTests {
             try frame(#"{"id":"reply-\#(index)","type":"agentMessage","text":"Update"}"#)
         }
         let page = BackendPage(items: recent, nextCursor: "middle")
-        let boundary = try #require(EarlierAgents.Boundary(page))
+        let boundary = try #require(EarlierTurn.Boundary(page))
         let spawn = try frame(#"{"id":"spawn","type":"subAgentActivity","kind":"started","agentThreadId":"a","agentPath":"/root/check"}"#)
         let prior = try frame(#"{"id":"prior","type":"subAgentActivity","kind":"started","agentThreadId":"old","agentPath":"/root/old"}"#, turn: "previous")
-        #expect(EarlierAgents.Boundary(.init(items: [prior, spawn], nextCursor: "unrelated")) == nil)
+        #expect(EarlierTurn.Boundary(.init(items: [prior, spawn], nextCursor: "unrelated")) == nil)
         let wait = try frame(#"{"id":"wait","type":"collabAgentToolCall","tool":"wait","status":"completed","agentsStates":{"a":{"status":"running"},"b":{"status":"completed"}}}"#)
         var transcript = CodexTranscript()
         transcript.prepend(recent)
         transcript.started(.init(id: "turn", status: .running))
         var cursors: [String] = []
-        let earlier = try await EarlierAgents.load(from: boundary, extract: transcript.savedSubagents) { cursor in
+        let prompt = try frame(#"{"id":"user","type":"userMessage","content":[{"type":"text","text":"Investigate"}]}"#)
+        let update = try frame(#"{"id":"progress","type":"agentMessage","text":"Checking logs"}"#)
+        let earlier = try await EarlierTurn.load(from: boundary, extract: transcript.savedTurnPage) { cursor in
             cursors.append(cursor)
-            if cursor == "middle" { return .init(items: [wait], nextCursor: "start") }
-            return .init(items: [prior, spawn], nextCursor: "unrelated")
+            if cursor == "middle" { return .init(items: [wait, update], nextCursor: "start") }
+            return .init(items: [prior, prompt, spawn], nextCursor: "unrelated")
         }
         #expect(cursors == ["middle", "start"])
+        #expect(earlier.prompt == "Investigate")
+        #expect(earlier.update == "Checking logs")
         #expect(transcript.entries.count == 30)
         let expected = [Subagent(id: "a", name: "check", status: .running), Subagent(id: "b", status: .completed)]
         #expect(Subagent.roster(in: transcript.entries, activeTurnID: transcript.activeTurnID, earlier: earlier) == expected)

@@ -40,6 +40,7 @@ final class WebClient {
     private var listWatcher: Task<Void, Never>?
     private var listGeneration = UUID()
     private var lastDirectory: String?
+    private var sentContextTurn: String?
     private var preset: UUID?
     private var live: LiveSession?
     private var runner: Task<Void, Never>?
@@ -160,6 +161,7 @@ final class WebClient {
         runner = nil
         live = nil
         lastDirectory = nil
+        sentContextTurn = nil
         preset = nil
         rows = []
     }
@@ -184,7 +186,7 @@ final class WebClient {
         guard token == generation, let live else { return }
         publication &+= 1
         let current = publication
-        let (state, visible) = withObservationTracking {
+        var (state, visible) = withObservationTracking {
             (live.web(forkSource: token), live.webEntries(fold: fold))
         } onChange: { [weak self] in
             Task { @MainActor in
@@ -206,6 +208,13 @@ final class WebClient {
                 for notify in store.projectObservers.values { notify() }
             }
             lastDirectory = directory
+        }
+        // The existing agent discovery pass also recovered earlier text.
+        // Send it once per turn rather than with every streaming delta.
+        if let earlier = live.earlierTurnInfo, earlier.turnID == live.activeTurnID,
+           earlier.turnID != sentContextTurn, earlier.prompt != nil || earlier.update != nil {
+            sentContextTurn = earlier.turnID
+            state["turnContext"] = ["turn": earlier.turnID, "prompt": earlier.prompt as Any, "update": earlier.update as Any]
         }
         publishRows(visible, state: state, reset: reset)
     }
