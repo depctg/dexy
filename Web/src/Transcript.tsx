@@ -629,8 +629,12 @@ function ReplyActions({ row, phone }: { row: Row; phone: boolean }) {
   )
 }
 
-const Entry = memo(function Entry({ row, hit, phone }: { row: Row; hit: boolean; phone: boolean }) {
+function EditMessage({ row }: { row: Row }) {
   const { edit } = useContext(Actions)
+  return edit ? <Icon label="Edit message" icon={Pencil} action={() => edit(row)} /> : null
+}
+
+const Entry = memo(function Entry({ row, hit, phone }: { row: Row; hit: boolean; phone: boolean }) {
   const [showTime, setShowTime] = useState(false)
   const bubble = phone && row.role === "user" && row.message.kind === "text" && row.time != null
   return (
@@ -661,9 +665,7 @@ const Entry = memo(function Entry({ row, hit, phone }: { row: Row; hit: boolean;
         <div className="time">
           {row.duration != null && "Worked for " + duration(row.duration) + "  "}
           {row.time && clock(row.time)}
-          {row.role === "user" && row.editable && edit && (
-            <Icon label="Edit message" icon={Pencil} action={() => edit(row)} />
-          )}
+          {row.role === "user" && row.editable && <EditMessage row={row} />}
         </div>
       )}
     </article>

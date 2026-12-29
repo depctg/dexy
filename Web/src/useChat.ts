@@ -494,8 +494,12 @@ export function useChat() {
             if (packet.view === view.current && packet.thread === selection.current.thread) {
               activeReading.current = undefined
               setPreview(undefined)
-              // Preserve splice indices in liveRows until the host replaces the tail.
-              setRows([])
+              // Keep the visible prefix on screen while waiting for the
+              // replacement splice, whose indices still refer to liveRows.
+              const draft = composer.current
+              const key = draft?.read().busy && draft.readEdit()?.key
+              const cut = key ? liveRows.current.findIndex((row) => row.id === key) : -1
+              setRows(cut < 0 ? [] : liveRows.current.slice(0, cut))
             }
             return
           }
