@@ -46,8 +46,12 @@ export function ActionLabel({ actions }: { actions: Row[] }) {
     const m = row.message
     count += actionCount(m)
     if (row.actionRunning) running = true
-    if (row.actionStart != null) start = Math.min(start ?? Infinity, row.actionStart)
-    if (row.actionEnd != null) end = Math.max(end ?? -Infinity, row.actionEnd)
+    // A saved item may have just one timestamp. It still bounds the group,
+    // even if the only fully timed item is the last command.
+    const first = row.actionStart ?? row.actionEnd
+    const last = row.actionEnd ?? row.actionStart
+    if (first != null) start = Math.min(start ?? Infinity, first)
+    if (last != null) end = Math.max(end ?? -Infinity, last)
   }
   const label = `Run ${count} ${count === 1 ? "action" : "actions"}`
   return (
@@ -56,7 +60,7 @@ export function ActionLabel({ actions }: { actions: Row[] }) {
       <ActivityTime
         running={running}
         start={start}
-        elapsed={start != null && end != null && end >= start ? end - start : undefined}
+        elapsed={start != null && end != null && end > start ? end - start : undefined}
       />
     </>
   )

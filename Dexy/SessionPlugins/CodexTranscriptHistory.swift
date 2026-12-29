@@ -14,6 +14,7 @@ struct CodexTranscriptHistory {
         var turnID: String?
         var startedAt: Date?
         var completedAt: Date?
+        var actionDuration: TimeInterval?
         var observedStart: Receipt?
         var observedCompletion: Receipt?
         var finished = false
@@ -198,21 +199,32 @@ struct CodexTranscriptHistory {
         entry.actionRunning = active && (running || timings.contains { !$0.finished })
         let terminal = turnTimings[turn]
         for timing in timings {
-            // Prefer paired item timestamps. Stop may end the turn without
-            // completing the item, in which case use the two local receipts.
-            guard let start = timing.start else { continue }
-            entry.actionStart = min(entry.actionStart ?? start, start)
-            guard !entry.actionRunning else { continue }
+            // Saved tool calls can supply only one endpoint and a duration.
+            // Keep even a lone endpoint: another action may supply the other
+            // bound of the group. Do not mix server time with local receipt time.
+            var start = timing.startedAt
+            var end = timing.completedAt
             let completion = timing.observedCompletion ?? (timing.finished ? nil : terminal?.observedCompletion)
-            let end: Date?
-            if let completedAt = timing.completedAt {
-                end = completedAt
-            } else if let receipt = timing.observedStart, let completion {
-                end = start.addingTimeInterval(completion.date.timeIntervalSince(receipt.date))
-            } else {
-                end = timing.finished ? nil : terminal?.completedAt
+            let observed = timing.observedStart.flatMap { receipt in
+                completion?.date.timeIntervalSince(receipt.date)
             }
-            if let end, end >= start { entry.actionEnd = max(entry.actionEnd ?? end, end) }
+            let duration = timing.actionDuration ?? observed
+            if let duration, let end, start == nil {
+                start = end.addingTimeInterval(-duration)
+            }
+            if let duration, let start, end == nil {
+                end = start.addingTimeInterval(duration)
+            }
+            if start == nil, end == nil {
+                start = timing.observedStart?.date
+                end = completion?.date
+            } else if end == nil, !timing.finished {
+                end = terminal?.completedAt
+            }
+            if let start { entry.actionStart = min(entry.actionStart ?? start, start) }
+            if !entry.actionRunning, let end, end >= (start ?? end) {
+                entry.actionEnd = max(entry.actionEnd ?? end, end)
+            }
         }
         if case var .detail(detail) = entry.message, detail.kind == .compression,
            terminal?.status == .failed, timings.contains(where: { !$0.finished }) {
@@ -288,13 +300,20 @@ struct CodexTranscriptHistory {
 
     mutating func recordTiming(
         id: String, turnID: String, role: ItemRole? = nil, startedAtMs: Double? = nil,
-        completedAtMs: Double? = nil, finished: Bool = false, live: Bool
+        completedAtMs: Double? = nil, durationMs: Double? = nil, finished: Bool = false, live: Bool
     ) {
         var timing = itemTimings[id, default: .init()]
         timing.turnID = turnID
         if let role, role != .unspecifiedReply || timing.role == nil { timing.role = role }
-        timing.startedAt = timestamp(ms: startedAtMs) ?? timing.startedAt
-        timing.completedAt = timestamp(ms: completedAtMs) ?? timing.completedAt
+        if let start = timestamp(ms: startedAtMs) {
+            timing.startedAt = min(timing.startedAt ?? start, start)
+        }
+        if let end = timestamp(ms: completedAtMs) {
+            timing.completedAt = max(timing.completedAt ?? end, end)
+        }
+        if finished, let durationMs, durationMs >= 0, durationMs.isFinite {
+            timing.actionDuration = durationMs / 1_000
+        }
         timing.finished = timing.finished || finished
         if live {
             if !finished, timing.observedStart == nil { timing.observedStart = Receipt() }
