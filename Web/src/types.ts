@@ -154,6 +154,7 @@ type Results = {
   output: { outputs: Record<string, string>; split?: false } | { split: true }
   edit: { accepted: boolean; rolledBack: boolean }
   send: { accepted?: boolean; section?: string }
+  retryEdit: Results["send"]
   fork: { id: string }
   fresh: { id: string; inherit: string }
   preview: FileRef

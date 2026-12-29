@@ -195,7 +195,7 @@ export function Composer({
           else if (result.rolledBack) store.retryAfterRevert()
           return
         }
-        const result = await call("send", { value: draft, images, files })
+        const result = await call(edit ? "retryEdit" : "send", { value: draft, images, files })
         if (result.section) setSection(result.section)
         if (result.section || result.accepted) {
           if (edit) return store.finishEdit()

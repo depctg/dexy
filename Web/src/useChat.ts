@@ -142,7 +142,7 @@ export function useChat() {
     })
     const token = view.current
     if (["model", "effort", "profile", "directory"].includes(op)) unsentSettings.current = true
-    if (op === "send") {
+    if (op === "send" || op === "retryEdit") {
       // The accepted message and its response belong on the live tail,
       // even when an older history page is still in flight.
       request.then(

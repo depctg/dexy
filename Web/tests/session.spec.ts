@@ -732,6 +732,37 @@ test("reconnecting preserves the edit but blocks an outdated rollback", async ({
   await expect(p.locator("article.user")).toContainText("Original prompt")
 })
 
+test("retrying after a revert sends slash text literally without a second rollback", async ({
+  page: p,
+  isMobile,
+}) => {
+  // Simulate a confirmed rollback with a failed replacement. Let the real
+  // host handle the retry so a slash command would open Session settings.
+  let edits = 0
+  await p.routeWebSocket("**/ws", (ws) => {
+    const server = ws.connectToServer()
+    ws.onMessage((raw) => {
+      const { id, op } = JSON.parse(String(raw))
+      if (op !== "edit") return server.send(raw)
+      edits++
+      ws.send(JSON.stringify({ id, result: { accepted: false, rolledBack: true } }))
+    })
+  })
+  await p.reload()
+  await send(p, "Original for retry")
+  await expect(p.locator(".final")).toBeVisible()
+  if (isMobile) await p.locator("article.user button.plain").tap()
+  await button(p, "Edit message").click()
+  await send(p, "/status")
+  await expect(p.getByText(/Send again to retry/)).toBeVisible()
+  await expect(p.getByLabel("Message", { exact: true })).toHaveValue("/status")
+  await button(p, "Send").click()
+  await expect(p.locator("article.user").last()).toContainText("/status")
+  await expect(p.getByRole("dialog")).toHaveCount(0)
+  await expect(button(p, "Cancel edit")).toHaveCount(0)
+  expect(edits).toBe(1)
+})
+
 test("editing the first message keeps its uploaded file and image", async ({ page: p }) => {
   const binary = { name: "attachment-fixture.bin", mimeType: "", buffer: Buffer.from([0, 255, 128, 88]) }
   const picker = p.locator("input[type=file]")
