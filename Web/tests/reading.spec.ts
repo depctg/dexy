@@ -710,7 +710,7 @@ test("a running chat keeps its prompt and progress beyond a long tail of command
       },
     })),
   ]
-  let append: () => void
+  let append: (reply?: string) => void
   let backfill!: () => void
   let opens = 0
   let resume: (() => void) | undefined
@@ -747,14 +747,16 @@ test("a running chat keeps its prompt and progress beyond a long tail of command
         })
       }
       if (active && reset) {
-        append = () =>
+        append = (reply) =>
           ws.send(
             JSON.stringify({
               event: "state",
               view,
-              at: items.length,
+              at: items.length - start + 1,
               remove: 0,
-              rows: [{ ...rows.at(-1), id: "appended" }],
+              rows: reply
+                ? [{ id: "reply", turn, role: "assistant", message: { kind: "stream", text: reply } }]
+                : [{ ...rows.at(-1), id: "appended" }],
               state: {
                 id: thread,
                 title: thread,
@@ -861,6 +863,18 @@ test("a running chat keeps its prompt and progress beyond a long tail of command
     await expect(previousAnswer).toHaveAttribute("inert", "")
     expect(await previousAnswer.evaluate((node) => node.getBoundingClientRect().top)).toBeCloseTo(top, 0)
     await expect(transcript.getByText(/Earlier in this turn/)).toHaveCount(0)
+    if (visit === 1) {
+      // A reply can end automatic history loading before an older page arrives.
+      append!("The build is passing.")
+      await expect(transcript.getByText("The build is passing.")).toBeInViewport()
+      expect(await cached!.evaluate((node) => node.isConnected)).toBe(true)
+      expect(await previousAnswer.evaluate((node) => node.getBoundingClientRect().top)).toBeCloseTo(top, 0)
+      const run = transcript.getByText("Run 551 actions")
+      await run.click()
+      await expect(transcript.locator("[data-action-id]")).toHaveCount(30)
+      await expect(transcript.getByText(/see older actions/)).toBeVisible()
+      await run.click()
+    }
     backfill()
     await expect(previousAnswer).not.toHaveAttribute("inert")
     await expect(transcript.locator('article[data-row-id="prior"]')).toBeVisible()
@@ -1020,4 +1034,50 @@ test("restoring an Activity waits for the bookmarked command before opening late
   await expect(article).toContainText("saved output")
   await expect.poll(() => page.locator(".scroll").evaluate((el) => el.scrollTop)).toBeCloseTo(1500, 0)
   expect(requested).toEqual([["first"], ["first"]])
+})
+
+test("streaming and finishing a reply leave previous live messages in place", async ({ page, isMobile }) => {
+  if (isMobile)
+    await page.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true }))
+  let publish!: (at: number, remove: number, rows: object[], idle?: boolean) => void
+  await page.routeWebSocket("**/ws", (ws) => {
+    ws.onMessage((raw) => {
+      const { op, id, view } = JSON.parse(String(raw))
+      if (op === "open") {
+        publish = (at, remove, rows, idle = false) =>
+          ws.send(JSON.stringify({
+            event: "state", view, at, remove, rows, reset: at === 0,
+            state: { id: "chat", title: "Live", connected: true, idle, turn: idle ? undefined : "new",
+              features: [], commands: [] },
+          }))
+        publish(0, 0, [
+          { id: "prior", turn: "old", role: "user", message: { kind: "text", text: "Question" } },
+          { id: "answer", turn: "old", role: "assistant", final: true,
+            message: { kind: "markdown", text: "Previous **answer**" } },
+        ], true)
+      }
+      const result = op === "targets" ? { items: [{ id: "test", name: "Test" }] } : { items: [] }
+      ws.send(JSON.stringify({ id, result }))
+    })
+  })
+  await page.goto("/")
+  const previous = page.locator('[data-row-id="answer"] strong')
+  await expect(previous).toBeInViewport()
+  const node = await previous.elementHandle()
+  const top = await previous.evaluate((el) => el.getBoundingClientRect().top)
+  const check = async () => {
+    expect(await node!.evaluate((el) => el.isConnected)).toBe(true)
+    await expect(previous).toBeInViewport()
+    expect(await previous.evaluate((el) => el.getBoundingClientRect().top)).toBeCloseTo(top, 0)
+  }
+  publish(2, 0, [{ id: "next", turn: "new", role: "user", message: { kind: "text", text: "Next question" } }])
+  await expect(page.getByText("Next question")).toBeInViewport()
+  await check()
+  const reply = { id: "result", turn: "new", role: "assistant" }
+  publish(3, 0, [{ ...reply, message: { kind: "stream", text: "**Checking**" } }])
+  await expect(page.locator('[data-row-id="result"] strong')).toBeInViewport()
+  await check()
+  publish(3, 1, [{ ...reply, final: true, message: { kind: "markdown", text: "Done" } }], true)
+  await expect(page.locator('[data-row-id="result"].final')).toContainText("Done")
+  await check()
 })

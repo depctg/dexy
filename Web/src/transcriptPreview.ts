@@ -189,7 +189,8 @@ export function unchanged(previous: Snapshot | undefined, next: Snapshot | undef
 }
 
 // The first live page can be just a few actions. Keep the older cached
-// rows read-only until auto-paging reaches them, only with exact overlap.
+// rows read-only until a live page actually reaches them. Automatic paging
+// can stop when a new turn arrives, even with older history outstanding.
 export function cachedPrefix(rows: Row[], cached?: Snapshot) {
   if (!cached || !rows.length) return
   const start = cached.rows.findIndex((row) => row.id === rows[0].id && row.turn === rows[0].turn)
