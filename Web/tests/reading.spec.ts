@@ -108,7 +108,8 @@ test("reading progress follows a chat across switches and reloads until reaching
   }
   const scroll = page.locator(".scroll")
   const atEnd = async (title: string) => {
-    await expect(scroll.locator("article")).toHaveCount(20)
+    // A retained read-only prefix can precede the host’s 20 live rows.
+    await expect(scroll.locator("article:not([inert])")).toHaveCount(20)
     await expect(scroll.locator("article").last()).toContainText(title + " line " + (total - 1))
     await expect
       .poll(() => scroll.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight))

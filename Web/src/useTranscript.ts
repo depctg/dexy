@@ -9,6 +9,7 @@ import {
   storedReading,
   type Reading,
 } from "./readingCache"
+import { hasHistoryGap } from "./transcriptPreview"
 import { rowContaining, type Row, type Session, type Update } from "./types"
 
 type StatePacket = Extract<Update, { event: "state" }>
@@ -161,25 +162,19 @@ export function useTranscript(
     }
   }, [])
 
-  // The newest page of a running turn can be entirely newer than the
-  // cache. Keep the preview inert until a prepend bridges the gap. A new
-  // prompt or a different turn is authoritative even without an overlap.
-  const awaitingOverlap = !!(
-    preview?.rows.length &&
+  // Keep the preview inert until a live prepend bridges the gap or
+  // automatic paging finishes, whichever comes first.
+  const waitingForHistory = !!(
+    preview &&
     session?.loadingRecent &&
-    session.earlier &&
-    session.turn &&
-    preview.rows.at(-1)?.turn === session.turn &&
-    !rows.some((row) => row.role === "user") &&
-    (!rows.length || !preview.rows.some((row) => row.id === rows[0].id && row.turn === rows[0].turn))
+    (preview.first || (session.earlier && hasHistoryGap(preview.rows, rows, session.turn)))
   )
 
   // One background page at a time after the host's automatic prepends.
   // The host acknowledges each page after publishing its live splice.
   useEffect(() => {
     const client = connection.current
-    if (!preview || !client || !ready || !session?.connected || awaitingOverlap || (preview.first && session.loadingRecent))
-      return
+    if (!preview || !client || !ready || !session?.connected || waitingForHistory) return
     const boundary = preview.first ?? preview.rows[0]?.id
     let cancelled = false
     const current = () => !cancelled && connection.current === client && revision.current === epoch
@@ -208,7 +203,7 @@ export function useTranscript(
     return () => {
       cancelled = true
     }
-  }, [connection, preview, ready, session?.connected, session?.loadingRecent, awaitingOverlap, thread, epoch, onError])
+  }, [connection, preview, ready, session?.connected, waitingForHistory, thread, epoch, onError])
 
   return { transcript, session, rows, shown, reading }
 }

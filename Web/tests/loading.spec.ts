@@ -136,9 +136,11 @@ test("cached messages stay in place as history and composer controls arrive", as
             reset: connecting,
             at: 0,
             remove: 0,
-            rows: connecting ? [] : gap
-              ? [{ id: "next", turn: "active", message: { kind: "lazyAction", count: 1 } }]
-              : rows,
+            rows: connecting
+              ? []
+              : gap
+                ? [{ id: "next", turn: "active", message: { kind: "lazyAction", count: 1 } }]
+                : rows,
             state: {
               id: thread,
               title: thread,
