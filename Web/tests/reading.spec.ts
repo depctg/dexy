@@ -333,6 +333,7 @@ test("recent and bookmarked previews store only action summaries after expansion
         kind: "activities",
         rows: [
           { id: "nested", message: command },
+          { id: "thought", message: { kind: "reasoning", steps: ["transient"], duration: 2, running: false } },
           {
             id: "diff",
             message: {

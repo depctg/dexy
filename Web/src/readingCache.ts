@@ -151,6 +151,9 @@ function preview(m: Message): Message {
       return { kind: "group", items: m.items.map(preview) }
     case "activities":
       return { kind: "activities", rows: summaryRows(m.rows) }
+    case "reasoning":
+      // Preserve the action timer without storing hidden reasoning steps.
+      return { ...m, steps: [] }
     case "run":
       return label("run", m.summary, m.status)
     case "edits": {
