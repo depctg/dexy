@@ -91,7 +91,7 @@ test("fold actions between messages, inside completed activities and across live
             run("pwd", "turn"),
             tool,
             text,
-            run("build", "turn"),
+            { ...run("build", "turn"), actionEnd: started },
             run(latest, "turn", executing),
             ...(executing
               ? []
@@ -141,7 +141,7 @@ test("fold actions between messages, inside completed activities and across live
     "Run 3 actions",
     "Run 2 actions",
   ])
-  await expect(headers.nth(1)).not.toContainText("example.com")
+  await expect(headers.nth(1)).toContainText("Web access · example.com")
   await headers.nth(1).click()
   const site = page.locator("article[data-row-id=pwd]").getByRole("link", { name: "example.com" })
   await expect(site).toHaveAttribute("href", "https://example.com/guide")
@@ -155,7 +155,7 @@ test("fold actions between messages, inside completed activities and across live
   await expect(page.locator("article[data-row-id=pwd] details[open]")).toHaveCount(0)
   await expect(page.locator(".prose")).toHaveText("Now checking the tests.")
   const current = headers.last()
-  await expect(current).not.toContainText(latest)
+  await expect(current).toContainText(latest)
   await expect(current.getByRole("img", { name: "In progress" })).toBeVisible()
   await page.clock.fastForward(3000)
   await expect(current.locator(".run-status")).toHaveText("3s")
@@ -176,10 +176,11 @@ test("fold actions between messages, inside completed activities and across live
   await page.clock.fastForward(10000)
   await expect(current.locator(".run-status")).toHaveText("12s")
   await expect(page.getByText("Ready to confirm.")).toBeVisible()
-  await expect(current.getByRole("img")).toHaveCount(0)
+  await expect(current.getByRole("img", { name: "Finished" })).toBeVisible()
   const completed = page.locator("article[data-row-id=completed]")
   await completed.locator("summary").click()
   await expect(completed.locator(".action-count")).toHaveText(["Run 2 actions", "Run 1 action"])
+  await expect(completed.locator("summary .activity-label")).toHaveText(["two", "three"])
   await expect(completed.locator(".prose")).toHaveText("Now checking the tests.")
   await expect(completed.locator(".activity-event")).toContainText("Compressed context")
   await expect(completed.locator(".activity-event .run-status")).toHaveText("3s")
@@ -253,10 +254,12 @@ test("folded actions request details only on demand and batch live additions", a
   const header = page.locator("article[data-action-group] > details > summary")
   await expect(header).toContainText("Run 10 actions")
   await expect(header).toContainText("10s")
+  await expect(header.locator(".activity-label")).toHaveCount(0)
   expect(optedIn).toBe(true)
   expect(requests).toEqual([])
   await header.click()
   await expect(page.locator("[data-action-id]")).toHaveCount(10)
+  await expect(header.locator(".activity-label")).toHaveText("test 9")
   await expect(header).toContainText("10s")
   expect(requests).toEqual([{ open: true, keys: Array.from({ length: 10 }, (_, i) => String(i)) }])
   append()
@@ -266,9 +269,15 @@ test("folded actions request details only on demand and batch live additions", a
   await expect.poll(() => requests[2]?.keys?.length).toBe(11)
   expect(requests[2].open).toBe(false)
   await expect(header).toContainText("11s")
+  await expect(header.locator(".activity-label")).toHaveText("test 10")
+  append()
+  await expect(header).toContainText("Run 12 actions")
+  await expect(header.locator(".activity-label")).toHaveCount(0)
+  expect(requests).toHaveLength(3)
   await page.getByRole("button", { name: "Find in chat" }).click()
   await page.getByPlaceholder("Find in chat").fill("test 7")
   await expect(page.locator(".hit").first()).toBeVisible()
+  await expect(header.locator(".activity-label")).toHaveText("test 11")
   expect(requests[3]).toEqual({ open: true, all: true })
   await page.getByRole("button", { name: "Close search" }).click()
   await expect.poll(() => requests.filter(r => r.all)).toEqual([

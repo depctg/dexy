@@ -1,7 +1,8 @@
-import { createContext, useContext, useEffect, useMemo } from "react"
+import { createContext, useContext, useEffect, useMemo, useState } from "react"
+import { ListEnd } from "lucide-react"
 import { ActivityTime, Working } from "./ActivityProgress"
 import { Actions } from "./actions"
-import { actionCount, type Session, type Row } from "./types"
+import { actionCount, folder, type Message, type Session, type Row } from "./types"
 
 export const FoldActions = createContext(true)
 type Group = { id: string; actions: Row[] }
@@ -38,6 +39,37 @@ export function groupActions(rows: Row[], enabled: boolean): (Row | Group)[] {
   return result
 }
 
+function actionText(m: Message) {
+  switch (m.kind) {
+    case "run":
+      return m.summary
+    case "edits": {
+      const file = m.batches.at(-1)?.changes.at(-1)
+      return file ? folder(file.destination || file.path) : "File edits"
+    }
+    case "plan":
+      return m.title
+    case "detail": {
+      const web = m.actions?.at(-1)
+      if (web) return "Web access · " + (web.sites[0] || web.summary || web.title)
+      return m.summary ? m.title + " " + m.summary : m.title
+    }
+    case "actionSummary":
+      return m.label
+  }
+}
+
+// Closing a disclosure restores lightweight placeholders. Keep only the last
+// label for this action in the mounted transcript, never the payload.
+function LastAction({ message }: { message: Message }) {
+  const label = actionText(message)?.slice(0, 160)
+  const [known, setKnown] = useState(label)
+  useEffect(() => {
+    if (label) setKnown(label)
+  }, [label])
+  return label || known ? <span className="activity-label truncate">{label || known}</span> : null
+}
+
 export function ActionLabel({ actions }: { actions: Row[] }) {
   let count = 0
   let running = false
@@ -58,10 +90,24 @@ export function ActionLabel({ actions }: { actions: Row[] }) {
   }
   // Subtracting epoch seconds can yield 22.9999998 for an exact 23s span.
   const span = start != null && end != null ? Math.round((end - start) * 1000) / 1000 : 0
+  const latest = actions.at(-1)!
   const label = `Run ${count} ${count === 1 ? "action" : "actions"}`
   return (
     <>
-      <span className="action-count">{running ? <Working>{label}</Working> : label}</span>
+      <span className="action-count">
+        {running ? (
+          <Working>{label}</Working>
+        ) : (
+          <>
+            <ListEnd size={15} role="img" aria-label="Finished" />
+            {label}
+          </>
+        )}
+      </span>
+      <LastAction
+        key={JSON.stringify([latest.turn, latest.id, actionCount(latest.message)])}
+        message={latest.message}
+      />
       <ActivityTime
         running={running}
         start={start}
