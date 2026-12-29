@@ -25,6 +25,7 @@ export type Session = {
   connecting: boolean
   earlier: boolean
   loadingEarlier: boolean
+  loadingRecent?: boolean
   refreshFailed: boolean
   issue?: string
   notice?: string
