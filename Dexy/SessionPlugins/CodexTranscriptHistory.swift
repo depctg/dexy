@@ -134,7 +134,12 @@ struct CodexTranscriptHistory {
                     let isOpeningMessage = turnsWithUserMessages.insert(turn).inserted
                     entry.timestamp = timing.end ?? timing.start
                         ?? (isOpeningMessage ? turnTimings[turn]?.startedAt ?? turnTimings[turn]?.observedStart?.date : nil)
-                    if isOpeningMessage { firstPromptByTurn[turn] = timing }
+                    if isOpeningMessage {
+                        firstPromptByTurn[turn] = timing
+                        if entry.id.hasPrefix("\(turn)/") {
+                            entry.openingItemID = String(entry.id.dropFirst(turn.count + 1))
+                        }
+                    }
                 }
                 if entry.role == .assistant {
                     if let pending, turnID(for: pending.block) == turn {
@@ -384,6 +389,17 @@ struct CodexTranscriptHistory {
                 groupRowIDs[first] = previous
             }
         }
+    }
+
+    mutating func discardFromTurn(_ turn: String) {
+        guard let first = entries.firstIndex(where: { turnID(for: $0) == turn }) else { return }
+        let removed = Set(entries[first...].compactMap { turnID(for: $0) })
+        entries.removeSubrange(first...)
+        itemTimings = itemTimings.filter { !removed.contains($0.value.turnID ?? "") }
+        activityTurns = activityTurns.filter { !removed.contains($0.value) }
+        turnTimings = turnTimings.filter { !removed.contains($0.key) }
+        interruptedReplies = interruptedReplies.filter { !removed.contains($0.key) }
+        groupRowIDs = groupRowIDs.filter { itemTimings[$0.key] != nil }
     }
 
     mutating func retain(_ previous: Self) {

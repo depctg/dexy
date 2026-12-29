@@ -44,6 +44,9 @@ final class AssignedBackend: SessionEnvironment {
     // The same thread can have different unsent model choices in each window.
     private var sessions: [UUID: LiveSession] = [:]
 
+    // Serialize submissions across browser windows during the two-step edit.
+    var submitting: Set<String> = []
+
     func register(_ session: LiveSession, for view: UUID) { sessions[view] = session }
     func unregister(_ view: UUID) { sessions[view] = nil }
 

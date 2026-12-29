@@ -178,6 +178,14 @@ final class WebClient {
             guard let self, self.generation == token else { return }
             self.send(["event": "finished", "view": self.view, "turn": turn.id, "status": String(describing: turn.status)])
         }
+        session.onRevert = { [weak self, weak session] local in
+            guard let self, generation == token, let session, let thread = session.sessionID else { return }
+            send(["event": "reverted", "view": view, "thread": thread])
+            if !local {
+                start(LiveSession(target: store.server, threadID: thread, title: session.title,
+                                  archived: session.archived, observeOnly: session.observeOnly))
+            }
+        }
         runner = Task { [store] in await session.run(using: store) }
         publish(token, reset: true)
     }
@@ -419,11 +427,44 @@ final class WebClient {
             send(["event": "state", "view": view, "state": live.web(forkSource: generation),
                   "at": 0, "remove": rows.count, "rows": visible.map { $0.web(lazyOutput: lazyOutput, lazyToolOutput: lazyToolOutput) }])
             rows = visible
+        case "edit":
+            guard action.view == view, action.revision == live.editRevision, live.canEdit,
+                  let thread = live.sessionID, let key = action.key,
+                  let entry = live.entries.first(where: { $0.id == key }),
+                  let turn = entry.turnID, let item = entry.openingItemID, let parts = entry.editableParts,
+                  let latest = live.entries.last(where: { $0.turnID != nil })?.turnID else { throw WebError.stale }
+            let kept = action.keys ?? []
+            let images = action.images ?? []
+            let files = action.files ?? []
+            guard kept.count + images.count + files.count <= 3,
+                  images.isEmpty || live.capabilities.contains(.imageAttachments),
+                  files.isEmpty || live.capabilities.contains(.fileAttachments) else { throw WebError.invalid }
+            var input: [BackendInput] = []
+            if !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { input.append(.text(value)) }
+            for image in images { input.append(.image(data: try DraftImage(jpeg: image).jpeg, mimeType: "image/jpeg")) }
+            for path in kept {
+                guard let file = parts.compactMap({ part -> AppPreview? in
+                    guard case let .preview(preview) = part, case let .remote(original, _, _) = preview.source,
+                          original == path else { return nil }
+                    return preview
+                }).first else { throw WebError.invalid }
+                input.append(.uploadedFile(name: file.title, path: path))
+            }
+            input.append(contentsOf: files.map { .file(name: $0.name, data: $0.data) })
+            guard !input.isEmpty else { throw WebError.invalid }
+            let edit = BackendTurnEdit(sessionID: thread, turnID: turn, itemID: item, latestTurnID: latest)
+            guard store.submitting.insert(thread).inserted else { throw WebError.stale }
+            defer { store.submitting.remove(thread) }
+            let accepted = try await live.edit(edit, with: input)
+            publish(generation)
+            return ["accepted": accepted, "rolledBack": true]
         case "send":
             guard live.connected else { throw WebError.disconnected }
             live.draft = value
             try live.replaceAttachments(images: action.images ?? [], files: action.files ?? [])
             guard live.canSend else { throw WebError.stale }
+            guard let thread = live.sessionID, store.submitting.insert(thread).inserted else { throw WebError.stale }
+            defer { store.submitting.remove(thread) }
             await live.send()
             if let section = live.statusPresentation {
                 live.statusPresentation = nil

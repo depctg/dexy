@@ -11,6 +11,29 @@ extension Duration {
 }
 
 extension TranscriptEntry {
+    // Only offer editing for inputs the web composer can reproduce. The
+    // server rechecks whether this is the turn opening item on submission.
+    var editableParts: [AppMessage]? {
+        guard role == .user, openingItemID != nil else { return nil }
+        let parts: [AppMessage]
+        if case let .group(items) = message { parts = items } else { parts = [message] }
+        var attachments = 0
+        for part in parts {
+            switch part {
+            case .text: continue
+            case let .preview(preview):
+                switch preview.source {
+                case let .attachedImage(data, ext) where ext == "jpg" && data.count <= DraftImage.byteLimit: break
+                case let .remote(path, _, _) where CodexPreviews.uploadedFile(path) != nil: break
+                default: return nil
+                }
+                attachments += 1
+            default: return nil
+            }
+        }
+        return attachments <= 3 ? parts : nil
+    }
+
     func web(lazyOutput: Bool, lazyToolOutput: Bool = false) -> Object {
         let payload: Object
         switch message {
@@ -39,6 +62,7 @@ extension TranscriptEntry {
             "final": endsTurn, "interruption": interruption?.title as Any,
             "time": timestamp?.timeIntervalSince1970 as Any, "duration": workDuration?.secondsValue as Any,
         ]
+        if editableParts != nil { result["editable"] = true }
         if let turnID { result["turn"] = turnID }
         if let actionStart { result["actionStart"] = actionStart.timeIntervalSince1970 }
         if let actionEnd { result["actionEnd"] = actionEnd.timeIntervalSince1970 }
@@ -158,7 +182,7 @@ extension LiveSession {
             "pending": finishingSubmission || updatingWorkspace, "canStop": canStop, "idle": canChangeWorkspace,
             "features": flags.compactMap { capabilities.contains($1) ? $0 : nil } + (source == nil ? [] : ["fork"])
                 + (freshSettings == nil ? [] : ["fresh"]),
-            "forkSource": source as Any,
+            "forkSource": source as Any, "editRevision": (canEdit ? editRevision.uuidString : nil) as Any,
             "model": selectedModel as Any, "effort": selectedEffort as Any, "provider": info.modelProvider as Any,
             "context": info.contextUsage as Any, "weekly": info.weeklyUsage?.fraction as Any,
             "weeklyReset": info.weeklyUsage?.resetsAt?.timeIntervalSince1970 as Any, "account": info.accountEmail as Any,

@@ -38,7 +38,8 @@ private struct CodexThread: Decodable, Sendable {
             id: id, name: name, preview: preview, updatedAt: updatedAt, status: state,
             workingDirectory: workingDirectory ?? currentDirectory ?? cwd, model: model ?? self.model, reasoningLevel: reasoningLevel,
             modelProvider: modelProvider ?? self.modelProvider,
-            originator: originator, historyFormat: historyMode, access: access, interactionMode: interactionMode
+            originator: originator, historyFormat: historyMode, access: access, interactionMode: interactionMode,
+            canRevertTurns: historyMode == "paginated" && ephemeral != true
         )
     }
 }
@@ -329,6 +330,48 @@ extension CodexBackend {
     }
 
     public func send(_ input: [BackendInput], to sessionID: String, options: BackendTurnOptions) async throws -> BackendTurn {
+        try await startTurn(turnInput(input), to: sessionID, options: options)
+    }
+
+    public func replaceTurn(_ edit: BackendTurnEdit, with input: [BackendInput], options: BackendTurnOptions,
+                            didRevert: @Sendable () async throws -> Void) async throws -> BackendTurn {
+        struct Items: Encodable {
+            let threadId, turnId: String
+            let limit = 1
+            let sortDirection = "asc"
+        }
+        struct Revert: Encodable { let threadId, beforeTurnId: String }
+        struct Reverted: Decodable {
+            struct Thread: Decodable { let id: String }
+            let thread: Thread
+        }
+
+        // Revert operates on a whole turn. Never treat a follow-up on a
+        // partially loaded page as the turn's first user message.
+        let page = try await connection.requestFrame(
+            "thread/items/list", params: Items(threadId: edit.sessionID, turnId: edit.turnID)
+        )
+        guard let entry = try Self.page(from: page).0.first,
+              entry["turnId"] as? String == edit.turnID,
+              let item = entry["item"] as? [String: Any],
+              item["type"] as? String == "userMessage", item["id"] as? String == edit.itemID,
+              !input.isEmpty else { throw BackendContentError.staleEdit }
+
+        // Validate and upload before the destructive call. Use the precise turn
+        // ID rather than deriving a rollback count from a paginated transcript.
+        let prepared = try await turnInput(input)
+        guard let latest = try await latestTurn(sessionID: edit.sessionID),
+              latest.id == edit.latestTurnID, [.completed, .failed, .interrupted].contains(latest.status)
+        else { throw BackendContentError.staleEdit }
+        let response = try await connection.request(
+            "thread/revert", params: Revert(threadId: edit.sessionID, beforeTurnId: edit.turnID), as: Reverted.self
+        )
+        guard response.thread.id == edit.sessionID else { throw BackendConnectionError.invalidResponse }
+        try await didRevert()
+        return try await startTurn(prepared, to: edit.sessionID, options: options)
+    }
+
+    private func startTurn(_ input: [TurnInput], to sessionID: String, options: BackendTurnOptions) async throws -> BackendTurn {
         struct Params: Encodable {
             let threadId: String
             let input: [TurnInput]
@@ -338,7 +381,7 @@ extension CodexBackend {
         struct TurnReply: Decodable { let turn: CodexTurn }
         let reply = try await connection.request(
             "turn/start",
-            params: Params(threadId: sessionID, input: turnInput(input), model: options.model, effort: options.reasoningEffort),
+            params: Params(threadId: sessionID, input: input, model: options.model, effort: options.reasoningEffort),
             as: TurnReply.self
         )
         let turn = reply.turn.turn
@@ -369,6 +412,11 @@ extension CodexBackend {
         struct Directory: Encodable { let path: String }
         struct Upload: Encodable { let path: String; let dataBase64: Data }
         struct Empty: Decodable {}
+        func reference(_ title: String, _ path: String) -> TurnInput {
+            // Keep the prompt or first filename ahead of paths in the thread preview.
+            let text = "\n\(title)\nAttached file: \(path)"
+            return TurnInput(type: "text", text: text, text_elements: [], url: nil)
+        }
         var files: [Upload] = []
         var attachmentBytes = 0
         let parts = try input.map { item -> TurnInput in
@@ -387,10 +435,9 @@ extension CodexBackend {
                 let upload = Self.uploadName(name)
                 let path = uploadDirectory + "/" + upload.filename
                 files.append(Upload(path: path, dataBase64: data))
-                // Codex concatenates text parts for the thread preview. Keep the
-                // prompt or first filename on its own line, ahead of server paths.
-                let text = "\n\(upload.title)\nAttached file: \(path)"
-                return TurnInput(type: "text", text: text, text_elements: [], url: nil)
+                return reference(upload.title, path)
+            case let .uploadedFile(name, path):
+                return reference(name, path)
             }
         }
         guard attachmentBytes <= 6 * 1024 * 1024 else { throw BackendContentError.attachmentTooLarge }
