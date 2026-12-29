@@ -664,8 +664,9 @@ function visiblePosition(el: HTMLElement): Position | undefined {
     if (items[i].getBoundingClientRect().bottom <= top) low = i + 1
     else high = i
   }
-  // The Load earlier button may be the first visible element.
-  const item = (items[low]?.matches("article") ? items[low] : items[low + 1]) as HTMLElement | undefined
+  // Skip the excerpt and Load earlier button when choosing a message anchor.
+  while (items[low] && !items[low].matches("article")) low++
+  const item = items[low] as HTMLElement | undefined
   const id = item?.dataset.rowId
   if (!item || !id) return
   const open = Array.from(item.querySelectorAll("details")).flatMap((d, index) => (d.open ? [index] : []))
@@ -857,6 +858,13 @@ export function Transcript({
       )}
       <div className="scroll" ref={ref} onScroll={(e) => trackScroll(e.currentTarget)}>
         <div className="column transcript" inert={progress?.restoring}>
+          {progress?.context && (
+            <div className="note cached-context">
+              <small>Earlier in this turn · excerpt</small>
+              {progress.context.prompt && <p>{progress.context.prompt}</p>}
+              {progress.context.update && <p>{progress.context.update}</p>}
+            </div>
+          )}
           {earlier && (
             <button
               className="earlier pill"

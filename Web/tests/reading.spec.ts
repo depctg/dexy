@@ -549,6 +549,7 @@ test("a running chat keeps its prompt and progress beyond a long tail of command
               earlier: start > 0,
               idle: !active,
               turn: active ? turn : null,
+              turnContext: active && reset && opens === 3 ? { turn, prompt, update: progress } : undefined,
               features: [],
               commands: [],
             },
@@ -584,5 +585,11 @@ test("a running chat keeps its prompt and progress beyond a long tail of command
     resume!()
     await check(visit + 1)
     await expect(transcript.locator(".transcript[inert]")).toHaveCount(0)
+    await expect(transcript.locator(".cached-context")).toHaveCount(1)
   }
+  const earlier = transcript.getByRole("button", { name: "Load earlier messages" })
+  for (let i = 0; i < 3; i++) await earlier.click()
+  await expect(transcript.locator(".cached-context")).toHaveCount(0)
+  await expect(transcript.getByText(prompt)).toHaveCount(1)
+  await expect(transcript.getByText(progress)).toHaveCount(1)
 })

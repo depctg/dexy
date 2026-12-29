@@ -1,11 +1,12 @@
 import { budget, loadSnapshot, storeSnapshot, type Snapshot } from "./transcriptStore"
-import type { Row } from "./types"
+import type { Message, Row, TurnContext } from "./types"
 
 export type Position = { id: string; offset: number; open?: number[] }
 export type Reading = {
   key: string
   restoring: boolean
   readonly position?: Position
+  context?: TurnContext
   save: (position?: Position) => void
   saveLatest: () => void
 }
@@ -16,7 +17,6 @@ export const readingKey = (target: string, thread: string) =>
   "roxy.reading." + JSON.stringify([target, thread])
 
 // Size immutable rows once, so scrolling never re-serializes a transcript.
-const recentRows = 32
 const sizes = new WeakMap<Row, number>()
 const snapshots = new Map<string, Snapshot>()
 const deleted = new Set<string>()
@@ -79,10 +79,69 @@ async function persist(key: string, snapshot?: Snapshot) {
   }
 }
 
-function cache(key: string, rows: Row[], first?: string) {
+// Retain the conversation around a long run of actions, not just the last
+// few raw rows that collapse into a single disclosure. Only read text from
+// messages, never command output, tool payloads, or hidden reasoning.
+function excerpt(message: Message): string | undefined {
+  if (message.kind === "group") {
+    for (const child of message.items) {
+      const text = excerpt(child)
+      if (text) return text
+    }
+  }
+  if (message.kind === "text" || message.kind === "stream" || message.kind === "markdown") {
+    if (!message.text.trim()) return
+    return message.text.length > 2000 ? message.text.slice(0, 2000) + "…" : message.text
+  }
+}
+
+function turnContext(rows: Row[], previous?: TurnContext) {
+  const turn = rows.at(-1)?.turn
+  if (!turn) return
+  let prompt: string | undefined
+  let update: string | undefined
+  for (let i = rows.length - 1; i >= 0 && rows[i].turn === turn; i--) {
+    const row = rows[i]
+    if (!update && row.role === "assistant") update = excerpt(row.message)
+    if (row.role === "user") {
+      prompt = excerpt(row.message)
+      break
+    }
+  }
+  // A short first page can arrive while the same turn is still running.
+  if (previous?.turn === turn && !prompt) {
+    prompt = previous.prompt
+    update ??= previous.update
+  }
+  if (prompt || update) return { turn, prompt, update }
+}
+
+// This context is only a labelled, read-only excerpt. Never splice a
+// partial cached turn into live history or expose stale controls.
+function missingContext(rows: Row[], context?: TurnContext) {
+  if (!context || rows[0]?.turn !== context.turn || rows.at(-1)?.turn !== context.turn) return
+  if (rows.some((row) => row.role === "user")) return
+  if (rows.some((row) => row.role === "assistant" && excerpt(row.message)))
+    return context.prompt ? { turn: context.turn, prompt: context.prompt } : undefined
+  return context
+}
+
+const summaries = new WeakMap<Row, Row>()
+function summary(row: Row) {
+  if (row.message.kind !== "run" || !row.message.output) return row
+  let compact = summaries.get(row)
+  if (!compact) {
+    compact = { ...row, message: { ...row.message, output: undefined } }
+    summaries.set(row, compact)
+  }
+  return compact
+}
+
+function cache(key: string, rows: Row[], first?: string, recovered?: TurnContext) {
   if (deleted.has(key)) return
   const previous = snapshots.get(key)
   if (previous?.first === first && previous?.rows === rows) return
+  let context: TurnContext | undefined
   let bytes = 1
   if (first !== undefined) {
     bytes = sizeOf(rows)
@@ -94,29 +153,51 @@ function cache(key: string, rows: Row[], first?: string) {
       return
     }
   } else {
-    // An older large image shouldn't prevent a preview of newer messages.
-    let start = rows.length
-    while (start > 0 && rows.length - start < recentRows) {
-      const next = bytes + rowSize(rows[start - 1]) + 1
-      if (next > budget) break
+    context = turnContext(rows, recovered ?? previous?.context)
+    if (context) bytes += new Blob([JSON.stringify(context)]).size
+    const tail: Row[] = []
+    let prompts = 0
+    let reply = false
+    for (let i = rows.length - 1; i >= 0 && tail.length < 512; i--) {
+      const row = summary(rows[i])
+      const next = bytes + rowSize(row) + 1
+      if (next > 2 * 1024 * 1024) break
+      tail.push(row)
       bytes = next
-      start--
+      if (row.role === "user") prompts++
+      if (row.role === "assistant") reply = true
+      if (tail.length >= 32 && prompts && (reply || prompts >= 2)) break
     }
-    if (start === rows.length) {
+    if (!tail.length && context) {
+      // A large diff or attachment can exceed the whole preview budget.
+      // Keep the excerpt and explicitly mark the gap until live data arrives.
+      const last = rows.at(-1)!
+      const omitted: Row = {
+        id: last.id,
+        turn: context.turn,
+        final: false,
+        message: { kind: "status", text: "Large item omitted from preview" },
+      }
+      bytes += rowSize(omitted) + 1
+      tail.push(omitted)
+    }
+    if (!tail.length) {
       evict(key)
       void persist(key)
       return
     }
+    rows = tail.reverse()
     if (
       previous &&
       !previous.first &&
-      previous.rows.length === rows.length - start &&
-      previous.rows.every((row, i) => rows[start + i] === row)
+      previous.rows.length === rows.length &&
+      previous.rows.every((row, i) => rows[i] === row) &&
+      previous.context?.prompt === context?.prompt &&
+      previous.context?.update === context?.update
     )
       return
-    rows = rows.slice(start)
   }
-  const snapshot = { rows, bytes, first }
+  const snapshot = { rows, bytes, first, context }
   remember(key, snapshot)
   // A turn may be streaming below the saved position. Batch those writes
   // with bookmark updates instead of cloning the transcript for each token.
@@ -207,25 +288,36 @@ export async function storedReading(key: string) {
   }
 }
 
-export function readingFor(key: string, rows: Row[], restoring: boolean, onLatest?: () => void): Reading {
+export function readingFor(
+  key: string,
+  rows: Row[],
+  restoring: boolean,
+  onLatest?: () => void,
+  earlier = false,
+  recovered?: TurnContext,
+): Reading {
   let mark = bookmark(key)
   return {
     key,
     restoring,
+    context:
+      !mark && (restoring || earlier)
+        ? missingContext(rows, recovered ?? snapshots.get(key)?.context)
+        : undefined,
     get position() {
       return mark?.position
     },
     saveLatest() {
       if (pending.has(key)) flush()
       // Switching chats must not clear a bookmark set by another window.
-      if (rows.length && !restoring && !mark && !bookmark(key)) cache(key, rows)
+      if (rows.length && !restoring && !mark && !bookmark(key)) cache(key, rows, undefined, recovered)
     },
     save(position) {
       if (deleted.has(key)) return
       if (!position) {
         if (mark) clearBookmark(key)
         mark = undefined
-        if (rows.length) cache(key, rows)
+        if (rows.length) cache(key, rows, undefined, recovered)
         if (restoring) onLatest?.()
         return
       }

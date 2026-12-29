@@ -12,7 +12,9 @@ export type Thread = {
 export type Model = { id: string; name: string; efforts: string[]; defaultEffort?: string }
 export type Profile = { id: string; description?: string; allowed: boolean }
 export type Agent = { id: string; name: string; status: string; hasThread: boolean }
+export type TurnContext = { turn: string; prompt?: string; update?: string }
 export type Session = {
+  turnContext?: TurnContext
   agents?: Agent[]
   id?: string
   title: string

@@ -1512,3 +1512,8 @@ dl.setting-group .option {
 .phone-install svg {
   vertical-align: -2px;
 }
+
+.cached-context p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

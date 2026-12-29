@@ -189,20 +189,32 @@ export function useChat() {
   const reading = useMemo(
     () =>
       target && thread && !session?.deleted
-        ? readingFor(readingKey(target.id, thread), shown, !!preview, () => {
-            if (latest.current?.connected) setPreview(undefined)
-          })
+        ? readingFor(
+            readingKey(target.id, thread),
+            shown,
+            !!preview,
+            () => {
+              if (latest.current?.connected) setPreview(undefined)
+            },
+            session?.earlier,
+            session?.turnContext,
+          )
         : undefined,
-    [target, thread, shown, preview, session?.deleted],
+    [target, thread, shown, preview, session?.deleted, session?.earlier, session?.turnContext],
   )
   useLayoutEffect(() => {
     activeReading.current = session?.connected ? reading : undefined
   }, [reading, session?.connected])
 
+  // Throttle snapshots instead of waiting for a full second of silence,
+  // which a busy turn may never provide.
+  const snapshotTimer = useRef(0)
   useEffect(() => {
-    if (!session?.connected || !reading || reading.restoring) return
-    const timer = window.setTimeout(() => activeReading.current?.saveLatest(), 1000)
-    return () => clearTimeout(timer)
+    if (!session?.connected || !reading || reading.restoring || snapshotTimer.current) return
+    snapshotTimer.current = window.setTimeout(() => {
+      snapshotTimer.current = 0
+      activeReading.current?.saveLatest()
+    }, 2000)
   }, [session?.connected, reading])
   useEffect(() => {
     const save = () => activeReading.current?.saveLatest()
@@ -212,6 +224,8 @@ export function useChat() {
     window.addEventListener("pagehide", save)
     document.addEventListener("visibilitychange", hidden)
     return () => {
+      clearTimeout(snapshotTimer.current)
+      snapshotTimer.current = 0
       window.removeEventListener("pagehide", save)
       document.removeEventListener("visibilitychange", hidden)
     }
@@ -482,6 +496,10 @@ export function useChat() {
             return
           }
           const s = packet.state
+          // Earlier context arrives just once on the active turn, independently
+          // of transcript splices. Never carry it across views or turns.
+          if (!packet.reset && s.turn && s.turn === latest.current?.turn)
+            s.turnContext ??= latest.current.turnContext
           if (s.id && s.id === selection.current.thread) selection.current.archived = s.archived
           // A new thread can have an ID before its first turn has been persisted.
           // Reopen an empty workspace as new so an unsent draft stays editable.
