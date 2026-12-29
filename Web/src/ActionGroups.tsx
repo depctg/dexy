@@ -111,9 +111,10 @@ export function useActionDetails(session: Session | undefined, view: number, fol
     }
     function sync(fold: boolean, search: boolean, loaded: boolean) {
       active = true
-      searching = fold && search
       const all = !fold || search
-      if (all !== loaded) void send(all)
+      // Closing search may race the first response that reports allActions.
+      if (all !== loaded || (searching && !all)) void send(all)
+      searching = fold && search
     }
     function dispose() {
       active = false
