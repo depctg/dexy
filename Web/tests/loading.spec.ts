@@ -85,3 +85,91 @@ test("composer controls and effort picker keep their place while loading", async
   await expect(picker.getByRole("slider")).toBeEnabled()
   expect(await picker.boundingBox()).toEqual(pendingPicker)
 })
+
+test("cached messages stay in place when editing and read-only controls arrive", async ({
+  page,
+  isMobile,
+}) => {
+  if (isMobile)
+    await page.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true }))
+  const chats = ["Editable", "Read only", "Archived"]
+  let hold = false
+  let resume: (() => void) | undefined
+  await page.routeWebSocket("**/ws", (ws) => {
+    ws.onMessage((raw) => {
+      const { op, id, view, thread } = JSON.parse(String(raw))
+      const reply = (result = {}) => ws.send(JSON.stringify({ id, result }))
+      if (op === "targets") return reply({ items: [{ id: "s", name: "Server" }] })
+      if (op === "list")
+        return reply({ items: chats.map((title) => ({ id: title, title, time: 1, status: "idle" })) })
+      if (op !== "open" || !thread) return reply()
+      // Short chat: the Edit buttons appear beside a timestamp and in an empty
+      // time row. Long chats: the read-only footer changes the space at the end.
+      const readOnly = thread !== "Editable"
+      const rows = Array.from({ length: readOnly ? 20 : 4 }, (_, i) => ({
+        id: String(i),
+        role: i % 2 ? "assistant" : "user",
+        time: i === 2 ? undefined : 1000 + i,
+        editable: i % 2 === 0,
+        final: i % 2 === 1,
+        message: { kind: i % 2 ? "markdown" : "text", text: thread + " line " + i },
+      }))
+      const publish = (connecting: boolean) =>
+        ws.send(
+          JSON.stringify({
+            event: "state",
+            view,
+            reset: connecting,
+            at: 0,
+            remove: 0,
+            rows: connecting ? [] : rows,
+            state: {
+              id: thread,
+              title: thread,
+              features: [],
+              commands: [],
+              connecting,
+              connected: !connecting,
+              idle: !connecting,
+              ...(!connecting && {
+                editRevision: "rev",
+                readOnly,
+                archived: thread === "Archived",
+                issue: thread === "Read only" ? "Another client owns this session." : undefined,
+              }),
+            },
+          }),
+        )
+      publish(true)
+      const deliver = () => {
+        publish(false)
+        reply()
+      }
+      if (hold) resume = deliver
+      else deliver()
+    })
+  })
+  await page.goto("/")
+  const last = page.locator(".transcript article").last()
+  for (const delayed of [false, true]) {
+    hold = delayed
+    for (const title of chats) {
+      resume = undefined
+      if (isMobile) await page.getByRole("button", { name: "Open sidebar" }).click()
+      await page.locator("nav .thread").filter({ hasText: title }).locator("button").first().click()
+      await expect(last).toContainText(title)
+      await expect(last).toBeInViewport()
+      if (delayed) {
+        await expect.poll(() => !!resume).toBe(true)
+        await expect(page.locator(".transcript[inert]")).toBeVisible()
+        const cached = await last.elementHandle()
+        const top = await last.evaluate((el) => el.getBoundingClientRect().top)
+        resume!()
+        await expect(page.locator(".transcript[inert]")).toHaveCount(0)
+        expect(await cached!.evaluate((el) => el.isConnected)).toBe(true)
+        const live = await last.evaluate((el) => el.getBoundingClientRect().top)
+        expect.soft(live, title).toBeCloseTo(top, 0)
+      }
+    }
+  }
+})
