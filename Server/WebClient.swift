@@ -8,7 +8,7 @@ private struct Action: Decodable {
     let view: Int?
     let op: String
     let target: UUID?
-    let thread, title, cursor, value, key, choice, forkSource: String?
+    let thread, title, cursor, value, key, choice, forkSource, inherit: String?
     let archived, fold, temporary, home: Bool?
     let restore, lazyOutput: Bool?
     let keys: [String]?
@@ -40,6 +40,7 @@ final class WebClient {
     private var listWatcher: Task<Void, Never>?
     private var listGeneration = UUID()
     private var lastDirectory: String?
+    private var preset: UUID?
     private var live: LiveSession?
     private var runner: Task<Void, Never>?
     private var historyReads: [Int: Task<Void, Never>] = [:]
@@ -80,6 +81,10 @@ final class WebClient {
                 do {
                     if action.op == "earlier" || action.op == "output" {
                         try client.readHistory(action)
+                        continue
+                    }
+                    if action.op == "fresh" || (action.op == "open" && action.inherit != nil && action.thread == nil) {
+                        try await client.fresh(action)
                         continue
                     }
                     let result = try await client.handle(action)
@@ -155,11 +160,13 @@ final class WebClient {
         runner = nil
         live = nil
         lastDirectory = nil
+        preset = nil
         rows = []
     }
 
-    private func start(_ session: LiveSession) {
+    private func start(_ session: LiveSession, preset: UUID? = nil) {
         close()
+        self.preset = preset
         live = session
         store.register(session, for: generation)
         let token = generation
@@ -185,6 +192,13 @@ final class WebClient {
                 // may already have delivered this change and renewed observation.
                 guard let self, self.publication == current else { return }
                 self.publish(token)
+            }
+        }
+        if let preset {
+            if live.activeTurnID != nil || live.entries.contains(where: { $0.role != nil }) {
+                self.preset = nil
+            } else if let settings = live.freshSettings, settings != store.remembered(preset) {
+                store.remember(settings, id: preset)
             }
         }
         if let directory = live.displayStatus.workingDirectory {
@@ -311,6 +325,44 @@ final class WebClient {
         return [:]
     }
 
+    private func fresh(_ action: Action) async throws {
+        let settings: BackendSessionSettings
+        let token: UUID
+        guard let nextView = action.view, live?.observeOnly != true, live?.isTemporary != true else { throw WebError.invalid }
+        if action.op == "fresh" {
+            guard let live, let id = action.thread, live.sessionID == id,
+                  let current = live.freshSettings else { throw WebError.stale }
+            settings = current
+            token = UUID()
+        } else {
+            guard let id = action.inherit.flatMap(UUID.init(uuidString:)),
+                  let saved = store.remembered(id) else { throw WebError.stale }
+            settings = saved
+            token = id
+        }
+
+        let backend = try await store.connect(to: store.server)
+        do {
+            let child = try await backend.createSession(inheriting: settings)
+            try Task.checkCancellation()
+            guard child.id != action.thread,
+                  action.op != "fresh" || live?.freshSettings == settings else { throw WebError.stale }
+            store.remember(settings, id: token)
+            // Keep the previous chat live through verification. Acknowledge the
+            // switch before publishing the initial reset for the new view.
+            send(["id": action.id, "result": ["id": child.id, "inherit": token.uuidString]])
+            view = nextView
+            fold = action.fold == true
+            lazyOutput = action.lazyOutput == true
+            start(LiveSession(target: store.server, threadID: nil, title: "New chat", archived: false,
+                              prepared: .init(backend: backend, session: child)), preset: token)
+        } catch {
+            await backend.close()
+            if case BackendConnectionError.invalidResponse = error { throw WebError.changedSettings }
+            throw error
+        }
+    }
+
     private func fork(_ action: Action) async throws -> Object {
         guard let id = action.thread, !id.isEmpty else { throw WebError.invalid }
         let temporary = action.temporary == true
@@ -333,7 +385,7 @@ final class WebClient {
                 view = action.view ?? 0
                 fold = action.fold == true
                 start(LiveSession(target: store.server, threadID: nil, title: "BTW", archived: false,
-                                  temporary: .init(backend: backend, session: child)))
+                                  prepared: .init(backend: backend, session: child), isTemporary: true))
             } else {
                 await backend.close()
             }

@@ -4,6 +4,7 @@ import Crypto
 
 enum WebError: String, LocalizedError {
     case invalid = "Invalid request."
+    case changedSettings = "Couldn’t start a new chat with the same workspace, permissions and model settings."
     case changedWorkspace = "Couldn’t open BTW with the same workspace and permissions."
     case disconnected = "Reconnect to the session first."
     case stale = "The session changed. Check the latest state before trying again."
@@ -25,6 +26,20 @@ final class AssignedBackend: SessionEnvironment {
     let interruptedReplies: InterruptedReplyStore
     private let credentials: TargetCredentials
     private(set) var diagnostic: String?
+
+    // Empty threads cannot be resumed after a socket reconnect. Keep their
+    // settings server-side so a browser cannot fabricate an access policy.
+    private var presets: [(id: UUID, settings: BackendSessionSettings)] = []
+
+    func remember(_ settings: BackendSessionSettings, id: UUID) {
+        presets.removeAll { $0.id == id }
+        presets.append((id, settings))
+        if presets.count > 128 { presets.removeFirst() }
+    }
+
+    func remembered(_ id: UUID) -> BackendSessionSettings? {
+        presets.first { $0.id == id }?.settings
+    }
 
     // The same thread can have different unsent model choices in each window.
     private var sessions: [UUID: LiveSession] = [:]

@@ -16,13 +16,14 @@ final class LiveSession {
     private(set) var archived: Bool
     private(set) var deleted = false
 
-    // A temporary fork belongs to its original connection and has no resumable history.
-    struct TemporaryFork {
+    // A prepared thread must use the connection which started it.
+    struct PreparedSession {
         let backend: any AgentBackend
         let session: BackendSession
     }
 
-    private let temporary: TemporaryFork?
+    private var prepared: PreparedSession?
+    let isTemporary: Bool
     let observeOnly: Bool
     private let initialThreadID: String?
     private let initialTitle: String
@@ -90,8 +91,10 @@ final class LiveSession {
     @ObservationIgnored private var submittingTurn = false
 
     init(target: TargetServer, threadID: String?, title: String, archived: Bool, directory: String? = nil,
-         newChatOptions: BackendTurnOptions? = nil, observeOnly: Bool = false, temporary: TemporaryFork? = nil) {
-        self.temporary = temporary
+         newChatOptions: BackendTurnOptions? = nil, observeOnly: Bool = false, prepared: PreparedSession? = nil,
+         isTemporary: Bool = false) {
+        self.prepared = prepared
+        self.isTemporary = isTemporary
         self.observeOnly = observeOnly
         self.target = target
         self.archived = archived
@@ -129,8 +132,14 @@ final class LiveSession {
     }
 
     var title: String { threadName ?? thread?.previewTitle ?? initialTitle }
-    var sessionID: String? { thread?.id ?? temporary?.session.id ?? initialThreadID }
-    var isTemporary: Bool { temporary != nil }
+    var sessionID: String? { thread?.id ?? prepared?.session.id ?? initialThreadID }
+    var freshSettings: BackendSessionSettings? {
+        guard connected, allowsWrites, !isTemporary, !updatingWorkspace, !finishingSubmission,
+              capabilities.contains(.inheritSessionSettings),
+              let directory = status.workingDirectory, let model = selectedModel, let access = status.access else { return nil }
+        return .init(directory: directory, model: model, provider: status.modelProvider,
+                     effort: selectedEffort, access: access)
+    }
     var canFork: Bool {
         connected && allowsWrites && !isTemporary && capabilities.contains(.forkSessions)
             && (activeTurnID != nil || hasEarlierHistory || entries.contains { $0.role != nil })
@@ -373,7 +382,7 @@ final class LiveSession {
         }
         do {
             let backend: any AgentBackend
-            if let temporary { backend = temporary.backend }
+            if let prepared { backend = prepared.backend }
             else { backend = try await store.connect(to: target) }
             await withTaskCancellationHandler {
                 if isCurrent(id) { await run(backend: backend, generation: id) }
@@ -630,8 +639,9 @@ final class LiveSession {
             let thread: BackendSession
             var savedHistoryOnly = false
             var observesExternalWriter = false
-            if let temporary {
-                thread = temporary.session
+            if let prepared {
+                thread = prepared.session
+                if !isTemporary { self.prepared = nil }
             } else if let previousID {
                 if archived || observeOnly {
                     // An agent thread belongs to its writer. Follow saved changes without resuming it.
