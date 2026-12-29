@@ -657,6 +657,62 @@ test("chat options rename saved chats without changing the active draft", async 
   for (const title of [active, other]) await expect(renamed(title)).toBeVisible()
 })
 
+test("editing an earlier message cancels safely or replaces the rest of the saved chat", async ({
+  page: p,
+  isMobile,
+}) => {
+  const first = "Edit history " + Date.now()
+  const original = "Original second message"
+  const later = "Later message"
+  const replacement = "Dexy selection fixture"
+  const input = p.getByLabel("Message", { exact: true })
+  const messages = p.locator("article.user")
+  const replies = p.locator("article.final")
+  async function reopen() {
+    await p.reload()
+    if (isMobile) await button(p, "Open sidebar").click()
+    await p.locator("nav .thread").filter({ hasText: first }).locator("button").first().click()
+    // Wait for live history, since a cached preview may still show the old turn.
+    await expect(button(p, "Fork")).toBeEnabled()
+  }
+  async function edit() {
+    const row = messages.filter({ hasText: original })
+    if (isMobile) await row.locator("button.plain").tap()
+    await row.locator(".time").getByRole("button", { name: "Edit message" }).click()
+    await expect(input).toHaveValue(original)
+    await expect(messages).toHaveCount(1)
+    await expect(messages).toContainText(first)
+    await expect(replies).toHaveCount(1)
+  }
+
+  for (const [i, text] of [first, original, later].entries()) {
+    await send(p, text)
+    await expect(replies).toHaveCount(i + 1)
+  }
+  await input.fill("Unsent draft")
+  await edit()
+  await input.fill("Discarded edit")
+  await button(p, "Cancel edit").click()
+  await expect(input).toHaveValue("Unsent draft")
+  await expect(messages).toContainText([first, original, later])
+  await expect(replies).toHaveCount(3)
+
+  await reopen()
+  await input.fill("Keep this draft")
+  await edit()
+  await send(p, replacement)
+  await expect(input).toHaveValue("Keep this draft")
+  async function expectReplacement() {
+    await expect(messages).toHaveCount(2)
+    await expect(messages).toContainText([first, replacement])
+    await expect(replies).toHaveCount(2)
+    await expect(replies.last()).toContainText("Selected dexy-fixture-")
+  }
+  await expectReplacement()
+  await reopen()
+  await expectReplacement()
+})
+
 test("history, search, archive and confirmed deletion", async ({ page: p, isMobile }) => {
   const title = "A test chat " + Date.now()
   await send(p, title)
@@ -679,6 +735,9 @@ test("history, search, archive and confirmed deletion", async ({ page: p, isMobi
   await button(p, "Archives").click()
   await match.locator("button").first().click()
   await expect(p.getByText("Archived · Session details")).toBeVisible()
+  if (isMobile) await p.locator("article.user button.plain").tap()
+  await expect(p.locator("article.user .time")).toBeVisible()
+  await expect(button(p, "Edit message")).toHaveCount(0)
   if (isMobile) await button(p, "Open sidebar").click()
   await button(p, "Archives").click()
   await match.locator(".icon").click()
