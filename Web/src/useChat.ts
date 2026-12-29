@@ -354,6 +354,7 @@ export function useChat() {
       view: token,
       ...next,
       lazyOutput: true,
+      lazyToolOutput: true,
       fold: localStorage.fold === "true",
     }).catch((e) => {
       if (token === view.current) setError(e.message)
@@ -377,6 +378,7 @@ export function useChat() {
           thread,
           view: next,
           lazyOutput: true,
+          lazyToolOutput: true,
           fold: localStorage.fold === "true",
         })
         // The host acknowledges first, followed by the new view's reset.
@@ -566,6 +568,7 @@ export function useChat() {
                 view: token,
                 ...selection.current,
                 lazyOutput: true,
+                lazyToolOutput: true,
                 fold: localStorage.fold === "true",
               })
               .catch((e) => {

@@ -50,7 +50,7 @@ import { ActionLabel, FoldActions, groupActions, isAction } from "./ActionGroups
 import { Actions } from "./actions"
 import { ActionStatus, Working, WorkingIcon } from "./ActivityProgress"
 import { Compression } from "./Compression"
-import { CommandOutput, Outputs, useCommandOutput } from "./CommandOutput"
+import { ActionOutput, Outputs, useActionOutput } from "./ActionOutput"
 import type { Position, Reading } from "./readingCache"
 
 export function Code({ text, lang = "" }: { text: string; lang?: string }) {
@@ -408,8 +408,14 @@ function Block({ m }: { m: Message }): ReactNode {
             </>
           }
         >
-          <Code text={m.command} lang="bash" />
-          {m.outputKey ? <CommandOutput id={m.outputKey} /> : m.output && <pre>{m.output}</pre>}
+          {m.command == null ? (
+            <small data-output-pending>Loading command…</small>
+          ) : (
+            <>
+              <Code text={m.command} lang="bash" />
+              {m.outputKey ? <ActionOutput id={m.outputKey} /> : m.output && <pre>{m.output}</pre>}
+            </>
+          )}
           {m.exit != null && <small>Exit code {m.exit}</small>}
         </Disclosure>
       )
@@ -508,7 +514,7 @@ function Block({ m }: { m: Message }): ReactNode {
           <div className="activity-event">{label}</div>
         )
       }
-      return m.body ? (
+      return m.outputKey || m.body ? (
         <Disclosure
           label={
             <>
@@ -517,7 +523,11 @@ function Block({ m }: { m: Message }): ReactNode {
             </>
           }
         >
-          <Block m={m.body} />
+          {m.outputKey ? (
+            <ActionOutput id={m.outputKey}>{(text) => <Code text={text} />}</ActionOutput>
+          ) : (
+            m.body && <Block m={m.body} />
+          )}
         </Disclosure>
       ) : (
         <div className="note">
@@ -701,7 +711,7 @@ export function Transcript({
   const [q, setQ] = useState(""),
     [index, setIndex] = useState(0)
   const displayed = useMemo(() => groupActions(rows, foldActions), [rows, foldActions])
-  const outputs = useCommandOutput(rows, search ? q : "", !!progress?.restoring)
+  const outputs = useActionOutput(rows, search ? q : "", !!progress?.restoring)
   const { hits } = outputs
   const match = rows[hits[index % hits.length]]?.id
   function trackScroll(el: HTMLElement) {

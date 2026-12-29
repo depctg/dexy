@@ -249,7 +249,7 @@ test("a live message remains anchored when reopened from saved history", async (
   await expect.poll(async () => Math.abs((await offset()) + 85)).toBeLessThan(2)
 })
 
-test("Run loads deferred output only on expansion and reuses it during search", async ({
+test("commands and tools load deferred output only on expansion and reuse it during search", async ({
   page,
   isMobile,
 }) => {
@@ -258,7 +258,7 @@ test("Run loads deferred output only on expansion and reuses it during search", 
   const requests: string[][] = []
   await page.routeWebSocket("**/ws", (ws) => {
     ws.onMessage((raw) => {
-      const { op, id, view, keys, lazyOutput } = JSON.parse(String(raw))
+      const { op, id, view, keys, lazyOutput, lazyToolOutput } = JSON.parse(String(raw))
       const reply = (result = {}) => ws.send(JSON.stringify({ id, result }))
       if (op === "targets") return reply({ items: [{ name: "Test", id: "test" }] })
       if (op === "list") return reply({ items: [] })
@@ -267,7 +267,7 @@ test("Run loads deferred output only on expansion and reuses it during search", 
         if (keys.length > 1) return reply({ split: true })
         return reply({ outputs: Object.fromEntries(keys.map((k: string) => [k, "Result for " + k])) })
       }
-      if (op === "open" && lazyOutput) {
+      if (op === "open" && lazyOutput && lazyToolOutput) {
         ws.send(
           JSON.stringify({
             event: "state",
@@ -278,7 +278,16 @@ test("Run loads deferred output only on expansion and reuses it during search", 
             state: { id: "chat", connected: true, idle: true, title: "Run", features: [], commands: [] },
             rows: ["one", "two", "three"].map((id) => ({
               id,
-              message: { kind: "run", status: "completed", summary: "ls", command: "ls", outputKey: id },
+              message:
+                id === "three"
+                  ? { kind: "run", status: "completed", summary: "ls", command: "ls", outputKey: id }
+                  : {
+                      kind: "detail",
+                      category: "tool",
+                      title: "MCP · " + id,
+                      summary: "Completed",
+                      outputKey: id,
+                    },
             })),
           }),
         )
@@ -292,7 +301,7 @@ test("Run loads deferred output only on expansion and reuses it during search", 
   await expect(runs).toHaveCount(3)
   expect(requests).toEqual([])
   await runs.first().locator("summary").click()
-  await expect(runs.first()).toContainText("Result for one")
+  await expect(runs.first().locator(".code")).toContainText("Result for one")
   expect(requests).toEqual([["one"]])
   await page.getByRole("button", { name: "Find in chat" }).click()
   const find = page.getByPlaceholder("Find in chat")
@@ -301,6 +310,91 @@ test("Run loads deferred output only on expansion and reuses it during search", 
   await find.fill("Result for three")
   await expect(runs.last()).toContainText("Result for three")
   expect(requests).toEqual([["one"], ["two", "three"], ["two"], ["three"]])
+})
+
+test("recent and bookmarked previews store action summaries without completed command bodies", async ({
+  page,
+  isMobile,
+}) => {
+  if (isMobile)
+    await page.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true }))
+  const command = {
+    kind: "run",
+    status: "completed",
+    summary: "check task",
+    command: "check task --long-script",
+    output: "transient command log",
+  }
+  const rows = [
+    { id: "intro", role: "user", message: { kind: "text", text: "start" } },
+    { id: "prior", message: { kind: "activities", rows: [{ id: "nested", message: command }] } },
+    { id: "result", message: { kind: "detail", category: "tool", title: "Saved tool", outputKey: "result" } },
+    { id: "live", message: command },
+    { id: "end", role: "assistant", message: { kind: "markdown", text: "tail\n\n".repeat(70) } },
+  ]
+  await page.routeWebSocket("**/ws", (ws) => {
+    ws.onMessage((raw) => {
+      const { op, id, view, thread } = JSON.parse(String(raw))
+      const reply = (result = {}) => ws.send(JSON.stringify({ id, result }))
+      if (op === "targets") return reply({ items: [{ name: "Test", id: "test" }] })
+      if (op === "list") return reply({ items: [{ id: "saved", title: "Saved", status: "idle", time: 1 }] })
+      if (op === "output") return reply({ outputs: { result: "transient tool log" } })
+      if (op === "open") {
+        ws.send(
+          JSON.stringify({
+            event: "state",
+            view,
+            reset: true,
+            at: 0,
+            remove: 0,
+            state: { id: thread, connected: true, idle: true, title: "Chat", features: [], commands: [] },
+            rows: thread ? rows : [],
+          }),
+        )
+      }
+      reply()
+    })
+  })
+  const cached = () =>
+    page.evaluate(
+      () =>
+        new Promise<{ first?: string; rows: unknown[] } | undefined>((resolve) => {
+          const db = indexedDB.open("roxy.transcripts")
+          db.onsuccess = () => {
+            const read = db.result.transaction("messages").objectStore("messages").get('roxy.reading.["test","saved"]')
+            read.onsuccess = () => resolve(read.result)
+            db.result.close()
+          }
+        }),
+    )
+  const sidebar = async () => {
+    if (isMobile) await page.getByRole("button", { name: "Open sidebar" }).click()
+  }
+  await page.goto("/")
+  for (const bookmark of [false, true]) {
+    await sidebar()
+    await page.locator("nav .thread button").first().click()
+    await expect(page.locator(".transcript:not([inert]) article").first()).toHaveText("start")
+    if (bookmark) {
+      await page.locator(".scroll").evaluate((el) => {
+        el.scrollTop = 0
+      })
+      await expect(page.getByRole("button", { name: "Jump to latest" })).toBeVisible()
+      await page.locator("[data-action-group] summary").first().click()
+      await page.getByText("Saved tool", { exact: true }).click()
+      await expect(page.getByText("transient tool log")).toBeVisible()
+    }
+    await sidebar()
+    await page.getByRole("button", { name: "New chat", exact: true }).click()
+    await expect.poll(async () => {
+      const snapshot = await cached()
+      return snapshot && !!snapshot.first
+    }).toBe(bookmark)
+    const snapshot = JSON.stringify((await cached())!.rows)
+    expect(snapshot.match(/check task/g)).toHaveLength(2)
+    expect(snapshot).toContain("Saved tool")
+    expect(snapshot).not.toMatch(/long-script|transient/)
+  }
 })
 
 test("a deferred Run preserves its offset and folded output searches share one queue", async ({

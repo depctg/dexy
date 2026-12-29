@@ -38,7 +38,8 @@ export function useSideChat(mode: "observe" | "btw", target?: string, thread?: s
         try {
           await client.call("select", { target })
           if (connection.current !== client) return
-          if (mode === "observe") await client.call("observe", { thread, lazyOutput: true })
+          if (mode === "observe")
+            await client.call("observe", { thread, lazyOutput: true, lazyToolOutput: true })
           else
             await client.call("fork", {
               thread,

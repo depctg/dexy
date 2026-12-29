@@ -126,12 +126,29 @@ function missingContext(rows: Row[], context?: TurnContext) {
   return context
 }
 
+// Cache only the command label and state. Full commands return with the
+// fresh transcript, and deferred results live only in the active view.
 const summaries = new WeakMap<Row, Row>()
-function summary(row: Row) {
-  if (row.message.kind !== "run" || !row.message.output) return row
+const summarized = new WeakMap<Row[], Row[]>()
+function summaryRows(rows: Row[]): Row[] {
+  const previous = summarized.get(rows)
+  if (previous) return previous
+  const compact = rows.map(summary)
+  summarized.set(rows, compact)
+  return compact
+}
+
+function summary(row: Row): Row {
+  const m = row.message
+  if (m.kind !== "run" && m.kind !== "activities") return row
   let compact = summaries.get(row)
   if (!compact) {
-    compact = { ...row, message: { ...row.message, output: undefined } }
+    if (m.kind === "activities") {
+      compact = { ...row, message: { ...m, rows: summaryRows(m.rows) } }
+    } else {
+      const label = m.summary.length > 256 ? m.summary.slice(0, 256) + "…" : m.summary
+      compact = { ...row, message: { ...m, summary: label, command: undefined, output: undefined } }
+    }
     summaries.set(row, compact)
   }
   return compact
@@ -139,6 +156,7 @@ function summary(row: Row) {
 
 function cache(key: string, rows: Row[], first?: string, recovered?: TurnContext) {
   if (deleted.has(key)) return
+  if (first !== undefined) rows = summaryRows(rows)
   const previous = snapshots.get(key)
   if (previous?.first === first && previous?.rows === rows && previous.context === recovered) return
   let context: TurnContext | undefined

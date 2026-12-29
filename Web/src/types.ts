@@ -97,7 +97,7 @@ export type Message =
   | { kind: "activities"; rows: Row[] }
   | {
       kind: "run"
-      command: string
+      command?: string
       outputKey?: string
       summary: string
       status: "running" | "completed" | "failed" | "declined" | "interrupted"
@@ -117,6 +117,7 @@ export type Message =
       summary?: string
       status?: string
       body?: Message
+      outputKey?: string
     }
   | { kind: "plan"; title: string; text?: string; steps: { title: string; state: string }[] }
   | {
@@ -210,9 +211,14 @@ export function messageText(m: Message, output?: (key: string) => string): strin
     case "detail":
       if (m.actions)
         return [m.title, ...m.actions.flatMap((a) => [a.title, a.status, a.summary, ...a.sites])].join("\n")
-      return [m.title, m.status, m.summary, m.body && messageText(m.body, output)].join("\n")
+      return [
+        m.title,
+        m.status,
+        m.summary,
+        m.outputKey ? output?.(m.outputKey) : m.body && messageText(m.body, output),
+      ].join("\n")
     case "run":
-      return [m.command, m.output ?? (m.outputKey && output?.(m.outputKey)), m.status].join("\n")
+      return [m.command ?? m.summary, m.output ?? (m.outputKey && output?.(m.outputKey)), m.status].join("\n")
     case "approval":
       return [m.title, m.command, m.text].join("\n")
     case "input":

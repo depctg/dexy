@@ -1,10 +1,19 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react"
+import {
+  type ReactNode,
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react"
 import { Actions } from "./actions"
 import { messageText, type Row } from "./types"
 
 // Output belongs to the mounted transcript, not to the cross-chat preview
-// cache. Closed Run rows need only their summary until opened or searched.
-export function useCommandOutput(rows: Row[], query: string, restoring: boolean) {
+// cache. Commands and tools need only their summary until opened or searched.
+export function useActionOutput(rows: Row[], query: string, restoring: boolean) {
   const { call } = useContext(Actions)
   const [values, setValues] = useState(new Map<string, string | null>())
   const [batchSize, setBatchSize] = useState(100)
@@ -63,17 +72,17 @@ export function useCommandOutput(rows: Row[], query: string, restoring: boolean)
         })
       })
   }, [missing, revision, call, restoring, batchSize, values])
-  return { hits, searching: !!missing.length, failed, values, load }
+  return { hits, searching: !!missing.length, failed, values, load, restoring }
 }
 
-export const Outputs = createContext<ReturnType<typeof useCommandOutput>>(null!)
+export const Outputs = createContext<ReturnType<typeof useActionOutput>>(null!)
 
-export function CommandOutput({ id }: { id: string }) {
-  const { values, load, searching } = useContext(Outputs)
+export function ActionOutput({ id, children }: { id: string; children?: (text: string) => ReactNode }) {
+  const { values, load, searching, restoring } = useContext(Outputs)
   const value = values.get(id)
   useEffect(() => {
-    if (!searching && value === undefined) load(id)
-  }, [id, value, load, searching])
+    if (!restoring && !searching && value === undefined) load(id)
+  }, [id, value, load, searching, restoring])
   if (value === undefined) return <small data-output-pending>Loading output…</small>
   if (value === null)
     return (
@@ -81,5 +90,6 @@ export function CommandOutput({ id }: { id: string }) {
         Retry loading output
       </button>
     )
-  return value ? <pre>{value}</pre> : null
+  if (!value) return null
+  return children ? children(value) : <pre>{value}</pre>
 }
