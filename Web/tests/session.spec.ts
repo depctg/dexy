@@ -93,13 +93,14 @@ test("file previews and folding preserve the chat", async ({ page: p, isMobile }
   await button(p, "Close search").click()
 })
 
-test("Fork and Find stay in the toolbar and New chat stays in the sidebar", async ({ page: p, isMobile }) => {
+const newWithSettings = "New chat with current settings"
+
+test("New chat, Fork and Find stay in the toolbar", async ({ page: p, isMobile }) => {
   const group = p.getByRole("group", { name: "Chat actions" })
-  for (const name of ["Fork", "Find in chat"])
+  for (const name of [newWithSettings, "Fork", "Find in chat"])
     await expect(group.getByRole("button", { name })).toBeInViewport({ ratio: 1 })
-  await expect(p.locator("main").getByRole("button", { name: "New chat" })).toHaveCount(0)
   if (isMobile) {
-    await expect(group.getByRole("button")).toHaveCount(3)
+    await expect(group.getByRole("button")).toHaveCount(4)
     await button(p, "Chat menu").click()
     const menu = p.getByRole("dialog", { name: "Chat menu" })
     await expect(menu.getByRole("button", { name: /Fork|Find in chat|New chat/ })).toHaveCount(0)
@@ -117,6 +118,53 @@ test("Fork and Find stay in the toolbar and New chat stays in the sidebar", asyn
   await expect(p.getByRole("textbox", { name: "Working directory" })).toBeVisible()
 })
 
+test("toolbar New chat keeps the live settings and leaves the original draft in Home", async ({
+  page: p,
+  isMobile,
+}) => {
+  const original = "Source chat " + Date.now()
+  await send(p, original)
+  await expect(p.locator(".final")).toBeVisible()
+  await send(p, "/model")
+  const directory = p.getByRole("textbox", { name: "Working directory" })
+  const permissions = p.getByRole("combobox", { name: "Permissions" })
+  const effort = p.getByRole("combobox", { name: "Reasoning effort" })
+  const next = (await directory.inputValue()) + "/alternate"
+  await directory.fill(next)
+  await button(p, "Apply").click()
+  await expect(button(p, "Apply")).toBeDisabled()
+  await permissions.selectOption(":workspace")
+  await expect(permissions).toHaveValue(":workspace")
+  await p.getByRole("combobox", { name: "Model" }).selectOption("dexy-fixture-alternate")
+  await effort.selectOption("medium")
+  await expect(effort).toHaveValue("medium")
+  await button(p, "Close").click()
+
+  const input = p.getByLabel("Message", { exact: true })
+  await input.fill("Original draft")
+  if (isMobile) await button(p, "Open sidebar").click()
+  await button(p, "Profile and servers").click()
+  await p.locator(".profile-menu").getByRole("button", { name: "Home" }).click()
+  await expect(p.locator(".top .title")).toContainText("Workspace")
+  await button(p, newWithSettings).click()
+  await expect(p.locator(".welcome")).toBeVisible()
+  await expect(p.locator("article")).toHaveCount(0)
+  await expect(input).toHaveValue("")
+  await expect(p.locator(".top .title")).toContainText("Workspace")
+  await send(p, "/status")
+  await expect(directory).toHaveValue(next)
+  await expect(permissions).toHaveValue(":workspace")
+  await expect(effort).toHaveValue("medium")
+  await expect(p.getByRole("dialog").getByText("Approval policy").locator("..")).toContainText("On request")
+  await button(p, "Close").click()
+  await send(p, "Dexy selection fixture")
+  await expect(p.locator(".final")).toHaveText(/Selected dexy-fixture-alternate at medium/)
+  await expect(p.locator("article.user")).toHaveCount(1)
+  if (isMobile) await button(p, "Open sidebar").click()
+  await p.locator("nav .thread").filter({ hasText: original }).locator("button").first().click()
+  await expect(input).toHaveValue("Original draft")
+})
+
 test("desktop chat actions stay available between two open panes", async ({ page: p, isMobile }) => {
   test.skip(!!isMobile)
   await p.setViewportSize({ width: 940, height: 660 })
@@ -132,7 +180,8 @@ test("desktop chat actions stay available between two open panes", async ({ page
   await button(p, "Open sidebar").click()
   await expect(p.getByLabel("File preview")).toBeVisible()
   await expect(button(p, "Close sidebar")).toBeVisible()
-  for (const action of ["Fork", "Find in chat"]) await expect(button(p, action)).toBeInViewport({ ratio: 1 })
+  for (const action of [newWithSettings, "Fork", "Find in chat"])
+    await expect(button(p, action)).toBeInViewport({ ratio: 1 })
   await button(p, "Chat menu").click()
   for (const action of actions) await expect(button(p, action)).toBeInViewport({ ratio: 1 })
   await p.setViewportSize({ width: 1456, height: 868 })
@@ -154,7 +203,7 @@ test("menus and sheets follow changing safe areas and the visible viewport", asy
   const side = 466 - 84
   const rightEdge = async (selector: string) =>
     p.locator(selector).evaluate((el) => el.getBoundingClientRect().right)
-  for (const name of ["Open sidebar", "Fork", "Find in chat", "Chat menu"]) {
+  for (const name of ["Open sidebar", newWithSettings, "Fork", "Find in chat", "Chat menu"]) {
     await expect(button(p, name)).toBeInViewport({ ratio: 1 })
     expect((await button(p, name).boundingBox())!.x).toBeGreaterThanOrEqual(side)
   }
