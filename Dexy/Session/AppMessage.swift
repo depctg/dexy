@@ -62,6 +62,12 @@ struct ActivityDetail: Equatable, Sendable {
         case file, tool, agent, image, hook, review, session, compression
     }
 
+    enum ToolOutput: Equatable, Sendable {
+        case inline(String)
+        case saved(turnID: String, itemID: String)
+    }
+
+    var toolOutput: ToolOutput?
     let kind: Kind
     let title: String
     var summary: String? = nil

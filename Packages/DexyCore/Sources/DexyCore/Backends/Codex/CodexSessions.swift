@@ -214,11 +214,11 @@ extension CodexBackend {
     }
 
     public func history(for session: BackendSession, cursor: String?, limit: Int) async throws -> BackendPage<BackendMessage> {
-        try await history(for: session, cursor: cursor, limit: limit, deferringOutputIn: nil)
+        try await history(for: session, cursor: cursor, limit: limit, deferringOutputIn: nil, deferToolOutput: false)
     }
 
     public func history(for session: BackendSession, cursor: String?, limit: Int,
-                        deferringOutputIn turnID: String?) async throws -> BackendPage<BackendMessage> {
+                        deferringOutputIn turnID: String?, deferToolOutput: Bool) async throws -> BackendPage<BackendMessage> {
         // Whole legacy turns can already include thousands of items.
         var pageSize = max(1, session.historyFormat == "legacy" ? min(30, limit) : limit)
         while true {
@@ -226,7 +226,7 @@ extension CodexBackend {
             do {
                 return try await readHistoryPage { connection in
                     try await self.readHistory(for: session, cursor: cursor, limit: requestedSize,
-                                               deferringOutputIn: turnID, connection: connection)
+                                               deferringOutputIn: turnID, deferToolOutput: deferToolOutput, connection: connection)
                 }
             } catch BackendConnectionError.frameTooLarge where pageSize > 1 {
                 pageSize = max(1, pageSize / 2)
@@ -236,13 +236,16 @@ extension CodexBackend {
 
     private func readHistory(
         for session: BackendSession, cursor: String?, limit: Int, deferringOutputIn turnID: String?,
-        connection: CodexConnection
+        deferToolOutput: Bool, connection: CodexConnection
     ) async throws -> BackendPage<BackendMessage> {
         if session.historyFormat == "legacy" {
             return try await turnHistory(for: session.id, cursor: cursor, limit: limit, connection: connection)
         }
         struct Params: Encodable {
-            struct Deferred: Encodable { let commandExecution = true }
+            struct Deferred: Encodable {
+                let commandExecution = true
+                let mcpToolCall: Bool?
+            }
             let threadId: String
             let cursor: String?
             let limit: Int
@@ -253,7 +256,8 @@ extension CodexBackend {
         func fetch(_ turn: String?) async throws -> ([[String: Any]], String?) {
             let frame = try await connection.requestFrame(
                 "thread/items/list",
-                params: Params(threadId: session.id, cursor: cursor, limit: limit, turnId: turn, deferOutput: turn == nil ? nil : .init())
+                params: Params(threadId: session.id, cursor: cursor, limit: limit, turnId: turn,
+                               deferOutput: turn == nil ? nil : .init(mcpToolCall: deferToolOutput ? true : nil))
             )
             return try Self.page(from: frame)
         }
@@ -279,7 +283,7 @@ extension CodexBackend {
         return BackendPage(items: messages, nextCursor: nextCursor)
     }
 
-    public func commandOutputs(sessionID: String, turnID: String, itemIDs: [String]) async throws -> [String: String] {
+    public func actionOutputs(sessionID: String, turnID: String, itemIDs: [String]) async throws -> [String: String] {
         struct Params: Encodable {
             let threadId: String
             let turnId: String
@@ -293,9 +297,12 @@ extension CodexBackend {
             var outputs: [String: String] = [:]
             for entry in entries {
                 guard entry["turnId"] as? String == turnID, let item = entry["item"] as? [String: Any],
-                      item["type"] as? String == "commandExecution", let id = item["id"] as? String,
-                      let output = item["aggregatedOutput"] as? String else { continue }
-                outputs[id] = output
+                      let id = item["id"] as? String else { continue }
+                if item["type"] as? String == "commandExecution" {
+                    outputs[id] = item["aggregatedOutput"] as? String
+                } else {
+                    outputs[id] = CodexMessage.plainToolOutput(item)
+                }
             }
             return outputs
         }

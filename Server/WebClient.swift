@@ -10,7 +10,7 @@ private struct Action: Decodable {
     let target: UUID?
     let thread, title, cursor, value, key, choice, forkSource, inherit: String?
     let archived, fold, temporary, home: Bool?
-    let restore, lazyOutput: Bool?
+    let restore, lazyOutput, lazyToolOutput: Bool?
     let keys: [String]?
     let revision: UUID?
     let answers: [String: String]?
@@ -46,6 +46,7 @@ final class WebClient {
     private var runner: Task<Void, Never>?
     private var historyReads: [Int: Task<Void, Never>] = [:]
     private var lazyOutput = false
+    private var lazyToolOutput = false
     private var fold = false
     private var view = 0
     private var rows: [TranscriptEntry] = []
@@ -225,7 +226,7 @@ final class WebClient {
         while first < shared, rows[first] == visible[first] { first += 1 }
         var tail = 0
         while tail < shared - first, rows[rows.count - 1 - tail] == visible[visible.count - 1 - tail] { tail += 1 }
-        let inserted = visible[first..<(visible.count - tail)].map { $0.web(lazyOutput: lazyOutput) }
+        let inserted = visible[first..<(visible.count - tail)].map { $0.web(lazyOutput: lazyOutput, lazyToolOutput: lazyToolOutput) }
         send(["event": "state", "view": view, "reset": reset, "state": state, "at": first, "remove": rows.count - first - tail, "rows": inserted])
         rows = visible
     }
@@ -243,7 +244,7 @@ final class WebClient {
                 try Task.checkCancellation()
                 let result: Object
                 if action.op == "earlier" {
-                    let advanced = await live.loadEarlier(restoring: action.restore == true, lazyOutput: lazyOutput)
+                    let advanced = await live.loadEarlier(restoring: action.restore == true, lazyOutput: lazyOutput, lazyToolOutput: lazyToolOutput)
                     guard generation == token else { throw WebError.stale }
                     // Deliver the splice before acknowledging progress, even
                     // when the observation callback hasn't run yet.
@@ -252,7 +253,7 @@ final class WebClient {
                 } else {
                     guard lazyOutput, let keys = action.keys, (1...100).contains(keys.count) else { throw WebError.invalid }
                     do {
-                        result = ["outputs": try await live.commandOutputs(for: Set(keys))]
+                        result = ["outputs": try await live.actionOutputs(for: Set(keys))]
                     } catch BackendConnectionError.frameTooLarge where keys.count > 1 {
                         result = ["split": true]
                     }
@@ -315,10 +316,12 @@ final class WebClient {
         case "observe":
             guard let id = action.thread, !id.isEmpty else { throw WebError.invalid }
             lazyOutput = action.lazyOutput == true
+            lazyToolOutput = lazyOutput && action.lazyToolOutput == true
             start(LiveSession(target: store.server, threadID: id, title: "Subagent", archived: false, observeOnly: true))
         case "open":
             view = action.view ?? 0
             lazyOutput = action.lazyOutput == true
+            lazyToolOutput = lazyOutput && action.lazyToolOutput == true
             fold = action.fold == true
             start(LiveSession(target: store.server, threadID: action.thread, title: action.title ?? "New chat",
                               archived: action.archived == true, directory: action.value,
@@ -363,6 +366,7 @@ final class WebClient {
             view = nextView
             fold = action.fold == true
             lazyOutput = action.lazyOutput == true
+            lazyToolOutput = lazyOutput && action.lazyToolOutput == true
             start(LiveSession(target: store.server, threadID: nil, title: "New chat", archived: false,
                               prepared: .init(backend: backend, session: child)), preset: token)
         } catch {
@@ -412,7 +416,7 @@ final class WebClient {
             fold = action.fold == true
             let visible = live.webEntries(fold: fold)
             send(["event": "state", "view": view, "state": live.web(forkSource: generation),
-                  "at": 0, "remove": rows.count, "rows": visible.map { $0.web(lazyOutput: lazyOutput) }])
+                  "at": 0, "remove": rows.count, "rows": visible.map { $0.web(lazyOutput: lazyOutput, lazyToolOutput: lazyToolOutput) }])
             rows = visible
         case "send":
             guard live.connected else { throw WebError.disconnected }

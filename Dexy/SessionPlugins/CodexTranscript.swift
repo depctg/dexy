@@ -549,6 +549,14 @@ struct CodexTranscript: SessionPlugin {
            message.params?["outputDeferred"] as? Bool == true || run.output?.isEmpty == false {
             run.savedOutput = .init(turnID: turn, itemID: id)
             rendered = .run(run)
+        } else if let item, item.string("type") == "mcpToolCall", case var .detail(detail) = rendered,
+                  let turn = received.turnID, let id = received.itemID {
+            if saved, message.params?["outputDeferred"] as? Bool == true {
+                detail.toolOutput = .saved(turnID: turn, itemID: id)
+            } else if let text = CodexMessage.plainToolOutput(item), !text.isEmpty {
+                detail.toolOutput = .inline(text)
+            }
+            rendered = .detail(detail)
         }
         return TranscriptEntry(id: itemID(received) ?? UUID().uuidString, message: rendered, role: role)
     }

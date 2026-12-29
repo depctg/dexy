@@ -407,7 +407,7 @@ final class LiveSession {
         _ = await loadEarlier(restoring: false, lazyOutput: false)
     }
 
-    func loadEarlier(restoring: Bool, lazyOutput: Bool) async -> Bool {
+    func loadEarlier(restoring: Bool, lazyOutput: Bool, lazyToolOutput: Bool = false) async -> Bool {
         guard connected, !loadingEarlier, hasEarlierHistory, let backend, let thread else { return false }
         let id = generation
         loadingEarlier = true
@@ -421,7 +421,7 @@ final class LiveSession {
                 return transcript.earlierBoundary(in: messages)
             } fetch: { cursor in
                 let page = try await backend.history(for: thread, cursor: cursor, limit: 100,
-                                                     deferringOutputIn: lazyOutput ? turn : nil)
+                                                     deferringOutputIn: lazyOutput ? turn : nil, deferToolOutput: lazyToolOutput)
                 guard isCurrent(id) else { throw CancellationError() }
                 turn = page.singleTurn
                 return page
@@ -441,7 +441,7 @@ final class LiveSession {
 
     // Only resolve references already projected into this conversation. A
     // browser-supplied row key is never treated as a turn or item identifier.
-    func commandOutputs(for keys: Set<String>) async throws -> [String: String] {
+    func actionOutputs(for keys: Set<String>) async throws -> [String: String] {
         guard connected, let backend, let thread else { throw BackendConnectionError.closed }
         var result: [String: String] = [:]
         var bytes = 0
@@ -452,13 +452,22 @@ final class LiveSession {
         }
         var missing: [String: [String: String]] = [:]
         for entry in entries where keys.contains(entry.id) {
-            guard case let .run(run) = entry.message else { continue }
-            if let output = run.output, !output.isEmpty { try append(output, for: entry.id) }
-            else if let source = run.savedOutput { missing[source.turnID, default: [:]][source.itemID] = entry.id }
+            switch entry.message {
+            case let .run(run):
+                if let output = run.output, !output.isEmpty { try append(output, for: entry.id) }
+                else if let source = run.savedOutput { missing[source.turnID, default: [:]][source.itemID] = entry.id }
+            case let .detail(detail):
+                switch detail.toolOutput {
+                case let .inline(text): try append(text, for: entry.id)
+                case let .saved(turn, item): missing[turn, default: [:]][item] = entry.id
+                case nil: continue
+                }
+            default: continue
+            }
         }
         for (turn, rowIDs) in missing {
             try Task.checkCancellation()
-            let outputs = try await backend.commandOutputs(sessionID: thread.id, turnID: turn, itemIDs: Array(rowIDs.keys))
+            let outputs = try await backend.actionOutputs(sessionID: thread.id, turnID: turn, itemIDs: Array(rowIDs.keys))
             for (item, output) in outputs {
                 if let key = rowIDs[item] { try append(output, for: key) }
             }
