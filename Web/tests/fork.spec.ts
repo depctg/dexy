@@ -9,6 +9,7 @@ async function chat(page: Page) {
   const sockets: WebSocketRoute[] = []
   const items = [{ id: "parent", title: "Original" }]
   let fork!: (error?: string) => void
+  let fresh!: (error?: string) => void
   let finish!: () => void
   await page.routeWebSocket("**/ws", (ws) => {
     const socket = sockets.push(ws) - 1
@@ -27,7 +28,7 @@ async function chat(page: Page) {
             idle: !turn,
             turn,
             commands: [],
-            features: ["fork", "attachments", "files", "steer"],
+            features: ["fresh", "fork", "attachments", "files", "steer"],
             forkSource: id === "parent" ? "source-" + socket : undefined,
           },
           rows: text ? [{ id: "row", role: "user", message: { kind: "text", text } }] : [],
@@ -50,6 +51,11 @@ async function chat(page: Page) {
         )
         finish = () => publish(current, view, "Parent finished")
         reply()
+      } else if (op === "fresh") {
+        fresh = (error) => {
+          reply({ id: "child", inherit: "handle" }, error)
+          if (!error) publish("child", view, "Late replacement")
+        }
       } else if (op === "fork" && temporary) {
         publish("side", 0, "")
         reply({ id: "side" })
@@ -69,7 +75,13 @@ async function chat(page: Page) {
   await message(page).fill("Parent draft")
   await page.locator('input[type="file"]').setInputFiles(file)
   await expect(button(page, "Remove draft.txt")).toBeVisible()
-  return { requests, sockets, finish: () => finish(), fork: (error?: string) => fork(error) }
+  return {
+    requests,
+    sockets,
+    finish: () => finish(),
+    fork: (error?: string) => fork(error),
+    fresh: (error?: string) => fresh(error),
+  }
 }
 
 test.beforeEach(async ({ page, isMobile }) => {
@@ -119,6 +131,35 @@ test("Fork failures and late responses never replace the current chat", async ({
   await expect.poll(() => mock.requests.filter((r) => r.op === "list").length).toBeGreaterThan(1)
   await expect(message(page)).toHaveValue("Different chat")
   await expect(button(page, "Fork")).toBeDisabled()
+})
+
+test("toolbar New chat keeps the source after failure and ignores stale replies", async ({
+  page,
+  isMobile,
+}) => {
+  const mock = await chat(page)
+  const fresh = button(page, "New chat with current settings")
+  const attempts = () => mock.requests.filter((r) => r.op === "fresh")
+  await fresh.click()
+  await expect.poll(attempts).toMatchObject([{ socket: 0, thread: "parent" }])
+  mock.fresh("Unable to preserve settings")
+  await expect(page.getByText("Unable to preserve settings")).toBeVisible()
+  await expect(page.locator("article")).toContainText("Shared context")
+  await expect(message(page)).toHaveValue("Parent draft")
+  await expect(button(page, "Remove draft.txt")).toBeVisible()
+  await fresh.click()
+  await expect.poll(attempts).toHaveLength(2)
+  if (isMobile) await button(page, "Open sidebar").click()
+  await button(page, "New chat").click()
+  await expect(message(page)).toHaveValue("")
+  await message(page).fill("Different chat")
+  const lists = () => mock.requests.filter((r) => r.op === "list").length
+  const count = lists()
+  mock.fresh()
+  mock.sockets[0].send(JSON.stringify({ event: "sessions", target: "workspace" }))
+  await expect.poll(lists).toBeGreaterThan(count)
+  await expect(message(page)).toHaveValue("Different chat")
+  await expect(page.getByText("Late replacement")).toHaveCount(0)
 })
 
 test("BTW stays separate while the main turn finishes and never reconnects a temporary chat", async ({
