@@ -634,12 +634,18 @@ function EditMessage({ row }: { row: Row }) {
   return edit ? <Icon label="Edit message" icon={Pencil} action={() => edit(row)} /> : null
 }
 
-const Entry = memo(function Entry({ row, hit, phone }: { row: Row; hit: boolean; phone: boolean }) {
+const Entry = memo(function Entry({
+  row,
+  hit,
+  phone,
+  cached,
+}: { row: Row; hit: boolean; phone: boolean; cached?: boolean }) {
   const [showTime, setShowTime] = useState(false)
   const bubble = phone && row.role === "user" && row.message.kind === "text" && row.time != null
   return (
     <article
       data-row-id={row.id}
+      inert={cached}
       className={(row.role === "user" ? "user" : row.final ? "final" : "activity") + (hit ? " hit" : "")}
     >
       {phone && row.final && row.duration != null && row.duration >= 1 && row.message.kind !== "group" && (
@@ -665,7 +671,7 @@ const Entry = memo(function Entry({ row, hit, phone }: { row: Row; hit: boolean;
         <div className="time">
           {row.duration != null && "Worked for " + duration(row.duration) + "  "}
           {row.time && clock(row.time)}
-          {row.role === "user" && row.editable && <EditMessage row={row} />}
+          {row.role === "user" && row.editable && !cached && <EditMessage row={row} />}
         </div>
       )}
     </article>
@@ -693,6 +699,8 @@ function visiblePosition(item: HTMLElement, top: number): Position | undefined {
   const open = Array.from(item.querySelectorAll("details")).flatMap((d, index) => (d.open ? [index] : []))
   return { id, offset: item.getBoundingClientRect().top - top, open: open.length ? open : undefined }
 }
+
+const noRows: Row[] = []
 
 export function Transcript({
   foldActions,
@@ -724,16 +732,20 @@ export function Transcript({
   // A prepend can extend the first action group, changing its first row.
   // Retain its React key so the disclosure and its open children stay mounted.
   const groupKeys = useRef(new Set<string>())
+  const prefix = useVisibleRows(progress?.prefix ?? noRows, foldActions)
+  const cached = useMemo(() => new Set(prefix.map((row) => row.id)), [prefix])
+  // Include the preview only in rendering, not search, actions or server splices.
+  const presentation = useMemo(() => (prefix.length ? prefix.concat(rows) : rows), [prefix, rows])
   const displayed = useMemo(
     () =>
       foldActions
-        ? groupActions(rows, true).map((row) =>
+        ? groupActions(presentation, true).map((row) =>
             "actions" in row
               ? { ...row, key: row.actions.find((action) => groupKeys.current.has(action.id))?.id ?? row.id }
               : row,
           )
-        : rows,
-    [rows, foldActions],
+        : presentation,
+    [presentation, foldActions],
   )
   useLayoutEffect(() => {
     groupKeys.current.clear()
@@ -780,7 +792,7 @@ export function Transcript({
     }
     if (!rows.length) return
     const el = ref.current!
-    const row = rowContaining(rows, saved.id)
+    const row = rowContaining(presentation, saved.id)
     const wrapper =
       row && displayed.find((r) => r.id === row.id || ("actions" in r && r.actions.includes(row)))
     const item = wrapper && el.querySelector<HTMLElement>(`article[data-row-id="${CSS.escape(wrapper.id)}"]`)
@@ -914,7 +926,7 @@ export function Transcript({
       )}
       <div className="scroll" ref={ref} onScroll={(e) => trackScroll(e.currentTarget)}>
         <div className="column transcript" inert={progress?.restoring}>
-          {earlier && (
+          {(earlier || progress?.previewEarlier) && (
             <button
               className="earlier pill"
               disabled={loading || progress?.restoring}
@@ -924,7 +936,7 @@ export function Transcript({
                 call("earlier").catch((e) => error(e.message))
               }}
             >
-              {loading ? <WorkingIcon label="Loading earlier messages" /> : "Load earlier messages"}
+              {loading && !prefix.length ? <WorkingIcon label="Loading earlier messages" /> : "Load earlier messages"}
             </button>
           )}
           {progress?.context && (
@@ -950,12 +962,19 @@ export function Transcript({
                     key={row.key}
                     data-row-id={row.id}
                     data-action-group=""
+                    inert={cached.has(row.id)}
                     className={match && row.actions.some((r) => r.id === match) ? "activity hit" : "activity"}
                   >
                     <ActionGroup actions={row.actions} />
                   </article>
                 ) : (
-                  <Entry key={row.id} row={row} phone={phone} hit={match === row.id} />
+                  <Entry
+                    key={row.id}
+                    row={row}
+                    phone={phone}
+                    hit={match === row.id}
+                    cached={cached.has(row.id)}
+                  />
                 ),
               )}
             </FoldActions.Provider>

@@ -191,6 +191,19 @@ test("reading progress follows a chat across switches and reloads until reaching
   await expect(button("Send")).toBeEnabled()
   expect(sends).toBe(0)
 
+  // A warm return to an unchanged tail keeps its position on screen as
+  // Connecting is replaced with the live composer's controls.
+  await open("North other")
+  await atEnd("North other")
+  let cachedBottom = 0
+  const last = scroll.locator("article").last()
+  await whileOpening("North shared", async () => {
+    await expect(last).toBeInViewport()
+    cachedBottom = await last.evaluate((node) => node.getBoundingClientRect().bottom)
+  })
+  await atEnd("North shared")
+  expect(await last.evaluate((node) => node.getBoundingClientRect().bottom)).toBeCloseTo(cachedBottom, 0)
+
   // Sending during a second restoration must reveal the live conversation
   // immediately. A late prepend must never drag the reader back up.
   await scroll.evaluate((el) => {
@@ -764,6 +777,7 @@ test("a running chat keeps its prompt and progress beyond a long tail of command
               idle: !active,
               turn: active ? turn : null,
               loadingRecent,
+              loadingEarlier: loadingRecent,
               features: [],
               commands: [],
             },
@@ -797,17 +811,27 @@ test("a running chat keeps its prompt and progress beyond a long tail of command
     await expect.poll(() => !!resume).toBe(true)
     await expect(transcript.getByText(prompt)).toBeInViewport()
     await expect(transcript.getByText(progress)).toBeInViewport()
-    await expect(transcript.getByText("Previous answer")).toBeVisible()
+    const previousAnswer = transcript.locator('article[data-row-id="answer"]')
+    await expect(previousAnswer).toBeVisible()
+    const cached = await previousAnswer.elementHandle()
+    const top = await previousAnswer.evaluate((node) => node.getBoundingClientRect().top)
     resume!()
     await check(visit + 1)
     await expect(transcript.locator(".transcript[inert]")).toHaveCount(0)
+    // A partial live page should not replace cached messages with an excerpt
+    // while the host catches up, or remount the same rows a moment later.
+    expect(await cached!.evaluate((node) => node.isConnected)).toBe(true)
+    await expect(previousAnswer).toHaveAttribute("inert", "")
+    expect(await previousAnswer.evaluate((node) => node.getBoundingClientRect().top)).toBeCloseTo(top, 0)
     await expect(transcript.getByText(/Earlier in this turn/)).toHaveCount(0)
     backfill()
+    await expect(previousAnswer).not.toHaveAttribute("inert")
     await expect(transcript.locator('article[data-row-id="prior"]')).toBeVisible()
     await expect(transcript.locator('article[data-row-id="update"]')).toContainText(progress)
     await expect(transcript.locator('article[data-row-id="prompt"]')).toContainText(prompt)
     await expect(transcript.locator("article.user")).toHaveCount(2)
     await expect(transcript.getByText("Run 551 actions")).toBeVisible()
+    expect(await cached!.evaluate((node) => node.isConnected)).toBe(true)
     await expect(transcript.locator(".transcript > :first-child")).toHaveText("Load earlier messages")
   }
   // Reading the prior answer above expanded commands creates a mid-chat bookmark.

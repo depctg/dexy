@@ -7,6 +7,8 @@ export type Reading = {
   restoring: boolean
   readonly position?: Position
   context?: TurnContext
+  prefix?: Row[]
+  previewEarlier?: boolean
   save: (position?: Position) => void
   saveLatest: () => void
 }
@@ -183,11 +185,17 @@ function summary(row: Row): Row {
   return compact
 }
 
-function cache(key: string, rows: Row[], first?: string, recovered?: TurnContext) {
+function cache(key: string, rows: Row[], earlier: boolean, first?: string, recovered?: TurnContext) {
   if (deleted.has(key)) return
   if (first !== undefined) rows = summaryRows(rows)
   const previous = snapshots.get(key)
-  if (previous?.first === first && previous?.rows === rows && previous.context === recovered) return
+  if (
+    previous?.first === first &&
+    previous?.rows === rows &&
+    previous.context === recovered &&
+    previous.earlier === earlier
+  )
+    return
   let context: TurnContext | undefined
   let bytes = 1
   if (first !== undefined) {
@@ -236,10 +244,12 @@ function cache(key: string, rows: Row[], first?: string, recovered?: TurnContext
       void persist(key)
       return
     }
+    earlier ||= tail.length < rows.length
     rows = tail.reverse()
     if (
       previous &&
       !previous.first &&
+      previous.earlier === earlier &&
       previous.rows.length === rows.length &&
       previous.rows.every((row, i) => rows[i] === row) &&
       previous.context?.prompt === context?.prompt &&
@@ -247,7 +257,7 @@ function cache(key: string, rows: Row[], first?: string, recovered?: TurnContext
     )
       return
   }
-  const snapshot = { rows, bytes, first, context }
+  const snapshot = { rows, bytes, first, context, earlier }
   remember(key, snapshot)
   // A turn may be streaming below the saved position. Batch those writes
   // with bookmark updates instead of cloning the transcript for each token.
@@ -352,11 +362,27 @@ export function readingFor(
   loadingRecent = false,
 ): Reading {
   let mark = bookmark(key)
+  const cached = snapshots.get(key)
+  if (restoring) earlier = !!cached?.earlier
+  // The live tail can span only a few commands. Keep the older cached
+  // rows on screen until automatic history reaches them. An exact overlap
+  // is required, and only authoritative rows can provide live controls.
+  let prefix: Row[] | undefined
+  if (!restoring && loadingRecent && earlier && cached && rows.length) {
+    const start = cached.rows.findIndex((row) => row.id === rows[0].id && row.turn === rows[0].turn)
+    if (start > 0) {
+      const live = new Set(rows.map((row) => row.id))
+      prefix = cached.rows.slice(0, start).filter((row) => !live.has(row.id))
+    }
+  }
+  const visible = prefix ? prefix.concat(rows) : rows
   const context =
-    restoring || earlier ? missingContext(rows, recovered ?? snapshots.get(key)?.context) : undefined
+    restoring || earlier ? missingContext(visible, recovered ?? cached?.context) : undefined
   return {
     key,
     restoring,
+    prefix,
+    previewEarlier: restoring && earlier,
     context,
     get position() {
       return mark?.position
@@ -367,20 +393,20 @@ export function readingFor(
       const prior = snapshots.get(key)?.rows
       if (loadingRecent && prior && prior.length > rows.length && prior.at(-1)?.turn === rows.at(-1)?.turn) return
       // Switching chats must not clear a bookmark set by another window.
-      if (rows.length && !restoring && !mark && !bookmark(key)) cache(key, rows, undefined, recovered)
+      if (rows.length && !restoring && !mark && !bookmark(key)) cache(key, visible, earlier, undefined, recovered)
     },
     save(position) {
       if (deleted.has(key)) return
       if (!position) {
         if (mark) clearBookmark(key)
         mark = undefined
-        if (rows.length) cache(key, rows, undefined, recovered)
+        if (rows.length) cache(key, visible, earlier, undefined, recovered)
         if (restoring) onLatest?.()
         return
       }
       if (!rows.length) return
-      mark = { first: rows[0].id, position }
-      cache(key, rows, mark.first, context)
+      mark = { first: visible[0].id, position }
+      cache(key, visible, earlier, mark.first, context)
       pending.set(key, mark)
       if (!timer) timer = window.setTimeout(flush, 250)
     },
