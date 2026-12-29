@@ -169,7 +169,12 @@ test("opening BTW releases the hidden parent’s action search", async ({ page, 
   await button(page, "Find in chat").click()
   await page.getByPlaceholder("Find in chat").fill("Shared")
   await expect.poll(subscriptions).toHaveLength(1)
-  if (isMobile) await button(page, "Chat menu").click()
+  // The phone toolbar is hidden during Find. Close before the host has
+  // confirmed allActions, while desktop can switch directly to BTW.
+  if (isMobile) {
+    await button(page, "Close search").click()
+    await button(page, "Chat menu").click()
+  }
   await button(page, "BTW").click()
   await expect(page).toHaveTitle("Roxy - BTW")
   await expect.poll(subscriptions).toMatchObject([
