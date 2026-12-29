@@ -1081,3 +1081,66 @@ test("streaming and finishing a reply leave previous live messages in place", as
   await expect(page.locator('[data-row-id="result"].final')).toContainText("Done")
   await check()
 })
+
+test("a finished turn stops cached progress before manual paging", async ({ page, isMobile }) => {
+  if (isMobile)
+    await page.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true }))
+  const turn = "build"
+  const prefix = (running: boolean) => [
+    { id: "compress", turn, message: { kind: "detail", category: "compression",
+      title: "Compression", status: running ? "running" : "completed" } },
+    { id: "command", turn, actionRunning: running, actionStart: 1000,
+      message: { kind: "lazyAction", count: 1 } },
+    { id: "thought", turn, message: { kind: "reasoning", steps: [], running } },
+  ]
+  const tail = { id: "last", turn, actionEnd: 1005, message: { kind: "lazyAction", count: 1 } }
+  let second = false
+  let finish!: () => void
+  await page.routeWebSocket("**/ws", (ws) => {
+    let backfill!: () => void
+    ws.onMessage((raw) => {
+      const { op, id, view, thread } = JSON.parse(String(raw))
+      const reply = (result = {}) => ws.send(JSON.stringify({ id, result }))
+      if (op === "targets") return reply({ items: [{ id: "test", name: "Test" }] })
+      if (op === "list")
+        return reply({ items: ["Build", "Other"].map((title) => ({ id: title, title, time: 1, status: "idle" })) })
+      if (op === "earlier") backfill()
+      if (op === "open") {
+        const send = (rows: object[], reset: boolean, idle: boolean, earlier: boolean) =>
+          ws.send(JSON.stringify({
+            event: "state", view, reset, at: 0, remove: 0, rows,
+            state: { id: thread || "new", title: thread, connected: true, idle, earlier,
+              turn: idle ? undefined : turn, features: [], commands: [] },
+          }))
+        backfill = () => send(prefix(false), false, true, false)
+        if (thread !== "Build") send([], true, true, false)
+        else {
+          send(second ? [tail] : [...prefix(true), tail], true, false, second)
+          finish = () => send([], false, true, true)
+          second = true
+        }
+      }
+      reply()
+    })
+  })
+  await page.goto("/")
+  const open = async (title: string) => {
+    if (isMobile) await page.getByRole("button", { name: "Open sidebar" }).click()
+    await page.locator("nav .thread").filter({ hasText: title }).locator("button").first().click()
+  }
+  const chat = page.locator(".transcript")
+  await open("Build")
+  await expect(chat.getByLabel("In progress")).toHaveCount(2)
+  await open("Other")
+  await expect(chat.getByLabel("In progress")).toHaveCount(0)
+  await open("Build")
+  await expect(chat.locator('[data-row-id="compress"][inert]')).toBeVisible()
+  await expect(chat.getByLabel("In progress")).toHaveCount(2)
+  finish()
+  await expect(chat.getByLabel("Finished")).toBeVisible()
+  await expect(chat.getByLabel("In progress")).toHaveCount(0)
+  await expect(chat.locator(".run-status")).toHaveText("5s")
+  await chat.getByText("Load earlier messages").click()
+  await expect(chat.getByText("Compressed context")).toBeVisible()
+  await expect(chat.getByText("Run 2 actions")).toBeVisible()
+})

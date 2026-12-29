@@ -188,13 +188,31 @@ export function unchanged(previous: Snapshot | undefined, next: Snapshot | undef
   )
 }
 
+// Cached progress is only a hint. Once its turn ends, keep the timing
+// bounds but don't guess a final outcome until the live page arrives.
+function stoppedMessage(m: Message): Message {
+  if (m.kind === "reasoning" && m.running) return { ...m, running: false }
+  if (m.kind === "detail" && m.category === "compression" && m.status === "running")
+    return { ...m, status: undefined }
+  if (m.kind === "group") return { ...m, items: m.items.map(stoppedMessage) }
+  return m
+}
+
+function stoppedRow(row: Row): Row {
+  const message = stoppedMessage(row.message)
+  return row.actionRunning || message !== row.message ? { ...row, actionRunning: false, message } : row
+}
+
 // The first live page can be just a few actions. Keep the older cached
 // rows read-only until a live page actually reaches them. Automatic paging
 // can stop when a new turn arrives, even with older history outstanding.
-export function cachedPrefix(rows: Row[], cached?: Snapshot) {
+export function cachedPrefix(rows: Row[], cached?: Snapshot, activeTurn?: string) {
   if (!cached || !rows.length) return
   const start = cached.rows.findIndex((row) => row.id === rows[0].id && row.turn === rows[0].turn)
   if (start <= 0) return
   const live = new Set(rows.map((row) => row.id))
-  return cached.rows.slice(0, start).filter((row) => !live.has(row.id))
+  return cached.rows
+    .slice(0, start)
+    .filter((row) => !live.has(row.id))
+    .map((row) => activeTurn && row.turn === activeTurn ? row : stoppedRow(row))
 }

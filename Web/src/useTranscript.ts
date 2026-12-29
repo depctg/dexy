@@ -127,7 +127,7 @@ export function useTranscript(
             if (latest.current?.connected) setPreview(undefined)
           })
         : undefined,
-    [key, shown, preview, session?.earlier, session?.loadingRecent, session?.turnContext],
+    [key, shown, preview, session?.earlier, session?.loadingRecent, session?.turn, session?.turnContext],
   )
   useLayoutEffect(() => {
     active.current = session?.connected ? reading : undefined
