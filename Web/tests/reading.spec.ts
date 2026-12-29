@@ -829,7 +829,8 @@ test("a running chat keeps its prompt and progress beyond a long tail of command
   const transcript = page.locator(".scroll")
   const check = async (visit: number) => {
     await expect(transcript.getByText("Run 551 actions")).toBeInViewport()
-    await expect(transcript.getByText("live check " + visit, { exact: true })).toHaveCount(0)
+    const summary = transcript.locator("[data-action-group] summary")
+    await expect(summary.getByText("live check " + visit, { exact: true })).toBeVisible()
     await expect(transcript.getByText(progress)).toBeInViewport()
     await expect(transcript.getByText(prompt)).toBeInViewport()
   }
@@ -846,6 +847,7 @@ test("a running chat keeps its prompt and progress beyond a long tail of command
     await expect(transcript.getByText(prompt)).toBeInViewport()
     await expect(transcript.getByText(progress)).toBeInViewport()
     await expect(transcript.locator("[data-action-group] .run-status")).toHaveText("9m 10s")
+    await expect(transcript.getByText(/live check/)).toHaveCount(0)
     const previousAnswer = transcript.locator('article[data-row-id="answer"]')
     await expect(previousAnswer).toBeVisible()
     const cached = await previousAnswer.elementHandle()
