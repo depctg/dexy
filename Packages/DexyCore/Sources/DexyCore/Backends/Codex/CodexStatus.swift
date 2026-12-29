@@ -74,7 +74,9 @@ enum CodexStatus {
             return .statusChanged(.settings(workingDirectory: settings.cwd, reasoningLevel: settings.effort,
                                             model: settings.model, modelProvider: settings.modelProvider,
                                             access: codexAccess(profile: settings.activePermissionProfile,
-                                                                sandbox: settings.sandboxPolicy, approval: settings.approvalPolicy),
+                                                                sandbox: settings.sandboxPolicy, approval: settings.approvalPolicy,
+                                                                reviewer: settings.approvalsReviewer,
+                                                                roots: settings.environments?.first?.runtimeWorkspaceRoots),
                                             interactionMode: settings.collaborationMode?.value))
         case "thread/tokenUsage/updated":
             guard let usage = try? decoder.decode(Notification<TokenUpdate>.self, from: frame).params.tokenUsage else { return nil }
@@ -104,6 +106,9 @@ enum CodexStatus {
             let model: String?
             let modelProvider: String?
             let activePermissionProfile: CodexPermissionID?
+            struct Environment: Decodable { let runtimeWorkspaceRoots: [String]? }
+            let environments: [Environment]?
+            let approvalsReviewer: String?
             let sandboxPolicy: CodexSandbox?
             let approvalPolicy: CodexApprovalPolicy?
             let collaborationMode: CodexCollaborationMode?

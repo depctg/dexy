@@ -31,10 +31,28 @@ public struct BackendPermissionProfile: Identifiable, Decodable, Sendable, Equat
     }
 }
 
+public struct BackendSessionSettings: Sendable, Equatable {
+    public let directory: String
+    public let model: String
+    public let provider: String?
+    public let effort: String?
+    public let access: BackendSessionAccess
+
+    public init(directory: String, model: String, provider: String?, effort: String?, access: BackendSessionAccess) {
+        self.directory = directory
+        self.model = model
+        self.provider = provider
+        self.effort = effort
+        self.access = access
+    }
+}
+
 public struct BackendSessionAccess: Sendable, Equatable {
     public let profileID: String?
     public let mode: String?
     public let approvalPolicy: String?
+    // Backend-only provenance. Display labels alone cannot reproduce a sandbox or granular approval rules.
+    var codex: CodexAccessPolicy?
 
     public init(profileID: String?, mode: String?, approvalPolicy: String?) {
         self.profileID = profileID

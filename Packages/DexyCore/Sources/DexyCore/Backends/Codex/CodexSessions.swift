@@ -86,6 +86,42 @@ extension CodexBackend {
         return result.session
     }
 
+    public func createSession(inheriting settings: BackendSessionSettings) async throws -> BackendSession {
+        struct Params: Encodable {
+            let cwd: String
+            let runtimeWorkspaceRoots: [String]?
+            let model: String
+            let modelProvider: String?
+            let config: [String: String]?
+            let approvalPolicy: CodexApprovalPolicy?
+            let approvalsReviewer: String?
+            let permissions: String?
+            let sandbox: String?
+        }
+        guard let policy = settings.access.codex else { throw BackendContentError.unsupportedOperation }
+        let profile = settings.access.profileID
+        let sandbox: String? = switch policy.sandbox?.type {
+        case "readOnly": "read-only"
+        case "workspaceWrite": "workspace-write"
+        case "dangerFullAccess": "danger-full-access"
+        default: nil
+        }
+        guard profile != nil || sandbox != nil else { throw BackendContentError.unsupportedOperation }
+        let params = Params(cwd: settings.directory, runtimeWorkspaceRoots: policy.roots, model: settings.model,
+                            modelProvider: settings.provider, config: settings.effort.map { ["model_reasoning_effort": $0] },
+                            approvalPolicy: policy.approval, approvalsReviewer: policy.reviewer,
+                            permissions: profile, sandbox: profile == nil ? sandbox : nil)
+        let result = try await connection.request("thread/start", params: params, as: ThreadReply.self)
+        let child = result.session
+        guard !child.id.isEmpty, result.thread.ephemeral != true, child.workingDirectory == settings.directory,
+              child.access == settings.access, child.model == settings.model,
+              settings.provider == nil || child.modelProvider == settings.provider,
+              settings.effort == nil || child.reasoningLevel == settings.effort else {
+            throw BackendConnectionError.invalidResponse
+        }
+        return child
+    }
+
     public func forkSession(id: String, temporary: Bool, options: BackendTurnOptions, provider: String?) async throws -> BackendSession {
         struct Params: Encodable {
             let threadId: String
@@ -447,13 +483,16 @@ extension CodexBackend {
         let modelProvider: String?
         let reasoningEffort: String?
         let activePermissionProfile: CodexPermissionID?
+        let runtimeWorkspaceRoots: [String]?
+        let approvalsReviewer: String?
         let sandbox: CodexSandbox?
         let approvalPolicy: CodexApprovalPolicy?
         let collaborationMode: CodexCollaborationMode?
 
         var session: BackendSession {
             thread.session(workingDirectory: cwd, model: model, reasoningLevel: reasoningEffort, modelProvider: modelProvider,
-                           access: codexAccess(profile: activePermissionProfile, sandbox: sandbox, approval: approvalPolicy),
+                           access: codexAccess(profile: activePermissionProfile, sandbox: sandbox, approval: approvalPolicy,
+                                               reviewer: approvalsReviewer, roots: runtimeWorkspaceRoots),
                            interactionMode: collaborationMode?.value)
         }
     }

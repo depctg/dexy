@@ -18,6 +18,12 @@ For a new web chat, Roxy checks the configured model and reasoning effort agains
 
 A state event carries a view identifier and a contiguous transcript replacement. Opening or retrying starts with a reset. The browser drops events for stale views and reapplies loaded history depth on reconnect. On CLI 0.178.0, a newly started thread can have an ID before a resumable history exists. Until the first turn, reconnect by opening a new session in the same directory and retaining the draft. Model selection and reasoning limits come from the backend model catalog. Browser file requests use the same resource resolution and size checks as iOS.
 
+## Fresh chats from the toolbar
+
+Roxy’s toolbar **New chat** starts an empty thread on the current server with `thread/start`. It passes the active working directory, workspace roots, model and provider, and uses `config.model_reasoning_effort` for the current effort, including an unsent selection. It copies the active permission profile via `permissions` or falls back to `sandbox` for an unnamed policy. These options are mutually exclusive. Codex CLI 0.180.0 can select a different reviewer for different profiles, so Roxy also passes `approvalPolicy` and `approvalsReviewer`. The host checks the resulting settings before switching chats. It keeps the original chat open on a mismatch.
+
+An empty thread may have no resumable history. Until its first turn the browser can reconnect with an opaque settings handle. The host holds the latest 128 presets per server in memory and rejects an expired handle. The sidebar’s New chat still uses operator defaults.
+
 ## Forks and temporary side chats
 
 Roxy uses the same `thread/fork` operation for Fork and BTW. Both take the current thread ID, omit turn bodies with `excludeTurns`, and pass the source model, provider and reasoning effort. Codex can otherwise choose the server’s default model. A writable parent with a saved turn can continue working during either fork. On CLI 0.180.0, forking an empty new chat fails with `-32600` because it has no saved history.
