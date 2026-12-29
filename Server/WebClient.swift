@@ -458,14 +458,18 @@ final class WebClient {
             let accepted = try await live.edit(edit, with: input)
             publish(generation)
             return ["accepted": accepted, "rolledBack": true]
-        case "send":
+        case "send", "retryEdit":
             guard live.connected else { throw WebError.disconnected }
+            // The history was already reverted. Retry only the literal turn input,
+            // even if it begins with a slash command understood by Roxy.
+            let literal = action.op == "retryEdit"
+            guard !literal || live.canEdit else { throw WebError.stale }
             live.draft = value
             try live.replaceAttachments(images: action.images ?? [], files: action.files ?? [])
-            guard live.canSend else { throw WebError.stale }
+            guard live.canSubmit(literal: literal) else { throw WebError.stale }
             guard let thread = live.sessionID, store.submitting.insert(thread).inserted else { throw WebError.stale }
             defer { store.submitting.remove(thread) }
-            await live.send()
+            await live.send(literal: literal)
             if let section = live.statusPresentation {
                 live.statusPresentation = nil
                 return ["section": section.rawValue]

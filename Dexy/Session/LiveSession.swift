@@ -176,7 +176,10 @@ final class LiveSession {
         return status
     }
 
-    var canSend: Bool {
+    var canSend: Bool { canSubmit(literal: false) }
+
+    func canSubmit(literal: Bool) -> Bool {
+        if literal { return hasDraft && isIdle }
         if let command = draftCommand {
             return commandError == nil && canRun(command) && (command.argument != .required || commandArgument != nil)
         }
@@ -562,9 +565,9 @@ final class LiveSession {
         transcript.submitted(turn)
     }
 
-    func send() async {
-        guard let backend, let thread, canSend else { return }
-        if let command = draftCommand {
+    func send(literal: Bool = false) async {
+        guard let backend, let thread, canSubmit(literal: literal) else { return }
+        if !literal, let command = draftCommand {
             await run(command)
             return
         }

@@ -47,7 +47,7 @@ Roxy supports editing the opening user message of a turn in an idle, writable, p
 
 On CLI 0.180.0, `thread/revert` with `threadId` and `beforeTurnId` removes that turn and everything after it. It leaves workspace changes and uploads in place. The response contains thread metadata with empty turns. The editing window drops the affected rows and invalidates its cached history. Other subscribed windows receive `thread/reverted` and reload. The server may keep the original thread preview after the first prompt changes.
 
-Reverting and sending the replacement via `turn/start` are separate operations. Roxy serializes submissions for the same thread across its windows. Codex has no atomic latest-turn precondition for edits from other clients. If the replacement fails after a successful revert, the shortened history remains and Roxy keeps the draft for a normal retry.
+Reverting and sending the replacement via `turn/start` are separate operations. Roxy serializes submissions for the same thread across its windows. Codex has no atomic latest-turn precondition for edits from other clients. If the replacement fails after a successful revert, the shortened history remains and Roxy keeps the draft. Retrying submits literal message text without dispatching slash commands or reverting history again.
 
 Codex CLI 0.180.0 broadcasts `thread/started`, `thread/status/changed`, `thread/readState/changed`, `thread/name/updated`, `thread/archived`, `thread/unarchived` and `thread/deleted` across connections to one app-server. The start event uses `thread.id` while the other events use `threadId`. A list connection can see status changes without receiving turn details. A new thread can start before it appears in `thread/list`.
 
