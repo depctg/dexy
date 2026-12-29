@@ -389,6 +389,9 @@ test("recent and bookmarked previews store only action summaries after expansion
     { id: "live", message: command },
     { id: "end", role: "assistant", message: { kind: "markdown", text: "tail\n\n".repeat(70) } },
   ]
+  let revert!: () => void
+  let replace!: () => void
+  let remove!: () => void
   await page.routeWebSocket("**/ws", (ws) => {
     ws.onMessage((raw) => {
       const { op, id, view, thread } = JSON.parse(String(raw))
@@ -397,17 +400,25 @@ test("recent and bookmarked previews store only action summaries after expansion
       if (op === "list") return reply({ items: [{ id: "saved", title: "Saved", status: "idle", time: 1 }] })
       if (op === "output") return reply({ outputs: { result: "transient tool log" } })
       if (op === "open") {
-        ws.send(
-          JSON.stringify({
-            event: "state",
-            view,
-            reset: true,
-            at: 0,
-            remove: 0,
-            state: { id: thread, connected: true, idle: true, title: "Chat", features: [], commands: [] },
-            rows: thread ? rows : [],
-          }),
-        )
+        const publish = (messages: typeof rows) =>
+          ws.send(
+            JSON.stringify({
+              event: "state",
+              view,
+              reset: true,
+              at: 0,
+              remove: 0,
+              state: { id: thread, connected: true, idle: true, title: "Chat", features: [], commands: [] },
+              rows: messages,
+            }),
+          )
+        publish(thread ? rows : [])
+        if (thread) {
+          revert = () => ws.send(JSON.stringify({ event: "reverted", view, thread }))
+          replace = () =>
+            publish([{ id: "edited", role: "user", message: { kind: "text", text: "replacement" } }])
+          remove = () => ws.send(JSON.stringify({ event: "sessions", target: "test", deleted: thread }))
+        }
       }
       reply()
     })
@@ -473,6 +484,27 @@ test("recent and bookmarked previews store only action summaries after expansion
     expect(snapshot).toContain('"count":2')
     expect(snapshot).not.toMatch(/long-script|transient/)
   }
+
+  // A remote edit clears the bookmark and old rows but allows a new snapshot.
+  await sidebar()
+  await page.locator("nav .thread button").first().click()
+  await expect(page.locator(".transcript:not([inert]) article").first()).toHaveText("start")
+  revert()
+  await expect.poll(cached).toBeUndefined()
+  expect(await page.evaluate(() => localStorage.getItem('roxy.reading.["test","saved"]'))).toBeNull()
+  replace()
+  await expect(page.locator(".transcript:not([inert]) article").first()).toHaveText("replacement")
+  await page.evaluate(() => window.dispatchEvent(new Event("pagehide")))
+  await expect.poll(async () => (await cached())?.rows).toEqual([expect.objectContaining({ id: "edited" })])
+
+  // A list observer can report deletion before the active view closes.
+  // A subsequent departure must not put its stale rows back in storage.
+  remove()
+  await expect.poll(cached).toBeUndefined()
+  await sidebar()
+  await page.getByRole("button", { name: "New chat", exact: true }).click()
+  await expect(page.locator(".transcript article")).toHaveCount(0)
+  expect(await cached()).toBeUndefined()
 })
 
 test("a deferred Run preserves its offset and folded output searches share one queue", async ({
