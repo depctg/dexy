@@ -48,7 +48,9 @@ import {
 import { Popover } from "./Popover"
 import { Icon, Timer } from "./ui"
 
-import { ActionLabel, FoldActions, groupActions, isAction, ExpandedActions, useActionDetails } from "./ActionGroups"
+import {
+  ActionLabel, FoldActions, groupActions, isAction, ExpandedActions, useActionDetails, useFoldActions,
+} from "./ActionGroups"
 import { Actions } from "./actions"
 import { ActionStatus, Working, WorkingIcon } from "./ActivityProgress"
 import { Compression } from "./Compression"
@@ -386,7 +388,7 @@ function ActionGroup({ actions }: { actions: Row[] }) {
 }
 
 function CompletedActivities({ rows }: { rows: Row[] }) {
-  const fold = useContext(FoldActions)
+  const { enabled: fold } = useContext(FoldActions)
   return (
     <Disclosure label={"Activity · " + rows.length}>
       {groupActions(rows, fold).map((row) =>
@@ -748,6 +750,7 @@ export function Transcript({
   const cached = useMemo(() => new Set(prefix.map((row) => row.id)), [prefix])
   // Include the preview only in rendering, not search, actions or server splices.
   const presentation = useMemo(() => (prefix.length ? prefix.concat(rows) : rows), [prefix, rows])
+  const folding = useFoldActions(foldActions, rows, view, actionSession?.id)
   const displayed = useMemo(
     () =>
       foldActions
@@ -979,7 +982,7 @@ export function Transcript({
           )}
           <ExpandedActions.Provider value={subscribe}>
             <Outputs.Provider value={outputs}>
-              <FoldActions.Provider value={foldActions}>
+              <FoldActions.Provider value={folding}>
                 {displayed.map((row) =>
                   "actions" in row ? (
                     <article

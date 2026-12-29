@@ -207,9 +207,11 @@ test("folded actions request details only on demand and batch live additions", a
     await page.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true }))
   const requests: { open: boolean; keys?: string[]; all?: boolean }[] = []
   let append!: () => void
+  let foldTurn!: () => void
   let optedIn = false
   await page.routeWebSocket("**/ws", (ws) => {
     let count = 10
+    let nested = false
     const expanded = new Set<string>()
     let all = false
     ws.onMessage((raw) => {
@@ -229,7 +231,8 @@ test("folded actions request details only on demand and batch live additions", a
             : { kind: "lazyAction", count: 1 },
         }))
         ws.send(JSON.stringify({
-          event: "state", view, at: 0, remove, reset: remove === 0, rows,
+          event: "state", view, at: 0, remove, reset: remove === 0,
+          rows: nested ? [{ id: "completed", message: { kind: "activities", rows } }] : rows,
           state: {
             id: "chat", connected: true, title: "Test", features: [], commands: [],
             lazyActions: true, allActions: all,
@@ -239,13 +242,17 @@ test("folded actions request details only on demand and batch live additions", a
       if (op === "open") {
         optedIn = request.lazyActions && !request.all
         append = () => publish(count++)
+        foldTurn = () => {
+          nested = true
+          publish(count)
+        }
         publish(0)
       }
       if (op === "actions") {
         requests.push({ open, keys, all: request.all })
         if (request.all) all = open
         else for (const key of keys) open ? expanded.add(key) : expanded.delete(key)
-        publish(count)
+        publish(nested ? 1 : count)
       }
       reply()
     })
@@ -283,4 +290,18 @@ test("folded actions request details only on demand and batch live additions", a
   await expect.poll(() => requests.filter(r => r.all)).toEqual([
     { open: true, all: true }, { open: false, all: true },
   ])
+
+  // Folding a completed turn and hiding/reopening the outer Activity must
+  // neither lose its known label nor subscribe to inner action details.
+  foldTurn()
+  const activity = page.locator("article[data-row-id=completed] > details > summary")
+  const last = page.locator("article[data-row-id=completed] .activity-label")
+  await activity.click()
+  await expect(last).toHaveText("test 11")
+  const calls = requests.length
+  await activity.click()
+  await expect(last).toHaveCount(0)
+  await activity.click()
+  await expect(last).toHaveText("test 11")
+  expect(requests).toHaveLength(calls)
 })

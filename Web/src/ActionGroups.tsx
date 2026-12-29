@@ -1,10 +1,11 @@
-import { createContext, useContext, useEffect, useMemo, useState } from "react"
+import { createContext, useContext, useEffect, useMemo, useLayoutEffect } from "react"
 import { ListEnd } from "lucide-react"
 import { ActivityTime, Working } from "./ActivityProgress"
 import { Actions } from "./actions"
 import { actionCount, folder, type Message, type Session, type Row } from "./types"
 
-export const FoldActions = createContext(true)
+type Labels = Map<string, string>
+export const FoldActions = createContext({ enabled: true, labels: new Map<string, string>() })
 type Group = { id: string; actions: Row[] }
 
 export function isAction(row: Row) {
@@ -59,15 +60,31 @@ function actionText(m: Message) {
   }
 }
 
-// Closing a disclosure restores lightweight placeholders. Keep only the last
-// label for this action in the mounted transcript, never the payload.
-function LastAction({ message }: { message: Message }) {
-  const label = actionText(message)?.slice(0, 160)
-  const [known, setKnown] = useState(label)
-  useEffect(() => {
-    if (label) setKnown(label)
-  }, [label])
-  return label || known ? <span className="activity-label truncate">{label || known}</span> : null
+function labelKey(row: Row) {
+  return JSON.stringify([row.turn, row.id, actionCount(row.message)])
+}
+
+// Activity can unmount its children or replace a live group. Remember only
+// the last label for each group still in this view, never action payloads.
+export function useFoldActions(enabled: boolean, rows: Row[], view: number, thread?: string) {
+  const memory = useMemo(() => ({ labels: new Map<string, string>() }), [view, thread])
+  useLayoutEffect(() => {
+    const next: Labels = new Map()
+    function visit(entries: Row[]) {
+      for (const [i, row] of entries.entries()) {
+        if (row.message.kind === "activities") visit(row.message.rows)
+        if (!isAction(row)) continue
+        const after = entries[i + 1]
+        if (after && row.turn === after.turn && isAction(after)) continue
+        const key = labelKey(row)
+        const label = actionText(row.message)?.slice(0, 160) || memory.labels.get(key)
+        if (label) next.set(key, label)
+      }
+    }
+    visit(rows)
+    memory.labels = next
+  }, [memory, rows])
+  return { enabled, labels: memory.labels }
 }
 
 export function ActionLabel({ actions }: { actions: Row[] }) {
@@ -91,6 +108,8 @@ export function ActionLabel({ actions }: { actions: Row[] }) {
   // Subtracting epoch seconds can yield 22.9999998 for an exact 23s span.
   const span = start != null && end != null ? Math.round((end - start) * 1000) / 1000 : 0
   const latest = actions.at(-1)!
+  const { labels } = useContext(FoldActions)
+  const summary = actionText(latest.message)?.slice(0, 160) || labels.get(labelKey(latest))
   const label = `Run ${count} ${count === 1 ? "action" : "actions"}`
   return (
     <>
@@ -104,10 +123,7 @@ export function ActionLabel({ actions }: { actions: Row[] }) {
           </>
         )}
       </span>
-      <LastAction
-        key={JSON.stringify([latest.turn, latest.id, actionCount(latest.message)])}
-        message={latest.message}
-      />
+      {summary && <span className="activity-label truncate">{summary}</span>}
       <ActivityTime
         running={running}
         start={start}
