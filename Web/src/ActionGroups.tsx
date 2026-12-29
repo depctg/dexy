@@ -1,7 +1,6 @@
 import { createContext } from "react"
 import { FilePenLine, Globe, Image, SquareTerminal, UsersRound } from "lucide-react"
 import { ActivityTime, Working } from "./ActivityProgress"
-import { Compression } from "./Compression"
 import { SiteLink } from "./SiteLink"
 import { actionCount, folder, type Message, type Row } from "./types"
 
@@ -10,6 +9,7 @@ type Group = { id: string; actions: Row[] }
 
 export function isAction(row: Row) {
   const m = row.message
+  if ((m.kind === "detail" || m.kind === "actionSummary") && m.category === "compression") return false
   return (
     row.role !== "user" &&
     !row.final &&
@@ -69,12 +69,6 @@ export function LastAction({ m }: { m: Message }) {
   }
   if (m.kind === "plan") return <span className="truncate">{m.title}</span>
   if (m.kind !== "detail") return null
-  if (m.category === "compression")
-    return (
-      <span className="truncate">
-        <Compression m={m} compact />
-      </span>
-    )
   if (m.category === "search") {
     const action = m.actions?.at(-1)
     return (

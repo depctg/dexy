@@ -396,6 +396,7 @@ function Block({ m }: { m: Message }): ReactNode {
     case "text":
       return <div className="plain">{m.text}</div>
     case "actionSummary":
+      if (m.category === "compression") return <Compression status={m.status} />
       return (
         <div className="activity-event" data-output-pending>
           <LastAction m={m} />
@@ -492,7 +493,8 @@ function Block({ m }: { m: Message }): ReactNode {
     case "activities":
       return <CompletedActivities rows={m.rows} />
     case "detail":
-      if (m.category === "compression") return <Compression m={m} />
+      if (m.category === "compression")
+        return <Compression status={m.status} start={m.start} duration={m.duration} />
       if (m.category === "search") return <WebActivity m={m} />
       if (m.category === "image" && m.body?.kind === "preview")
         return <ImageActivity file={m.body} title={m.title} />

@@ -70,6 +70,17 @@ test("fold actions between messages, inside completed activities and across live
                   run("one", "closed"),
                   run("two", "closed"),
                   text,
+                  {
+                    id: "compact",
+                    turn: "closed",
+                    message: {
+                      kind: "detail",
+                      category: "compression",
+                      title: "Context compression",
+                      status: "completed",
+                      duration: 3,
+                    },
+                  },
                   run("three", "closed"),
                   { id: "final-reasoning", message: thinking },
                 ],
@@ -169,6 +180,8 @@ test("fold actions between messages, inside completed activities and across live
   await completed.locator("summary").click()
   await expect(completed.locator(".action-count")).toHaveText(["Run 2 actions", "Run 1 action"])
   await expect(completed.locator(".prose")).toHaveText("Now checking the tests.")
+  await expect(completed.locator(".activity-event")).toContainText("Compressed context")
+  await expect(completed.locator(".activity-event .run-status")).toHaveText("3s")
   await expect(completed.locator(".run-status").last()).toHaveText("12s")
   await expect(page.locator(".transcript")).not.toContainText(/Thought for|Hidden thought/)
   await button("Find in chat").click()

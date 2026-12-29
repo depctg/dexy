@@ -164,7 +164,7 @@ function preview(m: Message): Message {
     case "plan":
       return label("plan", m.title)
     case "detail": {
-      if (m.category === "session") return m
+      if (m.category === "session" || m.category === "compression") return m
       const site = m.actions?.at(-1)?.sites[0]
       return label(m.category, site ? "Web access · " + site : m.title, m.status)
     }

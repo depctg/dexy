@@ -1,6 +1,9 @@
 import { expect, test } from "@playwright/test"
 
-test("context compression shows progress then keeps its final elapsed time", async ({ page, isMobile }) => {
+test("context compression separates action groups and keeps its own progress and elapsed time", async ({
+  page,
+  isMobile,
+}) => {
   if (isMobile)
     await page.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true }))
   const now = new Date("2026-01-01T00:00:00Z")
@@ -24,12 +27,22 @@ test("context compression shows progress then keeps its final elapsed time", asy
             status: running ? "running" : "completed",
             duration: running ? undefined : 4,
           }
+          const command = (id: string) => ({
+            id,
+            turn: "turn",
+            message: {
+              kind: "run",
+              command: id,
+              summary: id,
+              status: "completed",
+            },
+          })
           ws.send(
             JSON.stringify({
               event: "state",
               view,
               reset: running,
-              at: 0,
+              at: running ? 0 : 1,
               remove: running ? 0 : 1,
               state: {
                 id: "chat",
@@ -41,6 +54,7 @@ test("context compression shows progress then keeps its final elapsed time", asy
                 commands: [],
               },
               rows: [
+                ...(running ? [command("before")] : []),
                 {
                   id: "turn/compact",
                   turn: "turn",
@@ -49,6 +63,7 @@ test("context compression shows progress then keeps its final elapsed time", asy
                   actionRunning: running,
                   actionEnd: running ? undefined : start + 4,
                 },
+                ...(running ? [] : [command("after")]),
               ],
             }),
           )
@@ -60,7 +75,11 @@ test("context compression shows progress then keeps its final elapsed time", asy
     })
   })
   await page.goto("/")
-  const row = page.locator(".transcript article")
+  const row = page.locator('article[data-row-id="turn/compact"]')
+  const groups = page.locator(".transcript .action-count")
+  await expect(groups).toHaveText(["Run 1 action"])
+  await expect(row.locator("details")).toHaveCount(0)
+  await expect(row.locator(".lucide-minimize-2")).toBeVisible()
   await expect(row).toContainText("Compressing context")
   await expect(row.getByRole("img", { name: "In progress" })).toBeVisible()
   for (const target of [page.locator(".work"), row]) {
@@ -69,7 +88,6 @@ test("context compression shows progress then keeps its final elapsed time", asy
   }
   await page.clock.fastForward(3000)
   await expect(row).toContainText("3s")
-  await row.locator("summary").click()
   const compression = row.locator(".activity-event")
   await expect(compression.locator(".working-label")).toHaveText("Compressing context")
   await page.emulateMedia({ reducedMotion: "reduce" })
@@ -77,6 +95,8 @@ test("context compression shows progress then keeps its final elapsed time", asy
   await expect(compression.locator(".working-label")).toHaveCSS("animation-name", "none")
   finish!()
   await expect(row).toContainText("Compressed context")
+  await expect(row.locator(".lucide-minimize-2")).toBeVisible()
+  await expect(groups).toHaveText(["Run 1 action", "Run 1 action"])
   await expect(row.getByRole("img", { name: "In progress" })).toHaveCount(0)
   await page.clock.fastForward(3000)
   await expect(row).toContainText("4s")
