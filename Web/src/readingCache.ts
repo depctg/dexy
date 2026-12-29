@@ -116,7 +116,7 @@ function turnContext(rows: Row[], previous?: TurnContext) {
   if (prompt || update) return { turn, prompt, update }
 }
 
-// This context is only a labelled, read-only excerpt. Never splice a
+// This context fills a gap above the first real row. Never splice a
 // partial cached turn into live history or expose stale controls.
 function missingContext(rows: Row[], context?: TurnContext) {
   if (!context || rows[0]?.turn !== context.turn || rows.at(-1)?.turn !== context.turn) return
@@ -219,7 +219,7 @@ function cache(key: string, rows: Row[], first?: string, recovered?: TurnContext
       if (tail.length >= 32 && prompts && (messages >= 6 || (prompts >= 2 && messages > prompts))) break
     }
     if (!tail.length && context) {
-      // A large diff or attachment can exceed the whole preview budget.
+      // A large message or attachment can exceed the whole preview budget.
       // Keep the excerpt and explicitly mark the gap until live data arrives.
       const last = rows.at(-1)!
       const omitted: Row = {
