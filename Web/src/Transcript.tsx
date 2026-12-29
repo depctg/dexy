@@ -665,9 +665,7 @@ const Entry = memo(function Entry({ row, hit, phone }: { row: Row; hit: boolean;
 
 // Anchor to the first visible row rather than a distance from the end.
 // A session can receive new messages or load more history while it is closed.
-function visiblePosition(el: HTMLElement): Position | undefined {
-  const items = el.firstElementChild!.children
-  const top = el.getBoundingClientRect().top
+function firstVisible(items: HTMLCollection, top: number) {
   let low = 0,
     high = items.length
   while (low < high) {
@@ -675,11 +673,14 @@ function visiblePosition(el: HTMLElement): Position | undefined {
     if (items[i].getBoundingClientRect().bottom <= top) low = i + 1
     else high = i
   }
-  // Skip the history gap and Load earlier button when choosing a message anchor.
-  while (items[low] && !items[low].matches("article")) low++
-  const item = items[low] as HTMLElement | undefined
-  const id = item?.dataset.rowId
-  if (!item || !id) return
+  // Skip the history gap and Load earlier button.
+  while (items[low] && !items[low].matches("article, [data-action-id]")) low++
+  return items[low] as HTMLElement | undefined
+}
+
+function visiblePosition(item: HTMLElement, top: number): Position | undefined {
+  const id = item.dataset.rowId
+  if (!id) return
   const open = Array.from(item.querySelectorAll("details")).flatMap((d, index) => (d.open ? [index] : []))
   return { id, offset: item.getBoundingClientRect().top - top, open: open.length ? open : undefined }
 }
@@ -711,7 +712,25 @@ export function Transcript({
   const [away, setAway] = useState(false)
   const [q, setQ] = useState(""),
     [index, setIndex] = useState(0)
-  const displayed = useMemo(() => groupActions(rows, foldActions), [rows, foldActions])
+  // A prepend can extend the first action group, changing its first row.
+  // Retain its React key so the disclosure and its open children stay mounted.
+  const groupKeys = useRef(new Set<string>())
+  const displayed = useMemo(
+    () =>
+      foldActions
+        ? groupActions(rows, true).map((row) =>
+            "actions" in row
+              ? { ...row, key: row.actions.find((action) => groupKeys.current.has(action.id))?.id ?? row.id }
+              : row,
+          )
+        : rows,
+    [rows, foldActions],
+  )
+  useLayoutEffect(() => {
+    groupKeys.current.clear()
+    if (foldActions) for (const row of displayed) if ("actions" in row) groupKeys.current.add(row.key)
+  }, [displayed, foldActions])
+  const visible = useRef<{ first: string; node: HTMLElement; y: number } | undefined>(undefined)
   const outputs = useActionOutput(rows, search ? q : "", !!progress?.restoring)
   const { hits } = outputs
   const match = rows[hits[index % hits.length]]?.id
@@ -731,7 +750,13 @@ export function Transcript({
     if (end.current) {
       if (!wasAtEnd) progress.save()
     } else {
-      const position = visiblePosition(el)
+      const top = el.getBoundingClientRect().top
+      const item = firstVisible(el.firstElementChild!.children, top)
+      if (!item) return
+      const actions = item.querySelector(":scope[data-action-group] > details[open] > .details")
+      const node = (actions && firstVisible(actions.children, top)) || item
+      visible.current = { first: rows[0].id, node, y: node.getBoundingClientRect().top - top + el.scrollTop }
+      const position = visiblePosition(item, top)
       if (position) progress.save(position)
     }
   }
@@ -810,7 +835,16 @@ export function Transcript({
       el.scrollTop = el.scrollHeight - anchor.current
       anchor.current = null
     } else if (end.current && match == null) el.scrollTop = el.scrollHeight
-    if (!end.current && !loading && match == null) trackScroll(el)
+    else if (anchor.current === null && !progress?.restoring && match == null) {
+      // Automatic pages can arrive while reading. An expanded action can
+      // move within its group even when the article itself hasn't moved.
+      const saved = visible.current
+      if (saved && saved.first !== rows[0]?.id && el.contains(saved.node)) {
+        const y = saved.node.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop
+        el.scrollTop += y - saved.y
+      }
+    }
+    if (!end.current && anchor.current === null && match == null) trackScroll(el)
   }, [displayed, loading, match, outputs.values])
   useLayoutEffect(() => {
     if (match == null) return
@@ -904,7 +938,7 @@ export function Transcript({
               {displayed.map((row) =>
                 "actions" in row ? (
                   <article
-                    key={row.id}
+                    key={row.key}
                     data-row-id={row.id}
                     data-action-group=""
                     className={match && row.actions.some((r) => r.id === match) ? "activity hit" : "activity"}

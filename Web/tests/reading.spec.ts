@@ -842,3 +842,50 @@ test("a running chat keeps its prompt and progress beyond a long tail of command
   await expect(transcript.getByText(prompt)).toHaveCount(1)
   await expect(transcript.getByText(progress)).toHaveCount(1)
 })
+
+for (const fold of [false, true]) {
+  test(`automatic history preserves the visible command with folding ${fold ? "on" : "off"}`, async ({ page, isMobile }) => {
+    await page.addInitScript(({ fold, isMobile }) => {
+      if (isMobile) Object.defineProperty(navigator, "standalone", { value: true })
+      localStorage.foldActions = String(fold)
+    }, { fold, isMobile })
+    let prepend!: () => void
+    await page.routeWebSocket("**/ws", (ws) => {
+      ws.onMessage((raw) => {
+        const { op, id, view } = JSON.parse(String(raw))
+        if (op === "open") {
+          const send = (reset: boolean) => ws.send(JSON.stringify({
+            event: "state", view, reset, at: 0, remove: 0,
+            state: { id: "chat", title: "Test", connected: true, idle: false, turn: "run",
+              loadingRecent: reset, loadingEarlier: reset, earlier: reset, features: [], commands: [] },
+            rows: Array.from({ length: reset ? 30 : 100 }, (_, index) => {
+              const command = "check " + (index + (reset ? 100 : 0))
+              return { id: command, turn: "run", message: {
+                kind: "run", command, summary: command, output: "checked", status: "completed",
+              } }
+            }),
+          }))
+          prepend = () => send(false)
+          send(true)
+        }
+        const result = op === "targets" ? { items: [{ id: "test", name: "Test" }] } : { items: [] }
+        ws.send(JSON.stringify({ id, result }))
+      })
+    })
+    await page.goto("/")
+    if (fold) await page.locator("[data-action-group] summary").first().click()
+    const commands = page.locator(fold ? "[data-action-id]" : "article[data-row-id]")
+    await expect(commands).toHaveCount(30)
+    const current = commands.filter({ hasText: "check 104" })
+    await current.locator("summary").click()
+    await expect(current.getByText("checked")).toBeVisible()
+    await current.evaluate((node) => node.scrollIntoView({ block: "start" }))
+    await expect(page.getByRole("button", { name: "Jump to latest" })).toBeVisible()
+    const top = await current.evaluate((el) => el.getBoundingClientRect().top)
+    prepend()
+    await expect(commands).toHaveCount(130)
+    await expect(current.getByText("checked")).toBeVisible()
+    await expect(current).toBeInViewport()
+    expect(await current.evaluate((el) => el.getBoundingClientRect().top)).toBeCloseTo(top, 0)
+  })
+}
