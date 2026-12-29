@@ -475,3 +475,114 @@ test("thinking starts at one second and hides zero-second reasoning in replies a
   await page.clock.fastForward(1000)
   await expect(chat.locator("summary").last()).toContainText("Thinking 1s")
 })
+
+test("a running chat keeps its prompt and progress beyond a long tail of commands", async ({
+  page,
+  isMobile,
+}) => {
+  if (isMobile)
+    await page.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true }))
+  const prompt = "Investigate the slow build"
+  const progress = "I found a cache miss and am checking the build logs."
+  const turn = "build"
+  const items = [
+    { id: "prompt", turn, role: "user", message: { kind: "text", text: prompt } },
+    { id: "update", turn, role: "assistant", message: { kind: "markdown", text: progress } },
+    ...Array.from({ length: 250 }, (_, i) => ({
+      id: "command-" + i,
+      turn,
+      message: {
+        kind: "run",
+        command: "check " + i,
+        summary: "check " + i,
+        status: "completed",
+        // A single large log must not crowd out the actual conversation.
+        output: i === 150 ? "x".repeat(2 * 1024 * 1024 + 1) : "",
+      },
+    })),
+  ]
+  let opens = 0
+  let resume: (() => void) | undefined
+  await page.routeWebSocket("**/ws", (ws) => {
+    let start = 0,
+      view = 0
+    ws.onMessage((raw) => {
+      const request = JSON.parse(String(raw))
+      const { op, id, thread } = request
+      const reply = (result = {}) => ws.send(JSON.stringify({ id, result }))
+      if (op === "targets") return reply({ items: [{ id: "test", name: "Test" }] })
+      if (op === "list")
+        return reply({
+          items: ["Build", "Other"].map((title) => ({ id: title, title, time: 1, status: "idle" })),
+        })
+      if (op !== "open" && op !== "earlier") return reply()
+      const reset = op === "open"
+      if (reset) view = request.view
+      const active = thread === "Build"
+      if (active && reset) opens++
+      const end = active ? (reset ? items.length : start) : 0
+      // Live deltas accumulated during the first visit. Later visits start with a single page.
+      const pageSize = reset ? (opens === 1 ? items.length : 29) : 100
+      start = Math.max(0, end - pageSize)
+      const rows = items.slice(start, end)
+      if (active && reset) {
+        const summary = "live check " + opens
+        rows.push({
+          id: "current",
+          turn,
+          message: { kind: "run", command: summary, summary, status: "running", output: "" },
+        })
+      }
+      const deliver = () => {
+        ws.send(
+          JSON.stringify({
+            event: "state",
+            view,
+            reset,
+            at: 0,
+            remove: 0,
+            rows,
+            state: {
+              id: thread || "new",
+              title: thread || "New chat",
+              connected: true,
+              earlier: start > 0,
+              idle: !active,
+              turn: active ? turn : null,
+              features: [],
+              commands: [],
+            },
+          }),
+        )
+        reply({ advanced: true })
+      }
+      if (active && reset && opens > 1) resume = deliver
+      else deliver()
+    })
+  })
+  const open = async (title: string) => {
+    if (isMobile) await page.getByRole("button", { name: "Open sidebar" }).click()
+    await page.locator("nav .thread").filter({ hasText: title }).locator("button").first().click()
+  }
+  const transcript = page.locator(".scroll")
+  const check = async (visit: number) => {
+    await expect(transcript.getByText("live check " + visit, { exact: true })).toBeInViewport()
+    await expect(transcript.getByText(progress)).toBeInViewport()
+    await expect(transcript.getByText(prompt)).toBeInViewport()
+  }
+  await page.goto("/")
+  await open("Build")
+  await check(1)
+  for (const visit of [1, 2]) {
+    await open("Other")
+    await expect(transcript.getByText(prompt)).toHaveCount(0)
+    if (visit === 2) await page.reload()
+    resume = undefined
+    await open("Build")
+    await expect.poll(() => !!resume).toBe(true)
+    await check(visit)
+    resume!()
+    await check(visit + 1)
+    await expect(transcript.locator(".transcript[inert]")).toHaveCount(0)
+  }
+})
