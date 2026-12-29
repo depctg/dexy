@@ -711,7 +711,7 @@ test("a running chat keeps its prompt and progress beyond a long tail of command
     })),
   ]
   let append: (reply?: string) => void
-  let backfill!: () => void
+  let backfill!: (loading?: boolean) => void
   let opens = 0
   let resume: (() => void) | undefined
   await page.routeWebSocket("**/ws", (ws) => {
@@ -773,7 +773,7 @@ test("a running chat keeps its prompt and progress beyond a long tail of command
       const deliver = () => {
         const loadingRecent = active && reset && opens > 1
         if (loadingRecent)
-          backfill = () => {
+          backfill = (loading = false) => {
             const earlier = items.slice(1, start)
             start = 1
             ws.send(
@@ -788,6 +788,8 @@ test("a running chat keeps its prompt and progress beyond a long tail of command
                   title: thread,
                   connected: true,
                   earlier: true,
+                  loadingEarlier: loading,
+                  loadingRecent: loading,
                   idle: false,
                   turn,
                   features: [],
@@ -874,6 +876,11 @@ test("a running chat keeps its prompt and progress beyond a long tail of command
       await expect(transcript.locator("[data-action-id]")).toHaveCount(30)
       await expect(transcript.getByText(/see older actions/)).toBeVisible()
       await run.click()
+    } else {
+      // The server can catch up to cached rows while still loading older ones.
+      backfill(true)
+      await expect(previousAnswer).not.toHaveAttribute("inert")
+      expect(await previousAnswer.evaluate((node) => node.getBoundingClientRect().top)).toBeCloseTo(top, 0)
     }
     backfill()
     await expect(previousAnswer).not.toHaveAttribute("inert")
