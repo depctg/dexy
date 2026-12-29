@@ -11,12 +11,15 @@ extension Duration {
 }
 
 extension TranscriptEntry {
-    func web(lazyOutput: Bool) -> Object {
+    func web(lazyOutput: Bool, lazyToolOutput: Bool = false) -> Object {
         let payload: Object
         switch message {
         case let .run(run) where lazyOutput && run.savedOutput != nil:
             payload = ["kind": "run", "command": run.command, "summary": run.summary,
                        "status": String(describing: run.status), "exit": run.exitCode as Any, "outputKey": id]
+        case let .detail(detail) where lazyToolOutput && detail.toolOutput != nil:
+            payload = ["kind": "detail", "category": "tool", "title": detail.title,
+                       "summary": detail.summary as Any, "outputKey": id]
         case let .detail(detail) where detail.kind == .compression:
             var compression = message.web
             if let actionStart {
@@ -27,7 +30,7 @@ extension TranscriptEntry {
             }
             payload = compression
         case let .turnActivities(rows):
-            payload = ["kind": "activities", "rows": rows.map { $0.web(lazyOutput: lazyOutput) }]
+            payload = ["kind": "activities", "rows": rows.map { $0.web(lazyOutput: lazyOutput, lazyToolOutput: lazyToolOutput) }]
         default:
             payload = message.web
         }

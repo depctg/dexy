@@ -56,6 +56,22 @@ public struct CodexMessage {
         return String(decoding: pretty, as: UTF8.self)
     }
 
+    // Only plain text can use the same output channel as a command. Keep
+    // mixed content, structured results and failures in the normal projection.
+    public static func plainToolOutput(_ item: [String: Any]) -> String? {
+        guard item["type"] as? String == "mcpToolCall", item["status"] as? String == "completed",
+              item["error"] == nil || item["error"] is NSNull,
+              let result = item["result"] as? [String: Any],
+              result["structuredContent"] == nil || result["structuredContent"] is NSNull,
+              let parts = result["content"] as? [[String: Any]], !parts.isEmpty else { return nil }
+        var texts: [String] = []
+        for part in parts {
+            guard part["type"] as? String == "text", let text = part["text"] as? String else { return nil }
+            texts.append(text)
+        }
+        return texts.count == 1 ? texts[0] : texts.joined(separator: "\n")
+    }
+
     private struct RequestIdentity: Decodable { let id: BackendRequestID }
 
     public func backendMessage() -> BackendMessage { backendMessage(historyTurn: nil) }
