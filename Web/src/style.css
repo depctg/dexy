@@ -143,6 +143,9 @@ a,
   flex: 1;
   min-width: 0;
 }
+.placeholder {
+  visibility: hidden;
+}
 .truncate {
   overflow: hidden;
   white-space: nowrap;
@@ -812,8 +815,17 @@ textarea {
 textarea::placeholder {
   color: var(--muted);
 }
+.work.placeholder::before {
+  content: "";
+  height: 1lh;
+}
 .tools {
   gap: 6px;
+}
+.tools .placeholder,
+.composer-meta .placeholder {
+  flex: 1;
+  align-self: stretch;
 }
 .status-controls {
   display: flex;
@@ -851,6 +863,9 @@ textarea::placeholder {
 .weekly {
   flex: none;
   font-variant-numeric: tabular-nums;
+}
+.weekly span {
+  min-width: calc(3ch + 1em);
 }
 .popup.weekly-menu {
   width: max-content;
@@ -1453,14 +1468,6 @@ dl.setting-group .option {
   }
 }
 
-.opening {
-  position: fixed;
-  inset: 0;
-  z-index: 6;
-  display: grid;
-  place-items: center;
-  background: color-mix(in srgb, var(--bg) 92%, transparent);
-}
 .phone-install {
   height: 100dvh;
   overflow: auto;

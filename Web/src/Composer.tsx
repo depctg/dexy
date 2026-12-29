@@ -21,7 +21,7 @@ import {
   UsersRound,
 } from "lucide-react"
 import { folder, isRunningAgent, type Session } from "./types"
-import { Dialog, Icon, Timer } from "./ui"
+import { Dialog, Icon, Placeholder, Timer } from "./ui"
 import { Working, WorkingIcon } from "./ActivityProgress"
 import { Actions } from "./actions"
 import { SessionDialog, SessionTools } from "./SessionSettings"
@@ -209,7 +209,7 @@ export function Composer({
       store.update({ busy: false })
     }
   }
-  const workspace = s && !connecting && (
+  const workspace = s && !connecting ? (
     <button
       className="workspace"
       onClick={() => setSection("workspace")}
@@ -220,9 +220,11 @@ export function Composer({
       <span className="truncate">{s.directory ? folder(s.directory) : "Default environment"}</span>
       {phone && <ChevronsUpDown size={14} />}
     </button>
+  ) : (
+    connecting && <Placeholder className="workspace" />
   )
   const agentCount = s?.agents?.filter(isRunningAgent).length ?? 0
-  const work = (connecting || s?.turn || s?.pending) && (
+  const work = connecting || s?.turn || s?.pending ? (
     <div className="work" role={connecting ? "status" : undefined}>
       <Working>{connecting ? "Connecting…" : s?.turn ? "Working" : "Starting"}</Working>
       {!connecting && <Timer start={s?.start} />}
@@ -237,6 +239,8 @@ export function Composer({
         </div>
       )}
     </div>
+  ) : (
+    !phone && empty && s && !s.readOnly && <Placeholder className="work" />
   )
   if (hidden) return null
   return (
@@ -407,7 +411,11 @@ export function Composer({
               action={() => picker.current?.click()}
             />
             {!phone && workspace}
-            {s && !connecting && <SessionTools s={s} phone={phone} setSection={setSection} />}
+            {s && !connecting ? (
+              <SessionTools s={s} phone={phone} setSection={setSection} />
+            ) : (
+              connecting && <Placeholder className="status-controls" />
+            )}
             <button
               className="submit icon"
               disabled={!enabled}

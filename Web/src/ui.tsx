@@ -3,6 +3,11 @@ import { X } from "lucide-react"
 import { useSwipe } from "./useSwipe"
 import { duration, type Session } from "./types"
 
+// Use the same flex, grid and container rules as the pending content.
+export function Placeholder({ className }: { className: string }) {
+  return <div className={className + " placeholder"} aria-hidden="true" />
+}
+
 export function Icon({
   icon: Glyph,
   label,

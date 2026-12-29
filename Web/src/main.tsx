@@ -879,9 +879,15 @@ function App() {
         {file && (
           <Suspense
             fallback={
-              <div className="opening" role="status">
-                Opening…
-              </div>
+              <aside className="preview" aria-label="File preview">
+                <header>
+                  <span className="grow truncate">{file.title}</span>
+                  <Icon icon={X} label="Close" action={closePreview} />
+                </header>
+                <div className="preview-body" role="status">
+                  Opening…
+                </div>
+              </aside>
             }
           >
             <Preview key={file.path || file.title} file={file} close={closePreview} />

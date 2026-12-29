@@ -18,7 +18,7 @@ import {
   ChevronDown,
 } from "lucide-react"
 import { folder, type Model, type Profile, type Session } from "./types"
-import { accountLabel, Icon, Dialog, SettingDetails, SettingField } from "./ui"
+import { accountLabel, Icon, Dialog, Placeholder, SettingDetails, SettingField } from "./ui"
 import { Actions } from "./actions"
 
 const percent = (n?: number) => (n == null ? "—" : Math.round(n * 100) + "%")
@@ -57,7 +57,7 @@ function WeeklyUsage({ s }: { s: Session }) {
               strokeDasharray={Math.min(100, Math.max(0, (s.weekly ?? 0) * 100)) + " 100"}
             />
           </svg>
-          {used}
+          <span>{used}</span>
         </>
       }
     >
@@ -92,7 +92,7 @@ function Protection({ s, settings }: { s: Session; settings: () => void }) {
 
 function useSettings(s: Session, close?: () => void, quick = false) {
   const { call } = useContext(Actions)
-  const [models, setModels] = useState<Model[]>([])
+  const [models, setModels] = useState<Model[]>()
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
   const canLoad = !quick && s.connected && !s.readOnly && s.features.includes("models")
@@ -102,11 +102,14 @@ function useSettings(s: Session, close?: () => void, quick = false) {
     call("models")
       .then((result) => {
         if (!active) return
-        setModels(result.items)
+        setModels(result.items ?? [])
         if (result.error) setError(result.error)
       })
       .catch((e) => {
-        if (active) setError(e.message)
+        if (active) {
+          setModels([])
+          setError(e.message)
+        }
       })
     return () => {
       active = false
@@ -126,16 +129,16 @@ function useSettings(s: Session, close?: () => void, quick = false) {
       setBusy(false)
     }
   }
-  const model = models.find((m) => m.id === s.model)
+  const model = models?.find((m) => m.id === s.model)
   const modelSelect = (
     <select
       aria-label="Model"
       value={s.model || ""}
-      disabled={!s.idle || busy || !models.length}
+      disabled={!s.idle || busy || !models?.length}
       onChange={(e) => apply("model", e.target.value)}
     >
       {!model && <option value={s.model || ""}>{s.model || "Default"}</option>}
-      {models.map((m) => (
+      {models?.map((m) => (
         <option key={m.id} value={m.id}>
           {m.name}
         </option>
@@ -145,6 +148,7 @@ function useSettings(s: Session, close?: () => void, quick = false) {
   return {
     model,
     modelSelect,
+    loadingModels: canLoad && !models,
     efforts: model?.efforts || [],
     apply,
     busy,
@@ -154,7 +158,7 @@ function useSettings(s: Session, close?: () => void, quick = false) {
 }
 
 function Generation({ s, settings, phone = false }: { s: Session; settings: () => void; phone?: boolean }) {
-  const { model, modelSelect, efforts, apply, busy, error } = useSettings(s)
+  const { model, modelSelect, loadingModels, efforts, apply, busy, error } = useSettings(s)
   const [choice, setChoice] = useState<string>()
   const current = choice || s.effort || model?.defaultEffort
   const index = Math.max(0, efforts.indexOf(current || ""))
@@ -196,6 +200,7 @@ function Generation({ s, settings, phone = false }: { s: Session; settings: () =
           />
         </div>
       )}
+      {loadingModels && <Placeholder className="effort-scale" />}
       {efforts.length > 1 && (
         <div className="effort-scale" style={{ "--progress": index / (efforts.length - 1) } as CSSProperties}>
           <div className="ticks" aria-hidden="true">
