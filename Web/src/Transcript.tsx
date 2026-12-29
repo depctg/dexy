@@ -765,7 +765,13 @@ export function Transcript({
   }, [displayed, foldActions])
   const visible = useRef<{ first: string; node: HTMLElement; y: number } | undefined>(undefined)
   const querying = search && !!q
-  const subscribe = useActionDetails(progress?.restoring ? undefined : actionSession, view, !foldActions || querying)
+  const register = useActionDetails(progress?.restoring ? undefined : actionSession, view, foldActions, querying)
+  // Cached rows may share a disclosure with the live tail. A host can
+  // subscribe to their IDs only once the corresponding history page arrives.
+  const subscribe = useMemo(() => {
+    if (!register || !cached.size) return register
+    return (actions: Row[]) => register(actions.filter((row) => !cached.has(row.id)))
+  }, [register, cached])
   const outputs = useActionOutput(rows, search ? q : "", !!progress?.restoring)
   const { hits } = outputs
   const match = rows[hits[index % hits.length]]?.id
@@ -834,9 +840,10 @@ export function Transcript({
     const reveal = () => {
       const details = item.querySelectorAll("details")
       while (saved.open && index < saved.open.length) {
+        // Until earlier actions mount, the saved index may point to a
+        // later group in the same Activity, even if that index exists.
+        if (item.querySelector("[data-output-pending]")) break
         const detail = details[saved.open[index]]
-        // The group can be open while its individual rows are still in flight.
-        if (!detail && item.querySelector("[data-output-pending]")) break
         // A cached disclosure can already be open while its toggle event
         // is still pending. Wait for its contents before opening the next.
         if (detail && !detail.querySelector(":scope > .details")) {

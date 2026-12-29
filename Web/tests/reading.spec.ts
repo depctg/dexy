@@ -916,3 +916,74 @@ for (const fold of [false, true]) {
     expect(await current.evaluate((el) => el.getBoundingClientRect().top)).toBeCloseTo(top, 0)
   })
 }
+
+test("restoring an Activity waits for the bookmarked command before opening later groups", async ({
+  page, isMobile,
+}) => {
+  if (isMobile)
+    await page.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true }))
+  const requested: string[][] = []
+  let deliver!: () => void
+  await page.routeWebSocket("**/ws", (ws) => {
+    ws.onMessage((raw) => {
+      const { op, id, view, keys, open, thread } = JSON.parse(String(raw))
+      const reply = (result = {}) => ws.send(JSON.stringify({ id, result }))
+      if (op === "targets") return reply({ items: [{ name: "Test", id: "test" }] })
+      if (op === "list") return reply({ items: [{ id: "saved", title: "Saved", status: "idle", time: 1 }] })
+      const placeholder = { kind: "lazyAction", count: 1 }
+      const command = {
+        kind: "run", status: "completed", summary: "list", command: "ls", output: "saved output\n".repeat(160),
+      }
+      const publish = (expanded: boolean) => {
+        const rows = [
+          { id: "first", message: expanded ? command : placeholder },
+          { id: "text", message: { kind: "text", text: "Between groups" } },
+          { id: "last", message: placeholder },
+        ]
+        ws.send(JSON.stringify({
+          event: "state", view, reset: !expanded, at: 0, remove: expanded ? 1 : 0,
+          state: {
+            id: thread || "new", connected: true, idle: true, title: "Saved",
+            lazyActions: true, features: [], commands: [],
+          },
+          rows: thread ? [{ id: "fold", message: { kind: "activities", rows } }] : [],
+        }))
+        reply()
+      }
+      if (op === "open") return publish(false)
+      if (op === "actions" && open) {
+        requested.push(keys)
+        deliver = () => publish(true)
+        if (requested.length === 1) deliver()
+        return
+      }
+      reply()
+    })
+  })
+  const sidebar = async () => {
+    if (isMobile) await page.getByRole("button", { name: "Open sidebar" }).click()
+  }
+  const open = async () => {
+    await sidebar()
+    await page.locator("nav .thread button").first().click()
+  }
+  await page.goto("/")
+  await open()
+  const article = page.locator("article[data-row-id=fold]")
+  await article.locator("summary").first().click()
+  await article.locator(".action-count").first().click()
+  await article.locator("[data-action-id] summary").click()
+  await expect(article).toContainText("saved output")
+  await page.locator(".scroll").evaluate((el) => { el.scrollTop = 1500 })
+  await expect(page.getByRole("button", { name: "Jump to latest" })).toBeVisible()
+  await sidebar()
+  await page.getByRole("button", { name: "New chat", exact: true }).click()
+  await expect(article).toHaveCount(0)
+  await open()
+  await expect(article).toContainText("Loading actions")
+  await expect.poll(() => requested).toEqual([["first"], ["first"]])
+  deliver()
+  await expect(article).toContainText("saved output")
+  await expect.poll(() => page.locator(".scroll").evaluate((el) => el.scrollTop)).toBeCloseTo(1500, 0)
+  expect(requested).toEqual([["first"], ["first"]])
+})

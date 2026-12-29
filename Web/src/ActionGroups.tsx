@@ -70,14 +70,16 @@ export function ActionLabel({ actions }: { actions: Row[] }) {
 // one commit, including a group growing during a turn or a history prepend.
 export const ExpandedActions = createContext<((rows: Row[]) => () => void) | undefined>(undefined)
 
-export function useActionDetails(session: Session | undefined, view: number, all: boolean) {
+export function useActionDetails(session: Session | undefined, view: number, fold: boolean, search: boolean) {
   const { call, error } = useContext(Actions)
   const thread = session?.connected && session.lazyActions ? session.id : undefined
   const subscription = useMemo(() => {
     if (!thread) return
+    let active = false
+    let searching = false
     const send = (open: boolean, keys?: string[]) =>
       call("actions", { thread, view, open, ...(keys ? { keys } : { all: true }) })
-        .catch((e) => { if (open) error(e.message) })
+        .catch((e) => { if (active && open) error(e.message) })
     const wanted = new Set<string>()
     let current = new Set<string>()
     let scheduled = false
@@ -102,13 +104,25 @@ export function useActionDetails(session: Session | undefined, view: number, all
         flush()
       }
     }
-    return { register, send }
+    function sync(fold: boolean, search: boolean, loaded: boolean) {
+      active = true
+      searching = fold && search
+      const all = !fold || search
+      if (all !== loaded) void send(all)
+    }
+    function dispose() {
+      active = false
+      // A temporary chat or agent view can hide a still-connected parent.
+      if (searching) void send(false)
+    }
+    return { register, sync, dispose }
   }, [call, error, thread, view])
 
   // Explicit transcript search must also inspect still-collapsed actions.
   const loaded = !!session?.allActions
   useEffect(() => {
-    if (subscription && all !== loaded) void subscription.send(all)
-  }, [subscription, all, loaded])
+    subscription?.sync(fold, search, loaded)
+  }, [subscription, fold, search, loaded])
+  useEffect(() => subscription?.dispose, [subscription])
   return subscription?.register
 }

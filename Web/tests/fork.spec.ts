@@ -25,6 +25,7 @@ async function chat(page: Page) {
             id,
             title: items.find((t) => t.id === id)?.title || "Temporary",
             connected: true,
+            lazyActions: true,
             idle: !turn,
             turn,
             commands: [],
@@ -160,6 +161,21 @@ test("toolbar New chat keeps the source after failure and ignores stale replies"
   await expect.poll(lists).toBeGreaterThan(count)
   await expect(message(page)).toHaveValue("Different chat")
   await expect(page.getByText("Late replacement")).toHaveCount(0)
+})
+
+test("opening BTW releases the hidden parent’s action search", async ({ page, isMobile }) => {
+  const { requests } = await chat(page)
+  const subscriptions = () => requests.filter(request => request.op === "actions")
+  await button(page, "Find in chat").click()
+  await page.getByPlaceholder("Find in chat").fill("Shared")
+  await expect.poll(subscriptions).toHaveLength(1)
+  if (isMobile) await button(page, "Chat menu").click()
+  await button(page, "BTW").click()
+  await expect(page).toHaveTitle("Roxy - BTW")
+  await expect.poll(subscriptions).toMatchObject([
+    { socket: 0, thread: "parent", all: true, open: true },
+    { socket: 0, thread: "parent", all: true, open: false },
+  ])
 })
 
 test("BTW stays separate while the main turn finishes and never reconnects a temporary chat", async ({

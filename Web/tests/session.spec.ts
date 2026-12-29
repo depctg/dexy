@@ -1589,6 +1589,7 @@ test("the working bar counts active subagents and Outputs opens read-only conver
   const reviewer = agents.getByRole("button", { name: /reviewer.*completed/i })
   await expect(reviewer).toHaveAttribute("aria-pressed", "true")
   await select(/research/)
+  await p.getByText("Run 1 action", { exact: true }).click()
   await expect(p.getByText("Research finished")).toBeVisible()
   await expect(p.locator(".chat").getByText("Main thread")).toHaveCount(0)
   await showAgents()
