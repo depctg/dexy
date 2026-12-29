@@ -179,7 +179,18 @@ function DocumentView({ blob, ext }: { blob: Blob; ext: string }) {
   return content
 }
 
-function Pane({ file, close, error }: { file: FileRef | null; close: () => void; error: string }) {
+function Pane({
+  file,
+  requestedTitle,
+  close,
+  error,
+}: {
+  file: FileRef | null
+  requestedTitle: string
+  close: () => void
+  error: string
+}) {
+  const title = file?.title || requestedTitle || "Preview"
   const [expanded, setExpanded] = useState(false)
   const pane = useRef<HTMLElement>(null)
   const zoom = useRef<ZoomRef>(null)
@@ -237,8 +248,8 @@ function Pane({ file, close, error }: { file: FileRef | null; close: () => void;
       aria-label="File preview"
     >
       <header>
-        <span className="grow truncate" title={file?.title}>
-          {file?.title || "Preview"}
+        <span className="grow truncate" title={title}>
+          {title}
         </span>
         {url && file && (
           <div className="preview-actions">
@@ -307,5 +318,5 @@ export default function Preview({ file, close }: { file: FileRef; close: () => v
       active = false
     }
   }, [file, call])
-  return <Pane file={file.path ? loaded : file} close={close} error={error} />
+  return <Pane file={file.path ? loaded : file} requestedTitle={file.title} close={close} error={error} />
 }
