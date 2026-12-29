@@ -593,6 +593,7 @@ struct CodexTranscript: SessionPlugin {
         history.recordTiming(id: id, turnID: turn, role: role,
                              startedAtMs: params["startedAtMs"] as? Double ?? item["startedAtMs"] as? Double,
                              completedAtMs: params["completedAtMs"] as? Double ?? item["completedAtMs"] as? Double,
+                             durationMs: item["durationMs"] as? Double,
                              finished: message.method == "item/completed",
                              live: live)
     }
