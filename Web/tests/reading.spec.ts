@@ -708,6 +708,8 @@ test("a running chat keeps its prompt and progress beyond a long tail of command
         const summary = "live check " + opens
         rows.push({
           id: "current",
+          actionStart: 1550,
+          actionEnd: 1550,
           turn,
           message: { kind: "run", command: summary, summary, status: "running", output: "" },
         })
