@@ -2,7 +2,7 @@ import { openDB, type DBSchema, type IDBPDatabase } from "idb"
 import type { Row, TurnContext } from "./types"
 
 export const budget = 32 * 1024 * 1024
-export type Snapshot = { rows: Row[]; bytes: number; first?: string; context?: TurnContext }
+export type Snapshot = { rows: Row[]; bytes: number; first?: string; context?: TurnContext; earlier?: boolean }
 
 interface Transcripts extends DBSchema {
   messages: { key: string; value: Snapshot }
