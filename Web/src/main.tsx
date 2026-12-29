@@ -308,7 +308,9 @@ function App() {
     return (
       <div
         key={JSON.stringify([t.source?.id, t.id])}
-        className={"thread " + (onTarget(t) && (session?.id ?? selectedThread) === t.id ? "selected" : "")}
+        className={
+          "nav-row thread " + (onTarget(t) && (session?.id ?? selectedThread) === t.id ? "selected" : "")
+        }
       >
         <button
           onClick={() => selectThread(t)}
@@ -601,15 +603,29 @@ function App() {
                 {!!pinned.length && (
                   <>
                     <h4>Pinned</h4>
-                    {pinned.map(([key, t]) => (
-                      <button key={key} onClick={() => browse("Projects", t.directory, t.source?.id)}>
-                        <Folder size={18} />
-                        <span className="truncate">
-                          {t.source && t.source.name + " · "}
-                          {folder(t.directory)}
-                        </span>
-                      </button>
-                    ))}
+                    {pinned.map(([key, { directory, source }]) => {
+                      const project = (
+                        <button key={key} onClick={() => browse("Projects", directory, source?.id)}>
+                          <Folder size={18} />
+                          <span className="truncate">
+                            {source && source.name + " · "}
+                            {folder(directory)}
+                          </span>
+                        </button>
+                      )
+                      return phone ? (
+                        project
+                      ) : (
+                        <div key={key} className="nav-row">
+                          {project}
+                          <Icon
+                            icon={SquarePen}
+                            label={"New chat in " + directory + (source ? " on " + source.name : "")}
+                            action={() => open({ value: directory }, source)}
+                          />
+                        </div>
+                      )
+                    })}
                   </>
                 )}
                 <h4>{phone ? "Chats" : "Recent"}</h4>

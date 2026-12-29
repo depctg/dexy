@@ -71,7 +71,7 @@ button.active,
 @media (hover: hover) {
   button:hover:not(:disabled),
   .option:hover,
-  .thread:hover {
+  .nav-row:hover {
     background: var(--hover);
   }
 }
@@ -210,7 +210,7 @@ nav {
   flex: 1;
 }
 .nav-list > button,
-.thread > button:first-child {
+.nav-row > button:first-child {
   width: 100%;
   height: 36px;
   justify-content: flex-start;
@@ -225,22 +225,22 @@ h4 {
   font-weight: 500;
   font-size: 14px;
 }
-.thread {
+.nav-row {
   overflow: hidden;
   display: flex;
   border-radius: 10px;
   align-items: center;
 }
-.thread > button:first-child {
+.nav-row > button:first-child {
   min-width: 0;
   flex: 1;
 }
-.thread > .icon {
+.nav-row > .icon {
   opacity: 0;
 }
-.thread:hover > .icon,
-.thread > .icon:focus-visible,
-.sheet .thread > .icon {
+.nav-row:hover > .icon,
+.nav-row > .icon:focus-visible,
+.sheet .nav-row > .icon {
   opacity: 1;
 }
 .nav-list[data-home] .thread > button:first-child {
