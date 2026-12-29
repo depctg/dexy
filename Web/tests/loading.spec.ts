@@ -1,0 +1,87 @@
+import { expect, test } from "@playwright/test"
+
+test("composer controls and effort picker keep their place while loading", async ({ page, isMobile }) => {
+  if (isMobile)
+    await page.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true }))
+  await page.emulateMedia({ reducedMotion: "reduce" })
+  let connect!: (weekly?: number) => void
+  let loadModels!: () => void
+  await page.routeWebSocket("**/ws", (ws) => {
+    ws.onMessage((raw) => {
+      const { id, op, view } = JSON.parse(String(raw))
+      const reply = (result = {}) => ws.send(JSON.stringify({ id, result }))
+      if (op === "targets") return reply({ items: [{ id: "work", name: "Work" }] })
+      if (op === "list") return reply({ items: [] })
+      if (op === "models") {
+        loadModels = () => reply({ items: [{ id: "test", name: "Test", efforts: ["low", "high"] }] })
+        return
+      }
+      if (op === "open") {
+        const state = { id: "chat", title: "Chat", commands: [], features: ["models"] }
+        const publish = (reset: boolean, data: object) =>
+          ws.send(
+            JSON.stringify({
+              event: "state",
+              view,
+              reset,
+              at: 0,
+              remove: 0,
+              rows: [],
+              state: { ...state, ...data },
+            }),
+          )
+        connect = (weekly) => {
+          publish(false, {
+            model: "test",
+            effort: "low",
+            directory: "/work/demo",
+            connected: true,
+            idle: true,
+            weekly,
+          })
+          if (weekly == null) reply()
+        }
+        publish(true, { connecting: true })
+        return
+      }
+      reply()
+    })
+  })
+  await page.goto("/")
+  await expect(page.locator("footer .work")).toContainText("Connecting")
+  const message = page.getByLabel("Message", { exact: true })
+  await message.fill("Keep typing")
+  const send = page.getByRole("button", { name: "Send", exact: true })
+  const model = page.getByRole("button", { name: "Model and reasoning" })
+  const weekly = page.locator("footer .weekly")
+  const pendingSend = await send.boundingBox()
+  await expect(send).toBeDisabled()
+  await expect(model).toHaveCount(0)
+  await expect(page.getByRole("button", { name: /Working directory/ })).toHaveCount(0)
+  for (const slot of [".workspace", ".status-controls"]) {
+    const reserved = page.locator("footer " + slot)
+    await expect(reserved).toHaveCount(1)
+    const size = await reserved.evaluate((el) => el.getBoundingClientRect().toJSON())
+    expect(size.width).toBeGreaterThan(0)
+    expect(size.height).toBeGreaterThan(0)
+  }
+
+  connect()
+  await expect(send).toBeEnabled()
+  await expect(page.getByRole("button", { name: /Working directory .*demo/ })).toBeVisible()
+  await expect(model).toBeVisible()
+  expect(await send.boundingBox()).toEqual(pendingSend)
+  const pendingQuota = await weekly.boundingBox()
+  connect(0.38)
+  await expect(page.getByRole("button", { name: "Weekly usage 38%" })).toBeVisible()
+  expect(await weekly.boundingBox()).toEqual(pendingQuota)
+
+  await model.click()
+  const picker = page.getByRole("dialog", { name: "Model and reasoning" })
+  await expect(picker).toBeVisible()
+  await expect.poll(() => !!loadModels).toBe(true)
+  const pendingPicker = await picker.boundingBox()
+  loadModels()
+  await expect(picker.getByRole("slider")).toBeEnabled()
+  expect(await picker.boundingBox()).toEqual(pendingPicker)
+})
