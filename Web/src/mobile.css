@@ -110,6 +110,17 @@
     position: static;
     transform: none;
   }
+  /* The centered four-button group needs room beside the sidebar button. */
+  @container viewport (width < 370px) {
+    .chat-actions {
+      position: static;
+      transform: none;
+      gap: 0;
+    }
+    .top .titled {
+      padding-inline: 0;
+    }
+  }
   .top .titled {
     flex: 1;
     font-weight: 500;

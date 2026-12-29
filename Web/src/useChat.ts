@@ -22,7 +22,7 @@ import {
 } from "./types"
 
 type Page = { items: Thread[]; cursor?: string }
-type Selection = { thread?: string; archived?: boolean; title?: string; value?: string }
+type Selection = { thread?: string; archived?: boolean; title?: string; value?: string; inherit?: string }
 const notificationKey = (target: string, id: string) => "alert." + target + "." + id
 const emptyPage = { items: [] }
 const listState = () => ({
@@ -76,40 +76,46 @@ export function useChat() {
   })
   const activeReading = useRef<Reading>(undefined)
   const liveRows = useRef<Row[]>([])
+  // A fresh chat reserves a view before the host confirms its settings.
+  // Navigating away while it opens must never reuse that view.
+  const nextView = useRef(0)
   const view = useRef(0)
   // New thread settings are only durable once a turn has started.
   const unsentSettings = useRef(false)
   const lastUser = useRef<{ thread?: string; row?: string }>({ thread: selection.current.thread })
   const [generation, setGeneration] = useState(0)
   const [reconnectAttempt, setReconnectAttempt] = useState(0)
-  const [forking, setForking] = useState(false)
+  const [creating, setCreating] = useState<"fork" | "fresh">()
   const composer = useRef<Draft>(null)
   const [initialDraft, setInitialDraft] = useState<Draft>()
 
   const [alert, setAlert] = useState(false)
-  const resetChat = useCallback((next: Selection = {}, destination = activeServer.current) => {
-    // Snapshot only on departure, never on every token of a streaming turn.
-    activeReading.current?.saveLatest()
-    activeReading.current = undefined
-    view.current++
-    setGeneration(view.current)
-    setForking(false)
-    // A new workspace cannot be reopened until its first turn is saved.
-    const previous = selection.current.thread
-    if (previous && composer.current && !latest.current?.deleted)
-      saveDraft(activeServer.current, previous, composer.current)
-    setInitialDraft(next.thread ? takeDraft(destination, next.thread) : undefined)
-    liveRows.current = []
-    setPreview(next.thread ? savedReading(readingKey(destination, next.thread)) : undefined)
-    selection.current = next
-    lastUser.current = { thread: next.thread }
-    unsentSettings.current = !!next.value
-    latest.current = undefined
-    setSession(undefined)
-    setRows([])
-    setError("")
-    setAlert(false)
-  }, [])
+  const resetChat = useCallback(
+    (next: Selection = {}, destination = activeServer.current, token = ++nextView.current) => {
+      // Snapshot only on departure, never on every token of a streaming turn.
+      activeReading.current?.saveLatest()
+      activeReading.current = undefined
+      view.current = token
+      setGeneration(token)
+      setCreating(undefined)
+      // A new workspace cannot be reopened until its first turn is saved.
+      const previous = selection.current.thread
+      if (previous && composer.current && !latest.current?.deleted)
+        saveDraft(activeServer.current, previous, composer.current)
+      setInitialDraft(next.thread ? takeDraft(destination, next.thread) : undefined)
+      liveRows.current = []
+      setPreview(next.thread ? savedReading(readingKey(destination, next.thread)) : undefined)
+      selection.current = next
+      lastUser.current = { thread: next.thread }
+      unsentSettings.current = !!next.value || !!next.inherit
+      latest.current = undefined
+      setSession(undefined)
+      setRows([])
+      setError("")
+      setAlert(false)
+    },
+    [],
+  )
   const resetTarget = useCallback(
     (next?: Selection, destination?: string) => {
       resetChat(next, destination)
@@ -339,16 +345,30 @@ export function useChat() {
       if (token === view.current) setError(e.message)
     })
   }
-  async function forkChat() {
+  async function createChat(kind: "fork" | "fresh") {
     const thread = latest.current?.id
-    if (!thread || forking) return
+    if (!thread || creating) return
+    if (kind === "fresh" && !selection.current.thread && composer.current?.occupied)
+      return setError("Send or clear this draft before starting another chat.")
     const client = connection.current
     const token = view.current
     const current = () =>
       client === connection.current && token === view.current && latest.current?.id === thread
-    setForking(true)
+    setCreating(kind)
     setError("")
     try {
+      if (kind === "fresh") {
+        const next = ++nextView.current
+        const { inherit } = await call("fresh", {
+          thread,
+          view: next,
+          lazyOutput: true,
+          fold: localStorage.fold === "true",
+        })
+        // The host acknowledges first, followed by the new view's reset.
+        if (current()) resetChat({ inherit }, activeServer.current, next)
+        return
+      }
       const { id } = await call("fork", { thread })
       if (client === connection.current) refreshLists()
       if (!current()) return
@@ -359,7 +379,7 @@ export function useChat() {
     } catch (e) {
       if (current()) setError((e as Error).message)
     } finally {
-      if (token === view.current) setForking(false)
+      if (token === view.current) setCreating(undefined)
     }
   }
   function reloadForUpdate() {
@@ -467,7 +487,10 @@ export function useChat() {
           // Reopen an empty workspace as new so an unsent draft stays editable.
           if (s.id && s.connected) {
             if (s.turn) unsentSettings.current = false
-            if (s.turn || packet.rows.some((row) => row.role)) selection.current.thread = s.id
+            if (s.turn || packet.rows.some((row) => row.role)) {
+              selection.current.thread = s.id
+              delete selection.current.inherit
+            }
             if (!selection.current.thread && s.directory) selection.current.value = s.directory
           }
           if (packet.reset) {
@@ -519,12 +542,24 @@ export function useChat() {
             setLost(null)
             setError("")
             attempt = 0
-            await client.call("open", {
-              view: view.current,
-              ...selection.current,
-              lazyOutput: true,
-              fold: localStorage.fold === "true",
-            })
+            const token = view.current
+            await client
+              .call("open", {
+                view: token,
+                ...selection.current,
+                lazyOutput: true,
+                fold: localStorage.fold === "true",
+              })
+              .catch((e) => {
+                // A host restart can expire unsaved settings. Keep navigation
+                // available without reopening the draft under default permissions.
+                if (!selection.current.inherit || view.current !== token) throw e
+                if (connection.current === client) {
+                  latest.current = undefined
+                  setSession(undefined)
+                  setError(e.message)
+                }
+              })
             if (connection.current === client) {
               setReady(true)
               refreshLists()
@@ -702,8 +737,8 @@ export function useChat() {
     generation,
     composer,
     initialDraft,
-    forking,
-    forkChat,
+    creating,
+    createChat,
     open,
     call,
     alert,

@@ -147,6 +147,7 @@ type Results = {
   output: { outputs: Record<string, string>; split?: false } | { split: true }
   send: { accepted?: boolean; section?: string }
   fork: { id: string }
+  fresh: { id: string; inherit: string }
   preview: FileRef
 }
 export type Operation =

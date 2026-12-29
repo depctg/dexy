@@ -136,8 +136,8 @@ function App() {
     generation,
     composer,
     initialDraft,
-    forking,
-    forkChat,
+    creating,
+    createChat,
     open,
     call: mainCall,
     alert,
@@ -386,15 +386,8 @@ function App() {
   useEffect(() => {
     document.title = chatTitle ? `Roxy - ${chatTitle}` : "Roxy"
   }, [chatTitle])
-  const canFork =
-    !btw &&
-    !!target &&
-    !!session?.id &&
-    session.features.includes("fork") &&
-    !session.archived &&
-    !actions.locked &&
-    !empty &&
-    !forking
+  const canCreate = !btw && !!target && !!session?.id && !session.archived && !actions.locked && !creating
+  const canFork = canCreate && !empty && session.features.includes("fork")
   const forkSource = canFork && session?.forkSource
   function openBtw() {
     if (!forkSource || !session?.id || !target) return
@@ -447,7 +440,13 @@ function App() {
   ].filter(({ hidden }) => !hidden)
   const functionButtons = (
     <div className="chat-actions" role="group" aria-label="Chat actions">
-      <Icon icon={GitFork} label="Fork" action={forkChat} disabled={!canFork} />
+      <Icon
+        icon={SquarePen}
+        label="New chat with current settings"
+        action={() => createChat("fresh")}
+        disabled={!canCreate || session.pending || !session.features.includes("fresh")}
+      />
+      <Icon icon={GitFork} label="Fork" action={() => createChat("fork")} disabled={!canFork} />
       <Icon icon={Search} label="Find in chat" action={() => setSearch(!search)} active={search} />
       <div className="inline-actions">
         {extraActions.map((tool) => (
@@ -684,7 +683,11 @@ function App() {
             </div>
           </header>
           <div className="content">
-            <div className="chat" inert={phone && filesOpen} data-observing={agent ? true : undefined}>
+            <div
+              className="chat"
+              inert={(phone && filesOpen) || creating === "fresh"}
+              data-observing={agent ? true : undefined}
+            >
               {btw && (
                 <div className="banner" role="status">
                   <span>Temporary chat</span>
@@ -753,12 +756,12 @@ function App() {
                 key={"draft" + generation}
                 s={mainSession}
                 picker={picker}
-                connecting={waitingForSession}
+                connecting={waitingForSession || creating === "fresh"}
                 online={ready}
                 offline={!!lost}
                 update={
                   updateReady &&
-                  !forking &&
+                  !creating &&
                   !btw &&
                   !agent &&
                   !file &&
