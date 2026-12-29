@@ -363,13 +363,22 @@ export function useVisibleRows(rows: Row[], foldActions: boolean) {
   }, [rows, waiting, foldActions])
 }
 
-function GroupContents({ actions }: { actions: Row[] }) {
+type ActionRows = { actions: Row[]; cached?: Set<string> }
+
+function GroupContents({ actions, cached }: ActionRows) {
+  // A group can span the cached prefix and the live tail. Only the latter
+  // can be expanded and subscribed to until its history page arrives.
+  const live = useMemo(
+    () => cached?.size ? actions.filter((row) => !cached.has(row.id)) : actions,
+    [actions, cached],
+  )
   const register = useContext(ExpandedActions)
-  useEffect(() => register?.(actions), [actions, register])
-  const waiting = actions.some((row) => row.message.kind === "lazyAction")
+  useEffect(() => register?.(live), [live, register])
+  const waiting = live.some((row) => row.message.kind === "lazyAction")
   return (
     <>
-      {actions.map((row) => row.message.kind !== "lazyAction" && (
+      {live.length < actions.length && <small>Load earlier messages to see older actions.</small>}
+      {live.map((row) => row.message.kind !== "lazyAction" && (
         <div key={row.id} data-action-id={row.id}>
           <Block m={row.message} />
         </div>
@@ -379,10 +388,10 @@ function GroupContents({ actions }: { actions: Row[] }) {
   )
 }
 
-function ActionGroup({ actions }: { actions: Row[] }) {
+function ActionGroup({ actions, cached }: ActionRows) {
   return (
     <Disclosure label={<ActionLabel actions={actions} />}>
-      <GroupContents actions={actions} />
+      <GroupContents actions={actions} cached={cached} />
     </Disclosure>
   )
 }
@@ -769,12 +778,6 @@ export function Transcript({
   const visible = useRef<{ first: string; node: HTMLElement; y: number } | undefined>(undefined)
   const querying = search && !!q
   const register = useActionDetails(progress?.restoring ? undefined : actionSession, view, foldActions, querying)
-  // Cached rows may share a disclosure with the live tail. A host can
-  // subscribe to their IDs only once the corresponding history page arrives.
-  const subscribe = useMemo(() => {
-    if (!register || !cached.size) return register
-    return (actions: Row[]) => register(actions.filter((row) => !cached.has(row.id)))
-  }, [register, cached])
   const outputs = useActionOutput(rows, search ? q : "", !!progress?.restoring)
   const { hits } = outputs
   const match = rows[hits[index % hits.length]]?.id
@@ -980,7 +983,7 @@ export function Transcript({
               <small>Some intervening activity isn’t loaded.</small>
             </div>
           )}
-          <ExpandedActions.Provider value={subscribe}>
+          <ExpandedActions.Provider value={register}>
             <Outputs.Provider value={outputs}>
               <FoldActions.Provider value={folding}>
                 {displayed.map((row) =>
@@ -989,10 +992,10 @@ export function Transcript({
                       key={row.key}
                       data-row-id={row.id}
                       data-action-group=""
-                      inert={cached.has(row.id)}
+                      inert={cached.has(row.actions.at(-1)!.id)}
                       className={match && row.actions.some((r) => r.id === match) ? "activity hit" : "activity"}
                     >
-                      <ActionGroup actions={row.actions} />
+                      <ActionGroup actions={row.actions} cached={cached} />
                     </article>
                   ) : (
                     <Entry

@@ -182,7 +182,7 @@ export function readingFor(
   let mark = bookmark(key)
   const cached = snapshots.get(key)
   const earlier = restoring ? !!cached?.earlier : !!session?.earlier
-  const prefix = !restoring && session?.loadingRecent && earlier ? cachedPrefix(rows, cached) : undefined
+  const prefix = !restoring && earlier ? cachedPrefix(rows, cached) : undefined
   const visible = prefix ? prefix.concat(rows) : rows
   const recovered = session?.turnContext ?? cached?.context
   const context = restoring || earlier ? missingContext(visible, recovered) : undefined
