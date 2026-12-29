@@ -11,10 +11,21 @@ interface Transcripts extends DBSchema {
 
 let db: Promise<IDBPDatabase<Transcripts>> | undefined
 function database() {
-  return (db ??= openDB<Transcripts>("roxy.transcripts", 1, {
-    upgrade(store) {
+  return (db ??= openDB<Transcripts>("roxy.transcripts", 2, {
+    upgrade(store, oldVersion) {
+      // Old previews can include full command outputs and diffs. Drop them
+      // together with their byte counts. Bookmarks live separately.
+      if (oldVersion === 1) {
+        store.deleteObjectStore("messages")
+        store.deleteObjectStore("usage")
+      }
       store.createObjectStore("messages")
       store.createObjectStore("usage")
+    },
+    blocking(_, __, event) {
+      const store = event.target as IDBDatabase
+      store.close()
+      db = undefined
     },
     terminated() {
       db = undefined

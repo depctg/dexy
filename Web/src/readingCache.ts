@@ -1,5 +1,5 @@
 import { budget, loadSnapshot, storeSnapshot, type Snapshot } from "./transcriptStore"
-import type { Message, Row, TurnContext } from "./types"
+import { actionCount, folder, type Message, type Row, type TurnContext } from "./types"
 
 export type Position = { id: string; offset: number; open?: number[] }
 export type Reading = {
@@ -126,8 +126,8 @@ function missingContext(rows: Row[], context?: TurnContext) {
   return context
 }
 
-// Cache only the command label and state. Full commands return with the
-// fresh transcript, and deferred results live only in the active view.
+// Keep only labels, counts and status for actions in either preview.
+// Real rows return with history. Deferred results live only in the active view.
 const summaries = new WeakMap<Row, Row>()
 const summarized = new WeakMap<Row[], Row[]>()
 function summaryRows(rows: Row[]): Row[] {
@@ -138,17 +138,43 @@ function summaryRows(rows: Row[]): Row[] {
   return compact
 }
 
+function preview(m: Message): Message {
+  const label = (category: string, text: string, status?: string): Message => ({
+    kind: "actionSummary",
+    category,
+    label: text.length > 128 ? text.slice(0, 128) + "…" : text,
+    status,
+    count: actionCount(m),
+  })
+  switch (m.kind) {
+    case "group":
+      return { kind: "group", items: m.items.map(preview) }
+    case "activities":
+      return { kind: "activities", rows: summaryRows(m.rows) }
+    case "run":
+      return label("run", m.summary, m.status)
+    case "edits": {
+      const batch = m.batches.at(-1)
+      const change = batch?.changes.at(-1)
+      return label("edits", change ? folder(change.destination || change.path) : "File edits", batch?.status)
+    }
+    case "plan":
+      return label("plan", m.title)
+    case "detail": {
+      if (m.category === "session") return m
+      const site = m.actions?.at(-1)?.sites[0]
+      return label(m.category, site ? "Web access · " + site : m.title, m.status)
+    }
+    default:
+      return m
+  }
+}
+
 function summary(row: Row): Row {
-  const m = row.message
-  if (m.kind !== "run" && m.kind !== "activities") return row
   let compact = summaries.get(row)
   if (!compact) {
-    if (m.kind === "activities") {
-      compact = { ...row, message: { ...m, rows: summaryRows(m.rows) } }
-    } else {
-      const label = m.summary.length > 256 ? m.summary.slice(0, 256) + "…" : m.summary
-      compact = { ...row, message: { ...m, summary: label, command: undefined, output: undefined } }
-    }
+    const message = preview(row.message)
+    compact = message === row.message ? row : { ...row, message }
     summaries.set(row, compact)
   }
   return compact

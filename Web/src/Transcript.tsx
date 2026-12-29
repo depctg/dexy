@@ -46,7 +46,7 @@ import {
 import { Popover } from "./Popover"
 import { Icon, Timer } from "./ui"
 
-import { ActionLabel, FoldActions, groupActions, isAction } from "./ActionGroups"
+import { ActionLabel, FoldActions, groupActions, isAction, LastAction } from "./ActionGroups"
 import { Actions } from "./actions"
 import { ActionStatus, Working, WorkingIcon } from "./ActivityProgress"
 import { Compression } from "./Compression"
@@ -395,6 +395,13 @@ function Block({ m }: { m: Message }): ReactNode {
       return <RichText text={m.text} />
     case "text":
       return <div className="plain">{m.text}</div>
+    case "actionSummary":
+      return (
+        <div className="activity-event" data-output-pending>
+          <LastAction m={m} />
+          <ActionStatus status={m.status} />
+        </div>
+      )
     case "run":
       return (
         <Disclosure
@@ -408,14 +415,8 @@ function Block({ m }: { m: Message }): ReactNode {
             </>
           }
         >
-          {m.command == null ? (
-            <small data-output-pending>Loading command…</small>
-          ) : (
-            <>
-              <Code text={m.command} lang="bash" />
-              {m.outputKey ? <ActionOutput id={m.outputKey} /> : m.output && <pre>{m.output}</pre>}
-            </>
-          )}
+          <Code text={m.command} lang="bash" />
+          {m.outputKey ? <ActionOutput id={m.outputKey} /> : m.output && <pre>{m.output}</pre>}
           {m.exit != null && <small>Exit code {m.exit}</small>}
         </Disclosure>
       )

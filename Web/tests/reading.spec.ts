@@ -312,7 +312,7 @@ test("commands and tools load deferred output only on expansion and reuse it dur
   expect(requests).toEqual([["one"], ["two", "three"], ["two"], ["three"]])
 })
 
-test("recent and bookmarked previews store action summaries without completed command bodies", async ({
+test("recent and bookmarked previews store only action summaries after expansion and search", async ({
   page,
   isMobile,
 }) => {
@@ -327,7 +327,50 @@ test("recent and bookmarked previews store action summaries without completed co
   }
   const rows = [
     { id: "intro", role: "user", message: { kind: "text", text: "start" } },
-    { id: "prior", message: { kind: "activities", rows: [{ id: "nested", message: command }] } },
+    {
+      id: "prior",
+      message: {
+        kind: "activities",
+        rows: [
+          { id: "nested", message: command },
+          {
+            id: "diff",
+            message: {
+              kind: "edits",
+              batches: [{
+                changes: [{ path: "src/example.ts", diff: "transient".repeat(240_000) }],
+                output: "transient",
+                status: "completed",
+              }],
+            },
+          },
+          {
+            id: "agent",
+            message: {
+              kind: "detail",
+              category: "agent",
+              title: "Spawned agent",
+              summary: "transient",
+              body: { kind: "text", text: "transient" },
+            },
+          },
+          {
+            id: "search",
+            message: {
+              kind: "detail",
+              category: "search",
+              title: "Web access",
+              actions: [1, 2].map(id => ({
+                id: String(id),
+                sites: ["example.org"],
+                summary: "transient",
+                siteURLs: { "example.org": "https://example.org/transient" },
+              })),
+            },
+          },
+        ],
+      },
+    },
     { id: "result", message: { kind: "detail", category: "tool", title: "Saved tool", outputKey: "result" } },
     { id: "live", message: command },
     { id: "end", role: "assistant", message: { kind: "markdown", text: "tail\n\n".repeat(70) } },
@@ -361,8 +404,10 @@ test("recent and bookmarked previews store action summaries without completed co
         new Promise<{ first?: string; rows: unknown[] } | undefined>((resolve) => {
           const db = indexedDB.open("roxy.transcripts")
           db.onsuccess = () => {
-            const read = db.result.transaction("messages").objectStore("messages").get('roxy.reading.["test","saved"]')
-            read.onsuccess = () => resolve(read.result)
+            const messages = db.result.transaction("messages").objectStore("messages")
+            const read = messages.get('roxy.reading.["test","saved"]')
+            const legacy = messages.get("legacy")
+            legacy.onsuccess = () => resolve(legacy.result ?? read.result)
             db.result.close()
           }
         }),
@@ -370,6 +415,19 @@ test("recent and bookmarked previews store action summaries without completed co
   const sidebar = async () => {
     if (isMobile) await page.getByRole("button", { name: "Open sidebar" }).click()
   }
+  await page.route("**/seed", route => route.fulfill({ contentType: "text/html", body: "seed" }))
+  await page.goto("/seed")
+  await page.evaluate(() => new Promise<void>((resolve) => {
+    const db = indexedDB.open("roxy.transcripts", 1)
+    db.onupgradeneeded = () => {
+      db.result.createObjectStore("messages").put({ rows: ["old output"] }, "legacy")
+      db.result.createObjectStore("usage").put([{ key: "legacy", bytes: 16 }], "lru")
+    }
+    db.onsuccess = () => {
+      db.result.close()
+      resolve()
+    }
+  }))
   await page.goto("/")
   for (const bookmark of [false, true]) {
     await sidebar()
@@ -383,6 +441,10 @@ test("recent and bookmarked previews store action summaries without completed co
       await page.locator("[data-action-group] summary").first().click()
       await page.getByText("Saved tool", { exact: true }).click()
       await expect(page.getByText("transient tool log")).toBeVisible()
+      await page.getByRole("button", { name: "Find in chat" }).click()
+      await page.getByPlaceholder("Find in chat").fill("transient tool log")
+      await expect(page.locator(".hit").first()).toBeVisible()
+      await page.getByRole("button", { name: "Close search" }).click()
     }
     await sidebar()
     await page.getByRole("button", { name: "New chat", exact: true }).click()
@@ -392,7 +454,12 @@ test("recent and bookmarked previews store action summaries without completed co
     }).toBe(bookmark)
     const snapshot = JSON.stringify((await cached())!.rows)
     expect(snapshot.match(/check task/g)).toHaveLength(2)
+    expect(snapshot).toContain("start")
     expect(snapshot).toContain("Saved tool")
+    expect(snapshot).toContain("example.ts")
+    expect(snapshot).toContain("Spawned agent")
+    expect(snapshot).toContain("Web access · example.org")
+    expect(snapshot).toContain('"count":2')
     expect(snapshot).not.toMatch(/long-script|transient/)
   }
 })

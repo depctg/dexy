@@ -3,7 +3,7 @@ import { FilePenLine, Globe, Image, SquareTerminal, UsersRound } from "lucide-re
 import { ActivityTime, Working } from "./ActivityProgress"
 import { Compression } from "./Compression"
 import { SiteLink } from "./SiteLink"
-import { folder, type Message, type Row } from "./types"
+import { actionCount, folder, type Message, type Row } from "./types"
 
 export const FoldActions = createContext(true)
 type Group = { id: string; actions: Row[] }
@@ -14,7 +14,8 @@ export function isAction(row: Row) {
     row.role !== "user" &&
     !row.final &&
     !row.interruption &&
-    (m.kind === "run" ||
+    (m.kind === "actionSummary" ||
+      m.kind === "run" ||
       m.kind === "edits" ||
       m.kind === "plan" ||
       (m.kind === "detail" && m.category !== "session"))
@@ -38,7 +39,18 @@ export function groupActions(rows: Row[], enabled: boolean): (Row | Group)[] {
   return result
 }
 
-function LastAction({ m }: { m: Message }) {
+export function LastAction({ m }: { m: Message }) {
+  if (m.kind === "actionSummary")
+    return (
+      <>
+        {m.category === "run" && <SquareTerminal size={15} />}
+        {m.category === "edits" && <FilePenLine size={15} />}
+        {m.category === "search" && <Globe size={15} />}
+        {m.category === "agent" && <UsersRound size={15} />}
+        {m.category === "image" && <Image size={15} />}
+        <span className="truncate">{m.label}</span>
+      </>
+    )
   if (m.kind === "run")
     return (
       <>
@@ -95,7 +107,7 @@ export function ActionLabel({ actions }: { actions: Row[] }) {
   let start: number | undefined, end: number | undefined
   for (const row of actions) {
     const m = row.message
-    count += (m.kind === "detail" ? m.actions?.length : m.kind === "edits" ? m.batches.length : 1) || 1
+    count += actionCount(m)
     if (row.actionRunning) running = true
     if (row.actionStart != null) start = Math.min(start ?? Infinity, row.actionStart)
     if (row.actionEnd != null) end = Math.max(end ?? -Infinity, row.actionEnd)

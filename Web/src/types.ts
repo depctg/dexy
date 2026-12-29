@@ -95,9 +95,10 @@ export type Message =
   | { kind: "code"; text: string; diff: boolean }
   | { kind: "group"; items: Message[] }
   | { kind: "activities"; rows: Row[] }
+  | { kind: "actionSummary"; category: string; label: string; status?: string; count: number }
   | {
       kind: "run"
-      command?: string
+      command: string
       outputKey?: string
       summary: string
       status: "running" | "completed" | "failed" | "declined" | "interrupted"
@@ -217,8 +218,10 @@ export function messageText(m: Message, output?: (key: string) => string): strin
         m.summary,
         m.outputKey ? output?.(m.outputKey) : m.body && messageText(m.body, output),
       ].join("\n")
+    case "actionSummary":
+      return m.label
     case "run":
-      return [m.command ?? m.summary, m.output ?? (m.outputKey && output?.(m.outputKey)), m.status].join("\n")
+      return [m.command, m.output ?? (m.outputKey && output?.(m.outputKey)), m.status].join("\n")
     case "approval":
       return [m.title, m.command, m.text].join("\n")
     case "input":
@@ -242,4 +245,11 @@ export function messageText(m: Message, output?: (key: string) => string): strin
     default:
       return m.text
   }
+}
+
+export function actionCount(m: Message) {
+  if (m.kind === "actionSummary") return m.count
+  if (m.kind === "detail") return m.actions?.length || 1
+  if (m.kind === "edits") return m.batches.length || 1
+  return 1
 }
