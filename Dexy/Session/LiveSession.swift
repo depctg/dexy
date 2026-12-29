@@ -65,6 +65,8 @@ final class LiveSession {
     private(set) var slashCommands: [BackendSlashCommand] = []
     var statusPresentation: SessionStatusSection?
     private(set) var loadingEarlier = false
+    private(set) var loadingRecent = false
+    @ObservationIgnored private var latestPageBytes = 0
     private var commandTurnID: String?
     var draft = ""
 
@@ -86,6 +88,7 @@ final class LiveSession {
     #if os(iOS)
     @ObservationIgnored private let turnAlert = SessionTurnAlert()
     #else
+    @ObservationIgnored var recentPageOptions: (lazyOutput: Bool, lazyToolOutput: Bool)?
     @ObservationIgnored var onCompletion: ((BackendTurn) -> Void)?
     #endif
     @ObservationIgnored private var submittingTurn = false
@@ -367,6 +370,7 @@ final class LiveSession {
         stoppingTurnID = nil
         sendingReplies.removeAll()
         loadingEarlier = false
+        loadingRecent = false
         notice = nil
         savedRefreshFailed = false
         savedFinishedTurns.removeAll()
@@ -427,6 +431,7 @@ final class LiveSession {
                 return page
             }
             guard isCurrent(id) else { return false }
+            latestPageBytes = batch.messages.reduce(0) { $0 + $1.payload.count }
             transcript.prepend(batch.messages)
             publishEntries()
             earlierBuffer = batch.buffer
@@ -789,18 +794,48 @@ final class LiveSession {
         }
     }
 
-    // The browser needs context even when it has never paged up. Keep this
-    // lookup independent of reconnect, transcript paging and live updates.
+    // A page of commands can collapse to a single line. Restore the actual
+    // conversation through the normal history cursor, after enabling Send.
+    private var needsConversation: Bool {
+        var prompts = 0, messages = 0
+        for entry in entries where entry.role != nil {
+            if entry.role == .user { prompts += 1 }
+            messages += 1
+            if (messages >= 6 && (activeTurnID == nil || prompts > 0)) || (prompts >= 2 && messages > prompts) { return false }
+        }
+        return true
+    }
+
     private func recoverEarlierTurn(
         _ boundary: EarlierTurn.Boundary?, backend: any AgentBackend, session: BackendSession, generation id: UUID
     ) -> Task<Void, Never>? {
         #if os(iOS)
         return nil
         #else
-        guard !observeOnly, let boundary, hasEarlierHistory,
-              boundary.turnID == activeTurnID, earlierTurnInfo?.turnID != boundary.turnID else { return nil }
+        guard !observeOnly, hasEarlierHistory else { return nil }
+        let turn = activeTurnID
+        loadingRecent = recentPageOptions != nil && needsConversation
         return Task {
-            let earlier = try? await EarlierTurn.load(from: boundary, extract: { transcript.savedTurnPage(in: $0) }) { cursor in
+            // Limit automatic expansion even on very long or image-heavy turns.
+            // Explicit history paging can continue at the exact same cursor.
+            var bytes = 0
+            var seen: Set<String> = []
+            while let options = recentPageOptions, isCurrent(id), connected, activeTurnID == turn,
+                  let cursor = nextCursor, seen.count < 24, bytes < 8 * 1024 * 1024,
+                  needsConversation, seen.insert(cursor).inserted {
+                guard await loadEarlier(restoring: true, lazyOutput: options.lazyOutput,
+                                        lazyToolOutput: options.lazyToolOutput) else { break }
+                bytes += latestPageBytes
+            }
+            guard isCurrent(id) else { return }
+            loadingRecent = false
+
+            // Only scan the portion of a long active turn that wasn't already
+            // loaded into the transcript. Its visible rows supply the other agents.
+            guard let boundary, activeTurnID == boundary.turnID, earlierTurn == boundary.turnID,
+                  let cursor = nextCursor, earlierTurnInfo?.turnID != boundary.turnID else { return }
+            let remaining = EarlierTurn.Boundary(turnID: boundary.turnID, cursor: cursor)
+            let earlier = try? await EarlierTurn.load(from: remaining, extract: { transcript.savedTurnPage(in: $0) }) { cursor in
                 guard isCurrent(id), connected, activeTurnID == boundary.turnID else { throw CancellationError() }
                 return try await backend.history(for: session, cursor: cursor, limit: 100)
             }
@@ -1102,6 +1137,11 @@ struct EarlierTurn {
     struct Boundary {
         let turnID: String
         let cursor: String
+
+        init(turnID: String, cursor: String) {
+            self.turnID = turnID
+            self.cursor = cursor
+        }
 
         init?(_ page: BackendPage<BackendMessage>) {
             // History with whole turns already includes every item of the newest turn.

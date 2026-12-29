@@ -173,6 +173,7 @@ final class WebClient {
         live = session
         store.register(session, for: generation)
         let token = generation
+        session.recentPageOptions = (lazyOutput, lazyToolOutput)
         session.onCompletion = { [weak self] turn in
             guard let self, self.generation == token else { return }
             self.send(["event": "finished", "view": self.view, "turn": turn.id, "status": String(describing: turn.status)])

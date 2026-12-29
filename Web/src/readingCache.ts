@@ -207,16 +207,16 @@ function cache(key: string, rows: Row[], first?: string, recovered?: TurnContext
     if (context) bytes += new Blob([JSON.stringify(context)]).size
     const tail: Row[] = []
     let prompts = 0
-    let reply = false
-    for (let i = rows.length - 1; i >= 0 && tail.length < 512; i--) {
+    let messages = 0
+    for (let i = rows.length - 1; i >= 0 && tail.length < 2500; i--) {
       const row = summary(rows[i])
       const next = bytes + rowSize(row) + 1
       if (next > 2 * 1024 * 1024) break
       tail.push(row)
       bytes = next
       if (row.role === "user") prompts++
-      if (row.role === "assistant") reply = true
-      if (tail.length >= 32 && prompts && (reply || prompts >= 2)) break
+      if (row.role) messages++
+      if (tail.length >= 32 && prompts && (messages >= 6 || (prompts >= 2 && messages > prompts))) break
     }
     if (!tail.length && context) {
       // A large diff or attachment can exceed the whole preview budget.
@@ -345,6 +345,7 @@ export function readingFor(
   onLatest?: () => void,
   earlier = false,
   recovered?: TurnContext,
+  loadingRecent = false,
 ): Reading {
   let mark = bookmark(key)
   const context =
@@ -358,6 +359,9 @@ export function readingFor(
     },
     saveLatest() {
       if (pending.has(key)) flush()
+      // Avoid replacing the previous conversation with just the first page.
+      const prior = snapshots.get(key)?.rows
+      if (loadingRecent && prior && prior.length > rows.length && prior.at(-1)?.turn === rows.at(-1)?.turn) return
       // Switching chats must not clear a bookmark set by another window.
       if (rows.length && !restoring && !mark && !bookmark(key)) cache(key, rows, undefined, recovered)
     },

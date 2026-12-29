@@ -198,9 +198,10 @@ export function useChat() {
             },
             session?.earlier,
             session?.turnContext,
+            session?.loadingRecent,
           )
         : undefined,
-    [target, thread, shown, preview, session?.deleted, session?.earlier, session?.turnContext],
+    [target, thread, shown, preview, session?.deleted, session?.earlier, session?.turnContext, session?.loadingRecent],
   )
   useLayoutEffect(() => {
     activeReading.current = session?.connected ? reading : undefined
@@ -237,6 +238,9 @@ export function useChat() {
   useEffect(() => {
     const client = connection.current
     if (!preview || !client || generation !== view.current || !ready || !session?.connected) return
+    // Let the host finish its initial automatic prepends before resuming
+    // towards a deeper bookmark. Current live controls stay usable at the tail.
+    if (preview.first && session.loadingRecent) return
     const boundary = preview.first ?? preview.rows[0]?.id
     let cancelled = false
     const current = () => !cancelled && connection.current === client && view.current === generation
@@ -266,7 +270,7 @@ export function useChat() {
     return () => {
       cancelled = true
     }
-  }, [preview, generation, ready, session?.connected, thread])
+  }, [preview, generation, ready, session?.connected, session?.loadingRecent, thread])
 
   const load = useCallback(async function load(archived = false, cursor?: string, refresh = false) {
     const client = connection.current

@@ -648,9 +648,12 @@ test("a running chat keeps its prompt and progress beyond a long tail of command
   const progress = "I found a cache miss and am checking the build logs."
   const turn = "build"
   const items = [
+    { id: "older", turn: "older", role: "user", message: { kind: "text", text: "Older request" } },
+    { id: "prior", turn: "prior", role: "user", message: { kind: "text", text: "Previous question" } },
+    { id: "answer", turn: "prior", role: "assistant", message: { kind: "markdown", text: "Previous answer" } },
     { id: "prompt", turn, role: "user", message: { kind: "text", text: prompt } },
     { id: "update", turn, role: "assistant", message: { kind: "markdown", text: progress } },
-    ...Array.from({ length: 250 }, (_, i) => ({
+    ...Array.from({ length: 550 }, (_, i) => ({
       id: "command-" + i,
       turn,
       message: {
@@ -664,6 +667,7 @@ test("a running chat keeps its prompt and progress beyond a long tail of command
     })),
   ]
   let append: () => void
+  let backfill!: () => void
   let opens = 0
   let resume: (() => void) | undefined
   await page.routeWebSocket("**/ws", (ws) => {
@@ -685,7 +689,7 @@ test("a running chat keeps its prompt and progress beyond a long tail of command
       if (active && reset) opens++
       const end = active ? (reset ? items.length : start) : 0
       // Live deltas accumulated during the first visit. Later visits start with a single page.
-      const pageSize = reset ? (opens === 1 ? items.length : 29) : 100
+      const pageSize = reset ? (opens === 1 ? items.length - 1 : 29) : 100
       start = Math.max(0, end - pageSize)
       const rows = items.slice(start, end)
       if (active && reset) {
@@ -702,7 +706,7 @@ test("a running chat keeps its prompt and progress beyond a long tail of command
             JSON.stringify({
               event: "state",
               view,
-              at: rows.length,
+              at: items.length,
               remove: 0,
               rows: [{ ...rows.at(-1), id: "appended" }],
               state: {
@@ -719,6 +723,31 @@ test("a running chat keeps its prompt and progress beyond a long tail of command
           )
       }
       const deliver = () => {
+        const loadingRecent = active && reset && opens > 1
+        if (loadingRecent)
+          backfill = () => {
+            const earlier = items.slice(1, start)
+            start = 1
+            ws.send(
+              JSON.stringify({
+                event: "state",
+                view,
+                at: 0,
+                remove: 0,
+                rows: earlier,
+                state: {
+                  id: thread,
+                  title: thread,
+                  connected: true,
+                  earlier: true,
+                  idle: false,
+                  turn,
+                  features: [],
+                  commands: [],
+                },
+              }),
+            )
+          }
         ws.send(
           JSON.stringify({
             event: "state",
@@ -734,7 +763,7 @@ test("a running chat keeps its prompt and progress beyond a long tail of command
               earlier: start > 0,
               idle: !active,
               turn: active ? turn : null,
-              turnContext: active && reset && opens === 3 ? { turn, prompt, update: progress } : undefined,
+              loadingRecent,
               features: [],
               commands: [],
             },
@@ -766,37 +795,50 @@ test("a running chat keeps its prompt and progress beyond a long tail of command
     resume = undefined
     await open("Build")
     await expect.poll(() => !!resume).toBe(true)
-    await check(visit)
+    await expect(transcript.getByText(prompt)).toBeInViewport()
+    await expect(transcript.getByText(progress)).toBeInViewport()
+    await expect(transcript.getByText("Previous answer")).toBeVisible()
     resume!()
     await check(visit + 1)
     await expect(transcript.locator(".transcript[inert]")).toHaveCount(0)
-    await expect(transcript.locator(".cached-context")).toHaveCount(1)
+    await expect(transcript.getByText(/Earlier in this turn/)).toHaveCount(0)
+    backfill()
+    await expect(transcript.locator('article[data-row-id="prior"]')).toBeVisible()
+    await expect(transcript.locator('article[data-row-id="update"]')).toContainText(progress)
+    await expect(transcript.locator('article[data-row-id="prompt"]')).toContainText(prompt)
+    await expect(transcript.locator("article.user")).toHaveCount(2)
+    await expect(transcript.getByText("Run 551 actions")).toBeVisible()
+    await expect(transcript.locator(".transcript > :first-child")).toHaveText("Load earlier messages")
   }
-  // Reading the excerpt above expanded commands creates a mid-chat bookmark.
+  // Reading the prior answer above expanded commands creates a mid-chat bookmark.
   await transcript.locator("[data-action-group] summary").first().click()
-  await expect(transcript.locator("[data-action-id]")).toHaveCount(30)
+  await expect(transcript.locator("[data-action-id]")).toHaveCount(551)
   await transcript.evaluate((el) => {
     el.scrollTop = 0
   })
   await expect(page.getByRole("button", { name: "Jump to latest" })).toBeVisible()
-  const excerpt = transcript.locator(".cached-context")
-  await expect(excerpt).toBeInViewport()
-  const top = await excerpt.evaluate((el) => el.getBoundingClientRect().top)
+  const previous = transcript.locator('article[data-row-id="answer"]')
+  await expect(previous).toBeInViewport()
+  const top = await previous.evaluate((el) => el.getBoundingClientRect().top)
   append!()
-  await expect(transcript.locator("[data-action-id]")).toHaveCount(31)
-  await expect(excerpt).toBeInViewport()
-  expect(await excerpt.evaluate((el) => el.getBoundingClientRect().top)).toBeCloseTo(top, 0)
+  await expect(transcript.locator("[data-action-id]")).toHaveCount(552)
+  await expect(previous).toBeInViewport()
+  expect(await previous.evaluate((el) => el.getBoundingClientRect().top)).toBeCloseTo(top, 0)
   await open("Other")
   resume = undefined
   await open("Build")
   await expect.poll(() => !!resume).toBe(true)
-  await expect(excerpt).toBeInViewport()
+  await expect(previous).toBeInViewport()
   resume!()
+  await expect(previous).toBeInViewport()
+  backfill()
   await expect(transcript.locator(".transcript[inert]")).toHaveCount(0)
-  await expect(excerpt).toBeInViewport()
-  const earlier = transcript.getByRole("button", { name: "Load earlier messages" })
-  for (let i = 0; i < 3; i++) await earlier.click()
-  await expect(transcript.locator(".cached-context")).toHaveCount(0)
+  await expect(previous).toBeInViewport()
+  const earlier = transcript.getByRole("button", {
+    name: "Load earlier messages",
+  })
+  await earlier.click()
+  await expect(transcript.getByText("Older request")).toBeVisible()
   await expect(transcript.getByText(prompt)).toHaveCount(1)
   await expect(transcript.getByText(progress)).toHaveCount(1)
 })

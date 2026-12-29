@@ -675,7 +675,7 @@ function visiblePosition(el: HTMLElement): Position | undefined {
     if (items[i].getBoundingClientRect().bottom <= top) low = i + 1
     else high = i
   }
-  // Skip the excerpt and Load earlier button when choosing a message anchor.
+  // Skip the history gap and Load earlier button when choosing a message anchor.
   while (items[low] && !items[low].matches("article")) low++
   const item = items[low] as HTMLElement | undefined
   const id = item?.dataset.rowId
@@ -722,6 +722,8 @@ export function Transcript({
       if (top === undefined || top === el.scrollTop) return
       cancel()
     }
+    // A compact preview may fit on screen until the live actions arrive.
+    if (progress?.restoring && el.scrollHeight <= el.clientHeight) return
     const wasAtEnd = end.current
     end.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60
     setAway(!end.current)
@@ -869,13 +871,6 @@ export function Transcript({
       )}
       <div className="scroll" ref={ref} onScroll={(e) => trackScroll(e.currentTarget)}>
         <div className="column transcript" inert={progress?.restoring}>
-          {progress?.context && (
-            <div className="note cached-context">
-              <small>Earlier in this turn · excerpt</small>
-              {progress.context.prompt && <p>{progress.context.prompt}</p>}
-              {progress.context.update && <p>{progress.context.update}</p>}
-            </div>
-          )}
           {earlier && (
             <button
               className="earlier pill"
@@ -888,6 +883,21 @@ export function Transcript({
             >
               {loading ? <WorkingIcon label="Loading earlier messages" /> : "Load earlier messages"}
             </button>
+          )}
+          {progress?.context && (
+            <div inert>
+              {progress.context.prompt && (
+                <article className="user">
+                  <div className="plain">{progress.context.prompt}</div>
+                </article>
+              )}
+              {progress.context.update && (
+                <article className="activity">
+                  <RichText text={progress.context.update} />
+                </article>
+              )}
+              <small>Some intervening activity isn’t loaded.</small>
+            </div>
           )}
           <Outputs.Provider value={outputs}>
             <FoldActions.Provider value={foldActions}>
