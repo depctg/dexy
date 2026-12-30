@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback, useEffect } from "react"
+import { useState, useRef, useCallback, useEffect, useEffectEvent, useMemo } from "react"
 import { needsSignIn } from "./access"
 import { useHome } from "./useHome"
 import { useTranscript } from "./useTranscript"
@@ -18,19 +18,30 @@ const listState = () => ({
 })
 const homePreference = "roxy.home"
 const preferredServer = "roxy.lastServer"
+const onlyServerKey = "roxy.onlyServer"
+const initialOnlyServer = localStorage.getItem(onlyServerKey)
 
 // Only an update resumes this window's chat, including its original server.
-const resumeUpdate = window.history.state?.roxyUpdate
-if (resumeUpdate) window.history.replaceState(null, "")
+const update = window.history.state?.roxyUpdate
+const resumeUpdate = initialOnlyServer && initialOnlyServer !== update?.target ? undefined : update
+if (update) window.history.replaceState(null, "")
 // Other tabs may change the preference while this window has an unsent draft.
-const initialServer: string = resumeUpdate?.target || localStorage.getItem(preferredServer) || ""
+const initialServer: string =
+  initialOnlyServer || resumeUpdate?.target || localStorage.getItem(preferredServer) || ""
 
 // Both layouts own one logical chat. Reconnecting preserves its composer.
 export function useChat() {
   const connection = useRef<Connection | null>(null)
   const activeServer = useRef(initialServer)
-  const [targets, setTargets] = useState<Target[]>([]),
+  const [assignments, setAssignments] = useState<Target[]>([]),
     [target, setTarget] = useState<Target>()
+  const [onlyServer, setOnlyServer] = useState(initialOnlyServer)
+  // Changing visibility must not reconnect the chat or replace its composer.
+  const retainedServer = useEffectEvent(() => onlyServer)
+  const targets = useMemo(
+    () => (onlyServer ? assignments.filter((t) => t.id === onlyServer) : assignments),
+    [assignments, onlyServer],
+  )
   // Home selects a list, never a destination for messages. Keep target bound to
   // the chat even if the list switches or a different server becomes reachable.
   const [home, setHome] = useState<boolean>(
@@ -294,7 +305,19 @@ export function useChat() {
     refreshLists()
     call("retry").catch((e) => setError(e.message))
   }
+  function toggleOtherServers() {
+    if (onlyServer) {
+      localStorage.removeItem(onlyServerKey)
+      setOnlyServer(null)
+      if (!target) reconnect()
+    } else if (target) {
+      // A chat opened from Home may differ from the last profile selection.
+      localStorage.setItem(onlyServerKey, target.id)
+      setOnlyServer(target.id)
+    }
+  }
   function switchTo(next?: Target) {
+    if (next && !targets.some((t) => t.id === next.id)) return
     // Home owns a separate list subscription for every assignment. Keep the
     // chat socket open but release its old single-server observer.
     if (!next && !homeActive.current) {
@@ -315,6 +338,9 @@ export function useChat() {
   useEffect(() => {
     const events = new AbortController()
     const { signal } = events
+    // Keep the handshaking socket private. Until selection succeeds, list,
+    // preview and other UI requests would reach the host's first assignment.
+    let socket: Connection
     let signIn: BroadcastChannel | undefined
     let timer = 0,
       attempt = 0
@@ -323,6 +349,7 @@ export function useChat() {
       clearTimeout(timer)
       signIn?.close()
       signIn = undefined
+      connection.current = null
       let opened = false
       const previous = lists.current
       lists.current = listState()
@@ -387,25 +414,33 @@ export function useChat() {
           opened = true
           try {
             const { items } = await client.call("targets")
-            if (connection.current !== client) return
+            if (signal.aborted || socket !== client) return
             // Reopening the chat socket must not restart Home pagination.
-            setTargets((old) =>
+            setAssignments((old) =>
               old.length === items.length &&
               items.every((t, i) => t.id === old[i].id && t.name === old[i].name)
                 ? old
                 : items,
             )
-            const active = activeServer.current
+            const retained = retainedServer()
+            const active = retained || activeServer.current
             const chosen = items.find((t) => t.id === active)
             if (!chosen && active) {
-              if (localStorage.getItem(preferredServer) === active) localStorage.removeItem(preferredServer)
               resetTarget()
+              if (retained) {
+                setTarget(undefined)
+                setLost(null)
+                setError("This server is unavailable. Turn off Hide other servers in Settings to switch servers.")
+                return
+              }
+              if (localStorage.getItem(preferredServer) === active) localStorage.removeItem(preferredServer)
             }
             const next = chosen || items[0]
             activeServer.current = next.id
             setTarget(next)
             if (chosen) await client.call("select", { target: chosen.id })
-            if (connection.current !== client) return
+            if (signal.aborted || socket !== client) return
+            connection.current = client
             setLost(null)
             setError("")
             attempt = 0
@@ -431,16 +466,16 @@ export function useChat() {
               refreshLists()
             }
           } catch (e) {
-            if (connection.current === client) setError((e as Error).message)
+            if (!signal.aborted && socket === client) setError((e as Error).message)
           }
         },
         async () => {
-          if (connection.current !== client) return
+          if (signal.aborted || socket !== client) return
           setReady(false)
           setLost("offline")
           if (!opened && navigator.onLine) {
             const expired = await needsSignIn(signal)
-            if (connection.current !== client) return
+            if (signal.aborted || socket !== client) return
             if (expired) {
               // Pause backoff. A protected return page can wake the original
               // window without needing an opener or reading session cookies.
@@ -455,13 +490,13 @@ export function useChat() {
           timer = window.setTimeout(connect, Math.min(15000, 500 * 2 ** attempt++))
         },
       )
-      connection.current = client
+      socket = client
     }
     connect()
     function resume() {
       if (document.hidden) return
-      const ws = connection.current?.ws
-      if (!ws || ws.readyState >= WebSocket.CLOSING) {
+      const ws = socket.ws
+      if (ws.readyState >= WebSocket.CLOSING) {
         connect()
       } else if (
         ws.readyState === WebSocket.OPEN &&
@@ -474,7 +509,7 @@ export function useChat() {
     function disconnected() {
       setLost("offline")
       setReady(false)
-      connection.current?.ws.close()
+      socket.ws.close()
     }
     window.addEventListener("offline", disconnected, { signal })
     document.addEventListener("visibilitychange", resume, { signal })
@@ -484,7 +519,7 @@ export function useChat() {
       signIn?.close()
       clearTimeout(timer)
       events.abort()
-      connection.current?.ws.close()
+      socket.ws.close()
       connection.current = null
     }
   }, [reconnectAttempt, call, refreshLists, resetTarget, forget, transcript])
@@ -576,6 +611,9 @@ export function useChat() {
   return {
     targets,
     target,
+    hideOtherServers: !!onlyServer,
+    missingServer: !!onlyServer && assignments.length > 0 && !target,
+    toggleOtherServers,
     switchTo,
     home,
     available: combined.available,

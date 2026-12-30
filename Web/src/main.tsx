@@ -17,6 +17,7 @@ import {
   Archive,
   BriefcaseBusiness,
   ChevronRight,
+  EyeOff,
   House,
   Info,
   Moon,
@@ -125,6 +126,9 @@ function App() {
   const {
     targets,
     target,
+    hideOtherServers,
+    missingServer,
+    toggleOtherServers,
     switchTo,
     home,
     available,
@@ -522,7 +526,8 @@ function App() {
       </Popover>
     </div>
   )
-  const connecting = lost === "sign-in" ? "Sign in required" : "Connecting"
+  const connecting =
+    missingServer ? "Server unavailable" : lost === "sign-in" ? "Sign in required" : "Connecting"
   const availability = !ready ? connecting : online === false ? "Offline" : online ? "Online" : "Checking…"
   const health = (
     <i className={"dot " + (!ready ? "" : online === true ? "online" : online === false ? "offline" : "")} />
@@ -540,7 +545,8 @@ function App() {
       </button>
     )
   }
-  const homeStatus = available.length + " of " + targets.length + " online"
+  const homeStatus =
+    missingServer ? "Server unavailable" : available.length + " of " + targets.length + " online"
   function serverOptions(close?: () => void, creating = false) {
     return (
       <>
@@ -601,6 +607,7 @@ function App() {
     <button
       className="new-chat"
       aria-label="New chat"
+      disabled={missingServer}
       onClick={() => (home ? setSheet("New chat on") : open())}
     >
       <SquarePen size={21} />
@@ -964,6 +971,27 @@ function App() {
                   <span className="grow">Switch server</span>
                   <ChevronRight size={17} />
                 </button>
+                <label className="option">
+                  <EyeOff size={20} />
+                  <span className="grow">
+                    Hide other servers
+                    <small>
+                      {target
+                        ? `Only connect to ${target.name}`
+                        : missingServer
+                          ? "Server unavailable"
+                          : "Waiting for a server"}
+                    </small>
+                  </span>
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    aria-label="Hide other servers"
+                    disabled={!target && !hideOtherServers}
+                    checked={hideOtherServers}
+                    onChange={toggleOtherServers}
+                  />
+                </label>
               </div>
               <div className="setting-group">
                 <SettingField icon={Moon} label="Appearance">
@@ -1023,7 +1051,8 @@ function App() {
                   <span className="grow">
                     Reconnect
                     <small>
-                      {target?.name} · {availability}
+                      {target && target.name + " · "}
+                      {availability}
                     </small>
                   </span>
                 </button>

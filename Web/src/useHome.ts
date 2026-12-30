@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useLayoutEffect, useRef, useState } from "react"
 import { Connection } from "./connection"
 import type { Target, Thread } from "./types"
 
@@ -132,6 +132,7 @@ function observe(target: Target, limits: { history: number; archives: number }, 
         else source.request(true)
       },
       async () => {
+        if (source.client !== client) return
         try {
           await client.call("select", { target: target.id })
           if (source.client === client) {
@@ -156,7 +157,7 @@ export function useHome(targets: Target[], enabled: boolean, selected: string | 
   const sources = useRef<Source[]>([])
   const limits = useRef({ history: pageSize, archives: 0 })
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!enabled) {
       setSnapshot(empty)
       return

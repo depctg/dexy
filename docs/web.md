@@ -19,6 +19,8 @@ Open [localhost](http://127.0.0.1:8080). To run the binary from another director
 
 Roxy connects to the first assigned server on first launch. Use the profile button in the sidebar to switch. On phones, look for the briefcase beside Search. Its dot shows connection status. The browser or installed app saves the chosen server ID locally. Existing windows keep their own connections. If the assignment disappears, Roxy clears the preference and connects to the first server. An assigned server that is temporarily offline stays selected.
 
+Turn on **Settings → Hide other servers** to use only the server named under the switch. This keeps the current chat and draft open, removes other servers from the menus and Home, and stops their list connections and retries. The setting applies to this window and future launches in the same browser or installed app. Other open windows keep their own connections. If the selected server is removed, turn the setting off to allow another server.
+
 Select **Home** in the server list to combine chats from all reachable servers, newest first. On desktop, the **Roxy** logo also takes you Home. On phones, tapping **Home** closes the sidebar automatically. Roxy remembers Home across launches. Each row names its server. Search, Projects and Archives include every connected server, and pins stay with their original project and server. Roxy retries unavailable servers automatically.
 
 **Projects** groups chats by server and current working directory. Changing the working directory in Session settings or with `/cd` moves the chat to its new group. Reopen Projects to pick up directory changes made outside Roxy.
