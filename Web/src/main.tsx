@@ -190,7 +190,7 @@ function App() {
     [q, setQ] = useState("")
   const [sheet, setSheet] = useState(""),
     [context, setContext] = useState<Thread>(),
-    [preview, setPreview] = useState<{ file: FileRef; owner: string }>()
+    [preview, setPreview] = useState<{ file: FileRef; owner: string; selection: number }>()
   const [foldActions, setFoldActions] = useState(localStorage.foldActions !== "false")
   const [fold, setFold] = useState(localStorage.fold === "true")
   const [theme, setTheme] = useState(localStorage.theme || "system")
@@ -206,7 +206,7 @@ function App() {
   )
   const reading = agent ? child.state : session
   // A reconnect can remove the selected child. Never render its file against another conversation's Actions.
-  const previewOwner = JSON.stringify([target?.id, generation, session?.id, agent?.id])
+  const previewOwner = JSON.stringify([target?.id, generation, session?.id, agent?.id, usingChild])
   const file = preview?.owner === previewOwner ? preview.file : undefined
   useLayoutEffect(() => {
     if (preview && !file) setPreview(undefined)
@@ -292,7 +292,9 @@ function App() {
         : undefined,
       copy,
       share,
-      preview: (file: FileRef) => setPreview({ file, owner: previewOwner }),
+      // Each selection needs fresh content and script approval, even at the same path.
+      preview: (file: FileRef) =>
+        setPreview((previous) => ({ file, owner: previewOwner, selection: (previous?.selection ?? 0) + 1 })),
       error: setError,
       locked: !!agent || !connected || !session?.connected || session.readOnly,
     }),
@@ -891,7 +893,7 @@ function App() {
               </aside>
             }
           >
-            <Preview key={file.path || file.title} file={file} close={closePreview} />
+            <Preview key={preview?.selection} file={file} close={closePreview} />
           </Suspense>
         )}
       </div>

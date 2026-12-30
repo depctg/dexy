@@ -6,7 +6,7 @@ test("visualize markers open local HTML in an isolated preview", async ({ page, 
 
   const file = "/workspace/build/timeline.html"
   const marker = 'visualize{"path":"' + file + '"}'
-  const html = `<section>
+  let html = `<section>
     <style>h1 { color: rgb(1, 2, 3); background: url(/unexpected-style) }</style>
     <h1>Timeline</h1>
     <svg><rect width="42" height="20"/></svg>
@@ -88,8 +88,16 @@ test("visualize markers open local HTML in an isolated preview", async ({ page, 
   await expect(chart).toHaveText("Isolated")
   await chart.click()
   await expect(chart).toHaveText("Clicked")
+  if (!isMobile) {
+    await button("Restore preview").click()
+    html = html.replace("Timeline", "Revised timeline")
+    await link.click()
+    await expect(frame.getByRole("heading")).toHaveText("Revised timeline")
+    await expect(page.locator("aside.preview iframe")).toHaveAttribute("sandbox", "")
+    await expect(button("Run interactive HTML")).toBeVisible()
+  }
   await page.locator("aside.preview").getByRole("button", { name: "Close", exact: true }).click()
   await expect(link).toBeVisible()
-  expect(previews).toEqual([file])
+  expect(previews).toEqual(isMobile ? [file] : [file, file])
   expect(requests).toEqual([])
 })
