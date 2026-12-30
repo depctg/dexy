@@ -1,18 +1,37 @@
 import { useContext, useEffect, useState } from "react"
 import { Square, Volume2 } from "lucide-react"
 import { Actions } from "./actions"
+import { needsInstallation } from "./Install"
 import { Icon } from "./ui"
 
-const speech = window.speechSynthesis
-const supported =
-  typeof window.SpeechSynthesisUtterance === "function" &&
-  typeof speech?.speak === "function" &&
-  typeof speech.cancel === "function"
+// Vite fingerprints the entry bundle. Probe once on the first launch of each
+// version, including offline launches where the service worker cannot inspect window.
+function speechSupport() {
+  const key = "roxy.speech"
+  const build = import.meta.url
+  try {
+    const saved = JSON.parse(localStorage.getItem(key) || "null")
+    if (saved?.build === build && typeof saved.available === "boolean") return saved.available
+  } catch {}
+  let available = false
+  try {
+    const speech = window.speechSynthesis
+    available =
+      typeof window.SpeechSynthesisUtterance === "function" &&
+      typeof speech?.speak === "function" &&
+      typeof speech.cancel === "function"
+  } catch {}
+  try {
+    localStorage.setItem(key, JSON.stringify({ build, available }))
+  } catch {}
+  return available
+}
+const supported = !needsInstallation && speechSupport()
 
 // Speech synthesis shares one queue across all replies in this window.
 let current: { part: SpeechSynthesisUtterance; stop: () => void } | undefined
 
-function utterance(text: string) {
+function utterance(speech: SpeechSynthesis, text: string) {
   const part = new SpeechSynthesisUtterance(text)
   const language = /\p{Script=Han}/u.test(text) ? "zh" : /[a-z]/i.test(text) ? "en" : navigator.language
   const local = speech.getVoices?.().filter((v) => v.localService && v.lang.split(/[-_]/)[0] === language)
@@ -47,7 +66,8 @@ export function ReadReply({ text }: { text: () => string }) {
       const chunk = parts?.[index++]
       if (!chunk) return finish()
       try {
-        const part = utterance(chunk)
+        const speech = window.speechSynthesis
+        const part = utterance(speech, chunk)
         current = { part, stop: cancel }
         part.onend = () => current?.part === part && next()
         part.onerror = () => current?.part === part && failed()
@@ -59,7 +79,11 @@ export function ReadReply({ text }: { text: () => string }) {
     function cancel() {
       if (current?.stop !== cancel) return
       finish()
-      speech.cancel()
+      try {
+        window.speechSynthesis.cancel()
+      } catch {
+        error("Couldn’t stop reading.")
+      }
     }
     setStop(() => cancel)
     next()

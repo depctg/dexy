@@ -49,6 +49,41 @@ test("Read aloud unavailable without browser speech synthesis", async ({ page })
   await expect(page.getByRole("button", { name: "Copy reply" }).first()).toBeEnabled()
 })
 
+test("Probe speech once per web app version, even with multiple replies", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "speechSynthesis", {
+      get() {
+        sessionStorage.lookups = Number(sessionStorage.lookups || 0) + 1
+        if (!sessionStorage.missing) return { speak() {}, cancel() {} }
+      },
+    })
+    Object.defineProperty(window, "SpeechSynthesisUtterance", { value: class {} })
+  })
+  const read = page.getByRole("button", { name: "Read aloud", exact: true })
+  const lookups = () => page.evaluate(() => Number(sessionStorage.lookups))
+  await page.goto("/")
+  await expect(read).toHaveCount(2)
+  expect(await lookups()).toBe(1)
+  await page.evaluate(() => {
+    sessionStorage.missing = "true"
+  })
+  await page.reload()
+  await expect(read).toHaveCount(2)
+  expect(await lookups()).toBe(1)
+  await read.first().click()
+  await expect(page.getByText(/Couldn’t read aloud/)).toBeVisible()
+  expect(await lookups()).toBe(2)
+  await page.evaluate(() => {
+    localStorage.setItem("roxy.speech", JSON.stringify({ build: "older.js", available: true }))
+  })
+  await page.reload()
+  await expect(page.getByRole("button", { name: "Read aloud unavailable" }).first()).toBeDisabled()
+  expect(await lookups()).toBe(3)
+  await page.reload()
+  await expect(page.getByRole("button", { name: "Read aloud unavailable" }).first()).toBeDisabled()
+  expect(await lookups()).toBe(3)
+})
+
 test("Read the displayed reply, handle interruptions and stop on chat switch", async ({ page, isMobile }) => {
   await page.addInitScript(() => {
     const parts: SpeechSynthesisUtterance[] = []
