@@ -184,7 +184,7 @@ function App() {
   const call = btw ? side.call : mainCall
   const error = btw ? btwError : mainError
   const setError = btw ? setBtwError : setMainError
-  const waitingForSession = !btw && !lost && (!session ? !mainError : !!session.connecting)
+  const waitingForSession = !btw && !lost && !missingServer && (!session ? !mainError : !!session.connecting)
   const opening = waitingForSession || (!btw && !!progress?.restoring)
   const connected = btw ? !!session?.id && !failure : ready && !opening
   const [copyText, setCopyText] = useState<string>()
@@ -447,6 +447,7 @@ function App() {
   }
   function welcome() {
     if (btw) return failure ? "BTW unavailable" : session?.connected ? "Ask a side question" : "Opening BTW…"
+    if (missingServer) return "Server unavailable"
     if (session?.issue) return "Couldn’t open chat"
     if (lost) return "Write a draft"
     return "What can I help with?"
@@ -800,6 +801,7 @@ function App() {
                 <div className="welcome">
                   {phone && <img src="/icon.svg" alt="Roxy" width="46" height="46" />}
                   <h1>{welcome()}</h1>
+                  {missingServer && !error && <p>Turn off Hide other servers in Settings to switch servers.</p>}
                 </div>
               ) : (
                 <Transcript

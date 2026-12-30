@@ -106,6 +106,10 @@ test("Hide other servers scopes Home and reconnects to the chat's server only", 
   requests.length = 0
   await page.reload()
   await expect(page.getByText(/This server is unavailable/)).toBeVisible()
+  await button("Dismiss").click()
+  await expect(page.getByRole("heading", { name: "Server unavailable" })).toBeVisible()
+  await expect(page.locator(".welcome")).toContainText("Turn off Hide other servers in Settings")
+  await expect(page.getByText("Connecting…", { exact: true })).toHaveCount(0)
   await sidebar()
   await settings()
   await expect(toggle).toBeChecked()
