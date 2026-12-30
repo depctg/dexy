@@ -52,6 +52,7 @@ import { Icon, Placeholder, Timer } from "./ui"
 import {
   ActionLabel, FoldActions, groupActions, isAction, ExpandedActions, useActionDetails, useFoldActions,
 } from "./ActionGroups"
+import { ReadReply } from "./ReadReply"
 import { Actions } from "./actions"
 import { ActionStatus, Working, WorkingIcon } from "./ActivityProgress"
 import { Compression } from "./Compression"
@@ -599,10 +600,17 @@ function ReplyActions({ row, phone }: { row: Row; phone: boolean }) {
       ]
     : []
   const { copy, share } = useContext(Actions)
+  const tools = useRef<HTMLDivElement>(null)
+  // Use the rendered reply for link labels and formatted text, excluding reasoning and controls.
+  const spokenText = () =>
+    Array.from(tools.current!.parentElement!.querySelectorAll<HTMLElement>(":scope > .prose, :scope > .plain"))
+      .map((block) => block.innerText)
+      .join("\n")
   const copyReply = () => copy(messageText(row.message))
   return (
-    <div className="reply-tools">
+    <div ref={tools} className="reply-tools">
       <Icon icon={Copy} label="Copy reply" action={copyReply} />
+      <ReadReply text={spokenText} />
       {phone && (
         <>
           <Icon icon={Upload} label="Share reply" action={() => share(messageText(row.message))} />
