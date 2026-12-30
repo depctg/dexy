@@ -3,8 +3,10 @@ import {
   bookmarkedSnapshot,
   budget,
   cachedPrefix,
+  hasHistoryGap,
   missingContext,
   recentSnapshot,
+  summaryRows,
   unchanged,
   type Snapshot,
 } from "./transcriptPreview"
@@ -154,7 +156,11 @@ export async function storedReading(key: string) {
   loading.set(key, request)
   try {
     const snapshot = await request
-    if (loading.get(key) === request) return matchingPreview(key, snapshot)
+    if (loading.get(key) === request) {
+      // Preexisting IndexedDB snapshots can still contain active timers.
+      if (snapshot) snapshot.rows = summaryRows(snapshot.rows)
+      return matchingPreview(key, snapshot)
+    }
     return matchingPreview(key, snapshots.get(key))
   } catch {
     // The server remains authoritative when the database is unavailable.
@@ -185,9 +191,13 @@ export function readingFor(
   let mark = bookmark(key)
   const cached = snapshots.get(key)
   const earlier = restoring ? !!cached?.earlier : !!session?.earlier
-  const prefix = !restoring && earlier ? cachedPrefix(rows, cached, session?.turn) : undefined
+  const prefix = !restoring && earlier ? cachedPrefix(rows, cached) : undefined
   const visible = prefix ? prefix.concat(rows) : rows
-  const recovered = session?.turnContext ?? cached?.context
+  // A turn can span thousands of items. An old assistant excerpt (even
+  // an unfinished stream) belongs to its preview, not a later live page.
+  const previous = cached?.context
+  const prompt = previous?.prompt ? { turn: previous.turn, prompt: previous.prompt } : undefined
+  const recovered = session?.turnContext ?? (restoring ? previous : prompt)
   const context = restoring || earlier ? missingContext(visible, recovered) : undefined
   function saveSnapshot(snapshot?: Snapshot, position?: Bookmark) {
     if (snapshot) snapshot.readOnlyHeight = reading.measureReadOnly?.()
@@ -209,15 +219,10 @@ export function readingFor(
     },
     saveLatest() {
       flush(key)
-      // Avoid replacing a longer active turn with its first live page.
+      // Use the same handoff as the display. A shorter page may already
+      // contain a newer reply, or have a cached prefix covering the gap.
       const prior = snapshots.get(key)?.rows
-      if (
-        session?.loadingRecent &&
-        prior &&
-        prior.length > rows.length &&
-        prior.at(-1)?.turn === rows.at(-1)?.turn
-      )
-        return
+      if (session?.loadingRecent && prior && hasHistoryGap(prior, rows, session.turn)) return
       // Switching chats must not clear a bookmark set by another window.
       if (!restoring && !mark && !bookmark(key)) saveTail()
     },

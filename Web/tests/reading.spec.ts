@@ -1090,7 +1090,7 @@ test("streaming and finishing a reply leave previous live messages in place", as
   await check()
 })
 
-test("a finished turn stops cached progress before manual paging", async ({ page, isMobile }) => {
+test("only live rows show progress while a running turn is restored", async ({ page, isMobile }) => {
   if (isMobile)
     await page.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true }))
   const turn = "build"
@@ -1143,7 +1143,8 @@ test("a finished turn stops cached progress before manual paging", async ({ page
   await expect(chat.getByLabel("In progress")).toHaveCount(0)
   await open("Build")
   await expect(chat.locator('[data-row-id="compress"][inert]')).toBeVisible()
-  await expect(chat.getByLabel("In progress")).toHaveCount(2)
+  await expect(chat.getByLabel("In progress")).toHaveCount(0)
+  await expect(chat.locator(".run-status")).toHaveText("5s")
   finish()
   await expect(chat.getByLabel("Finished")).toBeVisible()
   await expect(chat.getByLabel("In progress")).toHaveCount(0)
@@ -1162,6 +1163,7 @@ test("reopening a running chat never replays a stale stream over fresh history",
   const reply = (id: string, text: string) => ({ id, turn, role: "assistant", message: { kind: "stream", text } })
   let visits = 0
   let sends = 0
+  let resume!: () => void
   let append!: () => void
   await page.routeWebSocket("**/ws", (ws) => {
     ws.onMessage((raw) => {
@@ -1186,7 +1188,10 @@ test("reopening a running chat never replays a stale stream over fresh history",
         if (!running) send([])
         else if (visit === 1) send([reply("partial", fragment)])
         else {
-          send([{ id: "work-" + visit, turn, message: { kind: "lazyAction", count: visit } }])
+          const action = (id: string, count = 1) => ({ id, turn, message: { kind: "lazyAction", count } })
+          if (visit === 2) send([action("a"), action("b"), action("c")])
+          if (visit === 3) send([action("work", 3)])
+          if (visit === 4) resume = () => send([action("latest", 4)])
           append = () => send([reply("current", current)], 1)
         }
       }
@@ -1203,7 +1208,7 @@ test("reopening a running chat never replays a stale stream over fresh history",
   await expect(chat.getByText(fragment)).toBeVisible()
   await open("Other")
   await open("Build")
-  await expect(chat.getByText("Run 2 actions")).toBeVisible()
+  await expect(chat.getByText("Run 3 actions")).toBeVisible()
   await expect.soft(chat.getByText(fragment)).toHaveCount(0)
   await open("Other")
   await open("Build")
@@ -1213,5 +1218,13 @@ test("reopening a running chat never replays a stale stream over fresh history",
   await expect(chat.getByText(current)).toBeInViewport()
   await expect(chat.getByText("Run 3 actions")).toBeVisible()
   await expect(chat.getByText(fragment)).toHaveCount(0)
+  // Switching during backfill must save the newer, shorter live tail.
+  await open("Other")
+  await open("Build")
+  await expect.poll(() => visits).toBe(4)
+  await expect(chat.getByText(current)).toBeInViewport()
+  resume()
+  await expect(chat.getByText("Run 4 actions")).toBeVisible()
+  await expect(chat.getByText(current)).toHaveCount(0)
   expect(sends).toBe(0)
 })

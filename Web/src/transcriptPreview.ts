@@ -83,11 +83,12 @@ export function missingContext(rows: Row[], context?: TurnContext) {
   return context
 }
 
-// Retain only action counts and row timing, including after explicit expansion.
+// Retain action counts and timing bounds, including after explicit expansion.
+// Only live rows can confirm that work is still running.
 // Real rows return with history. Deferred results live only in the active view.
 const summaries = new WeakMap<Row, Row>()
 const summarized = new WeakMap<Row[], Row[]>()
-function summaryRows(rows: Row[]): Row[] {
+export function summaryRows(rows: Row[]): Row[] {
   const previous = summarized.get(rows)
   if (previous) return previous
   const compact = rows.map(summary)
@@ -103,9 +104,10 @@ function preview(m: Message): Message {
       return { kind: "activities", rows: summaryRows(m.rows) }
     case "reasoning":
       // Preserve the action timer without storing hidden reasoning steps.
-      return { ...m, steps: [] }
+      return { ...m, steps: [], running: false }
     case "actionSummary":
     case "detail":
+      if (m.category === "compression" && m.status === "running") return { ...m, status: undefined }
       if (m.category === "session" || m.category === "compression") return m
     // Fall through to the same placeholder used by the live projection.
     case "lazyAction":
@@ -122,7 +124,7 @@ function summary(row: Row): Row {
   let compact = summaries.get(row)
   if (!compact) {
     const message = preview(row.message)
-    compact = message === row.message ? row : { ...row, message }
+    compact = message === row.message && !row.actionRunning ? row : { ...row, actionRunning: undefined, message }
     summaries.set(row, compact)
   }
   return compact
@@ -199,21 +201,6 @@ export function unchanged(previous: Snapshot | undefined, next: Snapshot | undef
   )
 }
 
-// Cached progress is only a hint. Once its turn ends, keep the timing
-// bounds but don't guess a final outcome until the live page arrives.
-function stoppedMessage(m: Message): Message {
-  if (m.kind === "reasoning" && m.running) return { ...m, running: false }
-  if (m.kind === "detail" && m.category === "compression" && m.status === "running")
-    return { ...m, status: undefined }
-  if (m.kind === "group") return { ...m, items: m.items.map(stoppedMessage) }
-  return m
-}
-
-function stoppedRow(row: Row): Row {
-  const message = stoppedMessage(row.message)
-  return row.actionRunning || message !== row.message ? { ...row, actionRunning: false, message } : row
-}
-
 export function needsResponse(message: Message): boolean {
   if (message.kind === "group") return message.items.some(needsResponse)
   if (message.kind === "activities") return message.rows.some((row) => needsResponse(row.message))
@@ -225,22 +212,26 @@ function overlap(cached: Row[], first: Row | undefined) {
 }
 
 // A page of new actions may have no rows in common with the cached turn.
-// A new prompt or a different turn is authoritative even without overlap.
+// As soon as live conversation arrives, show it even if earlier pages
+// haven't reached the cached rows. A long turn may never bridge that gap.
 export function hasHistoryGap(cached: Row[], rows: Row[], turn?: string) {
   if (!turn || cached.at(-1)?.turn !== turn) return false
-  return !rows.some((row) => row.role === "user") && overlap(cached, rows[0]) < 0
+  return !rows.some((row) => row.role) && overlap(cached, rows[0]) < 0
+}
+
+function isStream(message: Message): boolean {
+  return message.kind === "stream" || (message.kind === "group" && message.items.some(isStream))
 }
 
 // The first live page can be just a few actions. Keep the older cached
 // rows read-only until a live page actually reaches them. Automatic paging
 // can stop when a new turn arrives, even with older history outstanding.
-export function cachedPrefix(rows: Row[], cached?: Snapshot, activeTurn?: string) {
+export function cachedPrefix(rows: Row[], cached?: Snapshot) {
   if (!cached || !rows.length) return
   const start = overlap(cached.rows, rows[0])
   if (start <= 0) return
   const live = new Set(rows.map((row) => row.id))
-  return cached.rows
-    .slice(0, start)
-    .filter((row) => !live.has(row.id))
-    .map((row) => activeTurn && row.turn === activeTurn ? row : stoppedRow(row))
+  // A stream could have been replaced or abandoned before the overlap.
+  // Leave it in the preview until the host supplies the actual reply.
+  return cached.rows.slice(0, start).filter((row) => !live.has(row.id) && !isStream(row.message))
 }
