@@ -46,7 +46,10 @@ private struct WebHeaders: AsyncMiddleware {
             response.headers.replaceOrAdd(name: .cacheControl, value: "no-cache")
         }
         response.headers.replaceOrAdd(name: "X-Content-Type-Options", value: "nosniff")
-        response.headers.replaceOrAdd(name: "Content-Security-Policy", value: "frame-ancestors 'none'")
+        let policy = request.url.path == "/visualization.html"
+            ? "frame-ancestors 'self'; sandbox allow-scripts"
+            : "frame-ancestors 'none'"
+        response.headers.replaceOrAdd(name: "Content-Security-Policy", value: policy)
         return response
     }
 }

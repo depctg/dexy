@@ -1390,6 +1390,37 @@ dl.setting-group .option {
   padding: 12px;
   overscroll-behavior: contain;
 }
+.preview-body:has(.html-preview) {
+  padding: 0;
+}
+.html-preview {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.html-preview > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px;
+  font-size: 13px;
+}
+.html-preview span {
+  flex: 1 1 220px;
+}
+.html-preview button {
+  border: 1px solid currentColor;
+  border-radius: 16px;
+  padding: 6px 12px;
+}
+.html-preview iframe {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  background: white;
+  border: 0;
+}
 .preview-body:has(.pdf) {
   scrollbar-gutter: stable;
 }

@@ -1,0 +1,18 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Interactive HTML</title>
+<style>iframe { position: fixed; inset: 0; border: 0; width: 100%; height: 100% }</style>
+<iframe title="Visualization" sandbox="allow-scripts"></iframe>
+<script>
+  // Only an opaque sandbox embedded by the Roxy origin may receive a file.
+  if (parent !== window && window.origin === "null") {
+    const { port1, port2 } = new MessageChannel()
+    port1.onmessage = ({ data }) => {
+      port1.close()
+      document.querySelector("iframe").srcdoc = data
+    }
+    parent.postMessage("roxy-visualization-ready", location.origin, [port2])
+  }
+</script>

@@ -4,7 +4,7 @@ import Zoom from "yet-another-react-lightbox/plugins/zoom"
 import Inline from "yet-another-react-lightbox/plugins/inline"
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFPageProxy, RenderTask } from "pdfjs-dist"
 import type { ZoomRef } from "yet-another-react-lightbox"
-import { Download, Expand, Shrink, X, ZoomIn, ZoomOut, RotateCcw } from "lucide-react"
+import { CodeXml, Eye, Download, Expand, Shrink, X, ZoomIn, ZoomOut, RotateCcw } from "lucide-react"
 import "yet-another-react-lightbox/styles.css"
 import { Icon } from "./ui"
 import { Actions } from "./actions"
@@ -102,7 +102,7 @@ function PDF({ blob }: { blob: Blob }) {
   )
 }
 
-function DocumentView({ blob, ext }: { blob: Blob; ext: string }) {
+function DocumentView({ blob, ext, renderHTML }: { blob: Blob; ext: string; renderHTML: boolean }) {
   const [content, setContent] = useState<React.ReactNode>("Opening…")
   useEffect(() => {
     let active = true
@@ -162,6 +162,10 @@ function DocumentView({ blob, ext }: { blob: Blob; ext: string }) {
       }
       const text = new TextDecoder("utf-8", { fatal: true }).decode(await blob.arrayBuffer())
       if (text.includes("\0")) throw Error()
+      if (renderHTML) {
+        const { htmlPreview } = await import("./HTMLPreview")
+        return htmlPreview(text)
+      }
       if (ext === "md" || ext === "markdown") return <RichText text={text} />
       return <Code text={text} lang={ext} />
     }
@@ -175,7 +179,7 @@ function DocumentView({ blob, ext }: { blob: Blob; ext: string }) {
     return () => {
       active = false
     }
-  }, [blob, ext])
+  }, [blob, ext, renderHTML])
   return content
 }
 
@@ -195,6 +199,8 @@ function Pane({
   const pane = useRef<HTMLElement>(null)
   const zoom = useRef<ZoomRef>(null)
   const ext = file ? extension(file) : ""
+  const html = ext === "html" || ext === "htm"
+  const [source, setSource] = useState(false)
   const image = imageTypes.includes(ext)
   const media = ["mp4", "webm", "mov", "mp3", "wav", "ogg", "m4a"].includes(ext)
   const blob = useMemo(() => {
@@ -253,6 +259,13 @@ function Pane({
         </span>
         {url && file && (
           <div className="preview-actions">
+            {html && (
+              <Icon
+                icon={source ? Eye : CodeXml}
+                label={source ? "Show HTML preview" : "Show HTML source"}
+                action={() => setSource(!source)}
+              />
+            )}
             {image && (
               <>
                 <Icon icon={ZoomOut} label="Zoom out" action={() => zoom.current?.zoomOut()} />
@@ -294,7 +307,7 @@ function Pane({
         ) : media ? (
           <video src={url} controls playsInline />
         ) : (
-          <DocumentView blob={blob} ext={ext} />
+          <DocumentView blob={blob} ext={ext} renderHTML={html && !source} />
         )}
       </div>
     </aside>
