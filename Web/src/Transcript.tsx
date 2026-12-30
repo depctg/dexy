@@ -1,5 +1,6 @@
 import { SiteLink, siteURL } from "./SiteLink"
 import { references } from "./references"
+import { remarkVisualizations } from "./visualizations"
 import {
   memo,
   useContext,
@@ -138,7 +139,7 @@ export const RichText = memo(function RichText({ text }: { text: string }) {
     <div className="prose">
       <Markdown
         skipHtml
-        remarkPlugins={[remarkGfm, remarkMath]}
+        remarkPlugins={[remarkGfm, remarkMath, remarkVisualizations]}
         rehypePlugins={[[rehypeKatex, { trust: false, maxExpand: 500, maxSize: 20 }]]}
         urlTransform={(url) => url}
         components={markdownComponents}

@@ -2,9 +2,10 @@ import { unified } from "unified"
 import remarkParse from "remark-parse"
 import remarkGfm from "remark-gfm"
 import { visit } from "unist-util-visit"
+import { remarkVisualizations } from "./visualizations"
 import { folder, type FileRef, type Message } from "./types"
 
-const parser = unified().use(remarkParse).use(remarkGfm)
+const parser = unified().use(remarkParse).use(remarkGfm).use(remarkVisualizations)
 const cache = new WeakMap<Message, FileRef[]>()
 export function references(m: Message) {
   const cached = cache.get(m)
