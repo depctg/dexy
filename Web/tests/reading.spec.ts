@@ -1152,3 +1152,66 @@ test("a finished turn stops cached progress before manual paging", async ({ page
   await expect(chat.getByText("Compressed context")).toBeVisible()
   await expect(chat.getByText("Run 2 actions")).toBeVisible()
 })
+
+test("reopening a running chat never replays a stale stream over fresh history", async ({ page, isMobile }) => {
+  if (isMobile)
+    await page.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true }))
+  const turn = "build"
+  const fragment = "I will check the"
+  const current = "The tests are passing."
+  const reply = (id: string, text: string) => ({ id, turn, role: "assistant", message: { kind: "stream", text } })
+  let visits = 0
+  let sends = 0
+  let append!: () => void
+  await page.routeWebSocket("**/ws", (ws) => {
+    ws.onMessage((raw) => {
+      const { op, id, view, thread } = JSON.parse(String(raw))
+      const respond = (result = {}) => ws.send(JSON.stringify({ id, result }))
+      if (op === "targets") return respond({ items: [{ id: "test", name: "Test" }] })
+      if (op === "list")
+        return respond({ items: ["Build", "Other"].map((title) => ({ id: title, title, status: "idle", time: 1 })) })
+      if (op === "send") sends++
+      if (op === "open") {
+        const running = thread === "Build"
+        const visit = running ? ++visits : 0
+        const send = (rows: object[], at = 0) =>
+          ws.send(JSON.stringify({
+            event: "state", view, reset: at === 0, at, remove: 0, rows,
+            state: {
+              id: thread || "new", title: thread, connected: true, idle: !running, earlier: running,
+              turn: running ? turn : undefined, loadingRecent: visit === 3, features: [], commands: [],
+            },
+          }))
+        // The old stream was abandoned. Later pages have no overlapping row.
+        if (!running) send([])
+        else if (visit === 1) send([reply("partial", fragment)])
+        else {
+          send([{ id: "work-" + visit, turn, message: { kind: "lazyAction", count: visit } }])
+          append = () => send([reply("current", current)], 1)
+        }
+      }
+      respond()
+    })
+  })
+  const open = async (title: string) => {
+    if (isMobile) await page.getByRole("button", { name: "Open sidebar" }).click()
+    await page.locator("nav .thread").filter({ hasText: title }).locator("button").first().click()
+  }
+  const chat = page.locator(".transcript")
+  await page.goto("/")
+  await open("Build")
+  await expect(chat.getByText(fragment)).toBeVisible()
+  await open("Other")
+  await open("Build")
+  await expect(chat.getByText("Run 2 actions")).toBeVisible()
+  await expect.soft(chat.getByText(fragment)).toHaveCount(0)
+  await open("Other")
+  await open("Build")
+  await expect.poll(() => visits).toBe(3)
+  // An incoming reply must be visible even if older history is still loading.
+  append()
+  await expect(chat.getByText(current)).toBeInViewport()
+  await expect(chat.getByText("Run 3 actions")).toBeVisible()
+  await expect(chat.getByText(fragment)).toHaveCount(0)
+  expect(sends).toBe(0)
+})
