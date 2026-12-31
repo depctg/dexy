@@ -17,13 +17,13 @@ public struct WebSocketTransport: BackendTransport {
     private let ownedSession: URLSession?
     private let socket: URLSessionWebSocketTask
 
-    public init(target: TargetServer, credentials: TargetCredentials) throws {
+    public init(target: TargetServer, credentials: TargetCredentials, maxMessageSize: Int = 16 * 1024 * 1024) throws {
         let request = try Self.request(for: target, credentials: credentials)
         let proxySession = target.proxy.map { Self.makeSession(proxy: $0) }
         ownedSession = proxySession
         let session = proxySession ?? Self.systemProxySession
         socket = session.webSocketTask(with: request)
-        socket.maximumMessageSize = 16 * 1024 * 1024
+        socket.maximumMessageSize = maxMessageSize
         socket.resume()
     }
 

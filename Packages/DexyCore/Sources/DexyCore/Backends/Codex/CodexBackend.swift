@@ -3,6 +3,7 @@ import Foundation
 public struct CodexBackend: AgentBackend {
     let connection: CodexConnection
     private let makeTransport: @Sendable () throws -> any BackendTransport
+    let makeLargePreviewTransport: (@Sendable () throws -> any BackendTransport)?
     private let clientVersion: String
     let uploadDirectory: String?
     public let serverVersion: String?
@@ -17,13 +18,15 @@ public struct CodexBackend: AgentBackend {
 
     public static func connect(
         makeTransport: @escaping @Sendable () throws -> any BackendTransport,
-        clientVersion: String
+        clientVersion: String,
+        makeLargePreviewTransport: (@Sendable () throws -> any BackendTransport)? = nil
     ) async throws -> Self {
         try Task.checkCancellation()
         let connection = CodexConnection(transport: try makeTransport())
         do {
             let reply = try await initialize(connection, clientVersion: clientVersion)
-            return Self(connection: connection, makeTransport: makeTransport, clientVersion: clientVersion,
+            return Self(connection: connection, makeTransport: makeTransport,
+                        makeLargePreviewTransport: makeLargePreviewTransport, clientVersion: clientVersion,
                         uploadDirectory: reply.uploadDirectory, serverVersion: reply.serverVersion)
         } catch {
             await connection.close()
@@ -63,11 +66,11 @@ public struct CodexBackend: AgentBackend {
         }
     }
 
-    func readOnSeparateConnection<Value: Sendable>(
+    func readOnPreviewConnection<Value: Sendable>(
         _ read: @Sendable (CodexConnection) async throws -> Value
     ) async throws -> Value {
         try Task.checkCancellation()
-        let reader = CodexConnection(transport: try makeTransport(), receivesEvents: false)
+        let reader = CodexConnection(transport: try (makeLargePreviewTransport ?? makeTransport)(), receivesEvents: false)
         let id = UUID()
         let result: Result<Value, any Error>
         do {

@@ -10,7 +10,7 @@ public final class WebSocketTransport: BackendTransport {
     private let connection: EventLoopFuture<WebSocket>
     private let frames = InboundQueue<Data>()
 
-    public init(target: TargetServer, credentials: TargetCredentials) throws {
+    public init(target: TargetServer, credentials: TargetCredentials, maxMessageSize: Int = 16 * 1024 * 1024) throws {
         let request = try Self.request(for: target, credentials: credentials)
         guard let url = request.url, let host = url.host(percentEncoded: false), let scheme = url.scheme else {
             throw TargetConfigurationError.invalidEndpoint
@@ -20,9 +20,8 @@ public final class WebSocketTransport: BackendTransport {
         let ready = group.next().makePromise(of: WebSocket.self)
         connection = ready.futureResult
         let incoming = frames
-        let limit = 16 * 1024 * 1024
-        var configuration = WebSocketClient.Configuration(maxFrameSize: limit)
-        configuration.maxAccumulatedFrameSize = limit
+        var configuration = WebSocketClient.Configuration(maxFrameSize: maxMessageSize)
+        configuration.maxAccumulatedFrameSize = maxMessageSize
         let client = WebSocketClient(eventLoopGroupProvider: .shared(group), configuration: configuration)
         let headers = HTTPHeaders((request.allHTTPHeaderFields ?? [:]).map { ($0.key, $0.value) })
         let upgraded: @Sendable (WebSocket) -> Void = { socket in

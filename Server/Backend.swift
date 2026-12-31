@@ -13,6 +13,7 @@ enum WebError: String, LocalizedError {
 
 func safeError(_ error: Error) -> String {
     switch error {
+    case BackendContentError.resourceTooLarge: "This file exceeds the 16 MiB preview limit."
     case is WebError, is BackendConnectionError, is TargetConfigurationError, is BackendContentError:
         error.localizedDescription
     default: "Dexy couldn’t complete the request."
@@ -123,7 +124,7 @@ final class AssignedBackend: SessionEnvironment {
     }
 
     func connect(to target: TargetServer) async throws -> any AgentBackend {
-        try await BackendConnector.connect(to: server, credentials: credentials, clientVersion: "1.0.0")
+        try await BackendConnector.connect(to: server, credentials: credentials, clientVersion: "1.0.0", largePreviews: true)
     }
 
     func withConnection<T: Sendable>(

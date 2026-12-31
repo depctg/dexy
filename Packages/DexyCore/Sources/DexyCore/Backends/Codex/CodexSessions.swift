@@ -463,15 +463,28 @@ extension CodexBackend {
     public func readResource(locator: String) async throws -> Data {
         struct Params: Encodable { let path: String }
         struct Reply: Decodable { let dataBase64: String }
+        struct Metadata: Decodable { let sizeBytes: UInt64? }
+        let largePreviews = makeLargePreviewTransport != nil
+        let byteLimit = (largePreviews ? 16 : 8) * 1024 * 1024
         let reply: Reply
         do {
-            reply = try await readOnSeparateConnection { connection in
-                try await connection.request("fs/readFile", params: Params(path: locator), as: Reply.self)
+            reply = try await readOnPreviewConnection { connection in
+                let params = Params(path: locator)
+                if largePreviews {
+                    // Avoid transferring a huge file. Older servers may omit the
+                    // size or the entire method, and files can change after stat.
+                    do {
+                        let metadata: Metadata = try await connection.request("fs/getMetadata", params: params)
+                        if let size = metadata.sizeBytes, size > byteLimit {
+                            throw BackendContentError.resourceTooLarge
+                        }
+                    } catch BackendConnectionError.rejected(-32601) {}
+                }
+                return try await connection.request("fs/readFile", params: params, as: Reply.self)
             }
         } catch BackendConnectionError.frameTooLarge {
             throw BackendContentError.resourceTooLarge
         }
-        let byteLimit = 8 * 1024 * 1024
         let encodedLimit = ((byteLimit + 2) / 3) * 4
         guard reply.dataBase64.utf8.count <= encodedLimit else { throw BackendContentError.resourceTooLarge }
         guard let data = Data(base64Encoded: reply.dataBase64) else { throw BackendContentError.invalidResource }

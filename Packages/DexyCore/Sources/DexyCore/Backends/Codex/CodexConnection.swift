@@ -227,6 +227,10 @@ actor CodexConnection {
                    message?.hasSuffix(" already has an active writer") == true {
                     return .sessionInUse
                 }
+                if (method == "fs/getMetadata" || method == "fs/readFile"), code == -32603,
+                   message == "No such file or directory (os error 2)" {
+                    return .missingPath
+                }
                 return .rejected(code)
             }
         }
