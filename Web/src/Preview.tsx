@@ -183,6 +183,17 @@ function DocumentView({ blob, ext, renderHTML }: { blob: Blob; ext: string; rend
   return content
 }
 
+function decodeFile(data: string) {
+  // Avoid materializing an array of individual characters for multi-MiB previews.
+  if ("fromBase64" in Uint8Array && typeof Uint8Array.fromBase64 === "function") {
+    return Uint8Array.fromBase64(data) as Uint8Array<ArrayBuffer>
+  }
+  const binary = atob(data)
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < bytes.length; ++i) bytes[i] = binary.charCodeAt(i)
+  return bytes
+}
+
 function Pane({
   file,
   requestedTitle,
@@ -218,10 +229,7 @@ function Pane({
               m4a: "audio/mp4",
             }[ext] || "audio/" + ext
           : "application/octet-stream"
-    return new Blob(
-      [file.data ? Uint8Array.from(atob(file.data), (x) => x.charCodeAt(0)) : file.text || ""],
-      { type: mime },
-    )
+    return new Blob([file.data ? decodeFile(file.data) : file.text || ""], { type: mime })
   }, [file, ext, image, media])
   const [url, setUrl] = useState("")
   useEffect(() => {
