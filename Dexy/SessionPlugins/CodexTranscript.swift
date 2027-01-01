@@ -14,7 +14,7 @@ struct CodexTranscript: SessionPlugin {
     private var interactions: [String: CodexInteraction] = [:]
     private var liveStatusFields: Set<StatusField> = []
     private var history = CodexTranscriptHistory()
-    var entries: [TranscriptEntry] { history.presentation(activeTurn: activeTurnID) }
+    var entries: [TranscriptEntry] { history.presentation(activeTurn: activeTurnID, plugin: plugin) }
     var entriesRevision: Int { history.revision }
     var hasSavedItems: Bool { history.hasItems }
     var oldestUnfinishedActivityID: String? { history.oldestUnfinishedActivityID }

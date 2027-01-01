@@ -92,7 +92,7 @@ struct CodexTranscriptHistory {
         turnTimings[reply.turnID] = timing
     }
 
-    func presentation(activeTurn: String?) -> [TranscriptEntry] {
+    func presentation(activeTurn: String?, plugin: CodexSessionPlugin) -> [TranscriptEntry] {
         let rows = includingInterruptedReplies(in: groupedEntries(activeTurn: activeTurn))
         var turnsWithItems: Set<String> = []
         var lastAssistantByTurn: [String: String] = [:]
@@ -179,6 +179,14 @@ struct CodexTranscriptHistory {
                 }
             }
             pending = nil
+            if case .inputRequest = entry.message {
+                plugin.insertRequest(entry, at: visible.count, in: &visible)
+                continue
+            }
+            if let prompt = entry.followUp {
+                entry.completedTurnID = nil
+                entry.message = plugin.questionContext(entry.message, for: prompt)
+            }
             visible.append(entry)
         }
         if let pending { visible.append(pending.entry) }
@@ -477,7 +485,9 @@ struct CodexTranscriptHistory {
 
     private func reconcile(saved: TranscriptEntry, live: TranscriptEntry, preferSaved: Bool) -> TranscriptEntry {
         if live.role == .assistant, saved.role == .assistant, !saved.message.hasReplyText, live.message.hasReplyText {
-            return live
+            var combined = live
+            combined.followUp = saved.followUp ?? live.followUp
+            return combined
         }
         switch (saved.message, live.message) {
         case (var .run(run), let .run(previous)):

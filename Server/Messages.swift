@@ -140,7 +140,7 @@ extension TranscriptEntry {
         case let .turnActivities(rows):
             payload = ["kind": "activities", "rows": rows.map { $0.web(lazyOutput: lazyOutput, lazyToolOutput: lazyToolOutput, actions: actions) }]
         default:
-            payload = followUp.map { message.removingQuestionText($0).web } ?? message.web
+            payload = message.web
         }
         var result: Object = [
             "id": id, "message": payload, "role": role.map { String(describing: $0) } as Any,

@@ -92,7 +92,9 @@ class FixtureModel(BaseHTTPRequestHandler):
                     "phase": "commentary", "content": [],
                 }
                 self.event(type="response.output_item.added", item=commentary)
-                line = "Ready. **Which format?**" if inline_question else "The other Codex client is still working."
+                line = "The other Codex client is still working."
+                if inline_question:
+                    line = ("" if "without context" in prompt else "Ready. ") + "**Which format?**"
                 self.event(type="response.output_text.delta", delta=line)
                 commentary["content"] = [{"type": "output_text", "text": line}]
                 self.event(type="response.output_item.done", item=commentary)

@@ -51,6 +51,8 @@ enum TurnInterruption: Equatable, Sendable {
 struct MarkdownBody: Equatable, Hashable, Sendable {
     let text: AttributedString
     let mathSource: String?
+    // Native attributed text has already lost the original Markdown syntax.
+    var source: String?
 }
 
 enum ActivityStatus: String, Sendable {
@@ -359,6 +361,7 @@ struct InputPrompt: Equatable, Sendable {
     let questions: [InputQuestion]
     var resolution: String?
     var answers: [String: String]?
+    var replacedEntryID: String?
 }
 
 struct InputQuestion: Equatable, Identifiable, Sendable {

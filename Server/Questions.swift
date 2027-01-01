@@ -23,7 +23,7 @@ struct AnsweredCard {
             let turn = entries[index].turnID else { return nil }
         self.init(prompt, answers: answers)
         self.turn = turn
-        anchor = entries[..<index].last(where: {
+        anchor = prompt.replacedEntryID ?? entries[..<index].last(where: {
             if case .inputRequest = $0.message { return false }
             return $0.turnID == turn && !$0.isSetupNotice
         })?.id
@@ -43,8 +43,9 @@ extension LiveSession {
             }) {
                 visible[index].message = .inputRequest(card.prompt)
             } else if let index = visible.lastIndex(where: { $0.turnID == turn && $0.id == card.anchor }) {
-                visible.insert(.init(id: "answered/\(turn)/\(card.prompt.id)",
-                                     message: .inputRequest(card.prompt), turnID: turn), at: index + 1)
+                let row = TranscriptEntry(id: "answered/\(turn)/\(card.prompt.id)",
+                                          message: .inputRequest(card.prompt), turnID: turn)
+                CodexSessionPlugin().insertRequest(row, at: index + 1, in: &visible)
             }
         }
 
@@ -53,7 +54,6 @@ extension LiveSession {
         var hidden: Set<Int> = []
         for index in visible.indices.reversed() {
             if var prompt = visible[index].followUp {
-                visible[index].completedTurnID = nil
                 if let echo = echoes[prompt.id], case let .text(_, body) = visible[echo].message,
                    let answers = prompt.answers(in: body) {
                     prompt = AnsweredCard(prompt, answers: answers).prompt
@@ -65,15 +65,6 @@ extension LiveSession {
                 }
                 visible[index].followUp = prompt
                 superseded = true
-            } else if case let .inputRequest(prompt) = visible[index].message {
-                visible[index].completedTurnID = nil
-                let previous = index - 1
-                if previous >= 0, visible[previous].role == .assistant, visible[previous].followUp == nil,
-                   visible[previous].turnID == visible[index].turnID {
-                    let message = visible[previous].message.removingQuestionText(prompt)
-                    if case let .markdown(_, body) = message, body.text.characters.isEmpty { hidden.insert(previous) }
-                    visible[previous].message = message
-                }
             } else if visible[index].role == .user {
                 if let id = visible[index].answerTo { echoes[id] = index }
                 superseded = true
@@ -105,50 +96,5 @@ private extension InputPrompt {
             }
         }
         return result
-    }
-}
-
-extension AppMessage {
-    func removingQuestionText(_ prompt: InputPrompt) -> AppMessage {
-        if case let .reply(reply) = self {
-            return .reply(.init(body: reply.body.removingQuestionText(prompt), reasoning: reply.reasoning,
-                                reasoningDuration: reply.reasoningDuration))
-        }
-        guard case let .markdown(author, body) = self else { return self }
-        let source = String(body.text.characters)
-        // Remove exact prompt lines and their list of options. Preserve unrelated
-        // explanation, code samples and the introductory sentence on a shared line.
-        var choices: Set<String> = []
-        var found = false
-        var fenced = false
-        let kept = source.components(separatedBy: "\n").compactMap { line -> String? in
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") { fenced.toggle(); return line }
-            guard !fenced, !trimmed.isEmpty, !line.hasPrefix("    "), !line.hasPrefix("\t") else { return line }
-            let text = trimmed.replacing(/^(#{1,6}|[*+-]|\d+[.)])\s+/, with: "")
-                .trimmingCharacters(in: CharacterSet(charactersIn: "*_"))
-            for question in prompt.questions {
-                let title = question.question.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !title.isEmpty else { continue }
-                var intro: String?
-                if text != title {
-                    // Only match balanced emphasis around the exact title.
-                    guard let suffix = ["", "**", "__", "*", "_"].lazy.map({ $0 + title + $0 })
-                        .first(where: { trimmed.hasSuffix($0) }) else { continue }
-                    let prefix = trimmed.dropLast(suffix.count).trimmingCharacters(in: .whitespaces)
-                    guard let last = prefix.last, ".!?:。！？：".contains(last) else { continue }
-                    intro = prefix
-                }
-                found = true
-                choices = Set(question.options.map(\.label))
-                return intro
-            }
-            if choices.remove(text) != nil { return nil }
-            choices.removeAll()
-            return line
-        }
-        guard found else { return self }
-        let text = kept.joined(separator: "\n").trimmingCharacters(in: .newlines)
-        return .markdown(author: author, body: .init(text: AttributedString(text), mathSource: nil))
     }
 }

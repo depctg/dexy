@@ -473,15 +473,28 @@ test("excess files leave existing attachments intact", async ({ page: p }) => {
   await expect(p.locator(".attached-file")).toHaveText(file.name)
 })
 
-test("inline emphasized question keeps its introduction", async ({ page: p }) => {
-  await send(p, "Roxy inline question fixture")
-  await expect(p.locator(".questions").getByText("Which format?")).toBeVisible()
-  await expect(p.getByText("Ready.", { exact: true })).toBeVisible()
-  await expect(p.getByText("Which format?")).toHaveCount(1)
-  await p.getByText("A spreadsheet.").click()
-  await expect(p.locator(".final")).toContainText("response from local Codex")
-  await expect(p.getByText("Which format?")).toHaveCount(1)
-})
+for (const intro of [true, false]) {
+  test(`inline emphasized question ${intro ? "keeps its introduction" : "replaces the duplicate"}`, async ({
+    page: p,
+    isMobile,
+  }) => {
+    const title = "Roxy inline question fixture" + (intro ? "" : " without context")
+    await send(p, title)
+    await expect(p.locator(".questions").getByText("Which format?")).toBeVisible()
+    if (intro) await expect(p.getByText("Ready.", { exact: true })).toBeVisible()
+    await expect(p.getByText("Which format?")).toHaveCount(1)
+    await p.getByText("A spreadsheet.").click()
+    await expect(p.locator(".final")).toContainText("response from local Codex")
+    await p.reload()
+    await expect(button(p, "Add files")).toBeEnabled()
+    if (isMobile) await button(p, "Open sidebar").click()
+    await button(p, title).first().click()
+    await expect(button(p, "Add files")).toBeEnabled()
+    await expect(p.locator(".questions").getByText("CSV", { exact: true })).toBeVisible()
+    await expect(p.getByText("Which format?")).toHaveCount(1)
+    if (intro) await expect(p.getByText("Ready.", { exact: true })).toBeVisible()
+  })
+}
 
 test("photo attachments and structured input", async ({ page: p, isMobile }) => {
   await p.locator("input[type=file]").setInputFiles(["public/icon-180.png", "public/icon-192.png"])

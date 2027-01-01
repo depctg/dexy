@@ -154,12 +154,16 @@ The iOS app uses Textual for Markdown blocks, code, pipe tables, and LaTeX. Inli
 
 ## Interactive replies
 
-Roxy handles two kinds of structured questions in the Codex CLI 0.180.0 experimental schema.
+The shared Swift session plugin recognizes two kinds of structured questions in the Codex CLI 0.180.0 experimental schema.
 
 * `item/tool/requestUserInput` is a server request. Reply on the original request ID with one string per question, for example `{"answers":{"variant":{"answers":["First"]}}}`. Roxy uses each question’s ID and sends the selected label verbatim. A question with no options or with `isOther` also accepts typed text. On a local app-server, the fixture model’s `request_user_input` with two choices reached Roxy with `isOther: true` and `isBlocking: false`. A custom answer reached the model through the tool response. A resolved request or an ended turn closes the controls.
 * An assistant item can carry `questions`, each with a `title` and optional string `options`. There is no request ID. Roxy sends a literal user message via `turn/steer` during a writable turn or `turn/start` when idle. For several questions it includes each title with the corresponding answer. A later question card or user message closes the preceding card. Roxy sets `clientUserMessageId` to `roxy-answer/` followed by the question’s turn and item IDs. CLI 0.180.0 preserved this value in `userMessage.clientId` on a local `thread/items/list` read. Roxy renders the linked reply inside the card when both items are loaded. Untagged user messages remain separate even when their text matches an option. This path was checked using a schema-shaped item injected into a local app-server stream. The local CLI exposed plain asynchronous messages but did not offer `request_user_input_async`. Roxy leaves assistant prose without structured questions alone.
 
-Roxy shows each question once, removing repeated question lines and their matching option lists from the accompanying Markdown. Selecting the last required suggestion sends the response immediately. A successful response leaves a read-only card outside folded activities. The host excludes secret answers from the card and its cache.
+After reconciling streamed and saved items, the plugin removes exact repeated question lines and matching options from the displayed Markdown. It checks the accompanying assistant message or, for a tool request, the preceding assistant message in the same turn. Raw history remains intact. The original item ID anchors a restored tool card even if the card replaced the entire assistant line. The plugin preserves accompanying prose and code samples. A streaming question can appear as plain text before its structured fields arrive.
+
+The web host serializes a typed `input` as the request row’s `message` or as the assistant row’s `prompt`. The native transcript displays searchable assistant question titles and choices as read-only text. Replies through the native composer remain separate user messages.
+
+In Roxy, selecting the last required suggestion sends the response immediately. A successful response leaves a read-only card outside folded activities. The host excludes secret answers from the card and its cache.
 
 In a CLI 0.180.0 fixture, `thread/items/list` omitted the tool input request and response. The host remembers successful responses per server and thread, restoring a missing tool card beside its preceding item in the same turn. This also covers the delay before a linked follow-up arrives. Each server retains up to 128 cards in memory, evicting older cards above 4 MiB of serialized content. Deletion or reversion clears the thread’s records. A host restart or eviction can remove tool cards from restored history.
 
