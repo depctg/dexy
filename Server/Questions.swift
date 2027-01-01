@@ -132,8 +132,10 @@ extension AppMessage {
                 guard !title.isEmpty else { continue }
                 var intro: String?
                 if text != title {
-                    guard trimmed.hasSuffix(title) else { continue }
-                    let prefix = trimmed.dropLast(title.count).trimmingCharacters(in: .whitespaces)
+                    // Only match balanced emphasis around the exact title.
+                    guard let suffix = ["", "**", "__", "*", "_"].lazy.map({ $0 + title + $0 })
+                        .first(where: { trimmed.hasSuffix($0) }) else { continue }
+                    let prefix = trimmed.dropLast(suffix.count).trimmingCharacters(in: .whitespaces)
                     guard let last = prefix.last, ".!?:。！？：".contains(last) else { continue }
                     intro = prefix
                 }

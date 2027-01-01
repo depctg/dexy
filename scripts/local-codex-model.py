@@ -85,14 +85,19 @@ class FixtureModel(BaseHTTPRequestHandler):
         try:
             if live_reasoning:
                 self.stream_reasoning()
-            if other_writer:
-                commentary = dict(item, id=f"msg_{uuid.uuid4().hex}", phase="commentary")
+            inline_question = "Roxy inline question fixture" in prompt and not tool_output
+            if other_writer or inline_question:
+                commentary = {
+                    "type": "message", "role": "assistant", "id": f"msg_{uuid.uuid4().hex}",
+                    "phase": "commentary", "content": [],
+                }
                 self.event(type="response.output_item.added", item=commentary)
-                line = "The other Codex client is still working."
+                line = "Ready. **Which format?**" if inline_question else "The other Codex client is still working."
                 self.event(type="response.output_text.delta", delta=line)
                 commentary["content"] = [{"type": "output_text", "text": line}]
                 self.event(type="response.output_item.done", item=commentary)
-                time.sleep(10)
+                if other_writer:
+                    time.sleep(10)
             self.event(type="response.output_item.added", item=item)
             if item["type"] == "message":
                 if "Roxy burst fixture" in prompt:
@@ -147,6 +152,14 @@ class FixtureModel(BaseHTTPRequestHandler):
                 "sandbox_permissions": "require_escalated",
                 "justification": "Run the Dexy test fixture command.",
             }
+        if "Roxy inline question fixture" in prompt:
+            return "request_user_input", {"questions": [{
+                "id": "format", "header": "Format", "question": "Which format?",
+                "options": [
+                    {"label": "CSV", "description": "A spreadsheet."},
+                    {"label": "JSON", "description": "Structured data."},
+                ],
+            }]}
         if "Dexy input fixture" in prompt:
             return "request_user_input", {"questions": [{
                 "id": "variant", "header": "Variant", "question": "Which fixture variant?",
