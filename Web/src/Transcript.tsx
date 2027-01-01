@@ -207,10 +207,8 @@ function Interaction({
             </div>
           )}
         </>
-      ) : m.resolution ? (
-        m.questions.map((q) => <div key={q.id}>{q.question}</div>)
       ) : (
-        <QuestionForm questions={m.questions} respond={respond} followUp={followUp} />
+        <QuestionForm key={m.resolution} prompt={m} respond={respond} followUp={followUp} />
       )}
       {m.resolution ? <small>{m.resolution}</small> : failure && (
         <small className="error" role="alert">{failure}</small>
@@ -400,9 +398,9 @@ function Block({ m }: { m: Message }): ReactNode {
       return m.items.map((item, i) => <Block key={i} m={item} />)
     case "stream":
     case "markdown":
-      return <RichText text={m.text} />
+      return m.text && <RichText text={m.text} />
     case "text":
-      return <div className="plain">{m.text}</div>
+      return m.text && <div className="plain">{m.text}</div>
     case "actionSummary":
     case "lazyAction":
       return <small data-output-pending>Run {m.count} {m.count === 1 ? "action" : "actions"}</small>

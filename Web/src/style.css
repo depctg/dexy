@@ -726,16 +726,13 @@ fieldset {
   margin-bottom: 4px;
 }
 .questions .option {
-  justify-content: flex-start;
-  cursor: pointer;
+  border: 1px solid var(--border);
+  margin-bottom: 6px;
   line-height: 1.45;
 }
-.questions .option:has(:checked) {
+.questions .option[aria-pressed="true"] {
+  border-color: var(--accent);
   background: var(--tint);
-}
-.questions input[type="radio"] {
-  flex: none;
-  margin: 0;
 }
 .questions .option small {
   display: block;

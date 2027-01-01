@@ -141,7 +141,7 @@ export type Message =
       choices: string[]
       resolution?: string
     }
-  | { kind: "input"; id: string; questions: Question[]; resolution?: string }
+  | { kind: "input"; id: string; questions: Question[]; answers?: Record<string, string>; resolution?: string }
   | ({ kind: "preview" } & FileRef)
 
 type Results = {
