@@ -52,6 +52,7 @@ import { Icon, Placeholder, Timer } from "./ui"
 import {
   ActionLabel, FoldActions, groupActions, isAction, ExpandedActions, useActionDetails, useFoldActions,
 } from "./ActionGroups"
+import { QuestionForm } from "./QuestionForm"
 import { ReadReply } from "./ReadReply"
 import { Actions } from "./actions"
 import { ActionStatus, Working, WorkingIcon } from "./ActivityProgress"
@@ -166,12 +167,14 @@ function Disclosure({ label, children }: { label: ReactNode; children: ReactNode
 function Interaction({ m }: { m: Extract<Message, { kind: "approval" | "input" }> }) {
   const { call, locked, error } = useContext(Actions)
   const [busy, setBusy] = useState(false)
-  const [answers, setAnswers] = useState<Record<string, string>>({})
   const respond = (data: object) => {
+    if (busy || locked || m.resolution) return
     setBusy(true)
-    call("respond", { key: m.id, ...data })
-      .catch((e) => error(e.message))
-      .finally(() => setBusy(false))
+    // The reply acknowledgement can precede the resolved transcript row.
+    call("respond", { key: m.id, ...data }).catch((e) => {
+      setBusy(false)
+      error(e.message)
+    })
   }
   return (
     <fieldset disabled={locked || busy || !!m.resolution}>
@@ -194,44 +197,10 @@ function Interaction({ m }: { m: Extract<Message, { kind: "approval" | "input" }
             </div>
           )}
         </>
+      ) : m.resolution ? (
+        m.questions.map((q) => <div key={q.id}>{q.question}</div>)
       ) : (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault()
-            respond({ answers })
-          }}
-        >
-          {m.questions.map((q) => (
-            <div key={q.id}>
-              <strong>{q.header}</strong>
-              <p>{q.question}</p>
-              {q.options.map((o) => (
-                <label className="option" key={o.label}>
-                  <input
-                    type="radio"
-                    checked={answers[q.id] === o.label}
-                    onChange={() => setAnswers({ ...answers, [q.id]: o.label })}
-                  />
-                  {o.label}
-                  <small>{o.detail}</small>
-                </label>
-              ))}
-              {(q.options.length === 0 || q.other) && (
-                <input
-                  type={q.secret ? "password" : "text"}
-                  autoComplete="off"
-                  placeholder="Your answer"
-                  onChange={(e) => setAnswers({ ...answers, [q.id]: e.target.value })}
-                />
-              )}
-            </div>
-          ))}
-          {!m.resolution && (
-            <button className="solid" disabled={m.questions.some((q) => !answers[q.id]?.trim())}>
-              Submit
-            </button>
-          )}
-        </form>
+        <QuestionForm questions={m.questions} respond={respond} />
       )}
       {m.resolution && <small>{m.resolution}</small>}
     </fieldset>
@@ -573,7 +542,7 @@ function Block({ m }: { m: Message }): ReactNode {
       )
     case "approval":
     case "input":
-      return <Interaction m={m} />
+      return <Interaction key={m.id} m={m} />
     case "code":
       return <Code text={m.text} lang={m.diff ? "diff" : ""} />
     case "preview":
