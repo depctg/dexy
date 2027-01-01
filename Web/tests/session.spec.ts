@@ -491,8 +491,10 @@ test("photo attachments and structured input", async ({ page: p, isMobile }) => 
   }
   await send(p, "Dexy input fixture")
   await p.getByText("Use the first fixture.").click()
-  await button(p, "Submit").click()
   await expect(p.locator(".final").last()).toContainText("response from local Codex")
+  await expect(p.getByText("Which fixture variant?")).toBeVisible()
+  await expect(p.locator(".questions").getByText("First", { exact: true })).toBeVisible()
+  await expect(p.getByText("Use the first fixture.")).toHaveCount(0)
 })
 
 test("approval and completed activity folding", async ({ page: p, isMobile }) => {

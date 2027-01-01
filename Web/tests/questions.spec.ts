@@ -1,7 +1,9 @@
 import { expect, test, type Page } from "@playwright/test"
 
-async function chat(page: Page, isMobile: boolean, kind: "request" | "assistant") {
-  const blocking = kind === "request"
+type Update = { resolution?: string; answers?: Record<string, string>; state?: object }
+
+async function chat(page: Page, isMobile: boolean, kind: "request" | "assistant" | "secret", text = "") {
+  const blocking = kind !== "assistant"
   let currentView: number
   if (isMobile)
     await page.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true }))
@@ -22,13 +24,13 @@ async function chat(page: Page, isMobile: boolean, kind: "request" | "assistant"
       header: "Format",
       question: "Which file format?",
       other: true,
-      secret: false,
-      options: [{ label: "CSV", detail: "Spreadsheet" }],
+      secret: kind === "secret",
+      options: kind === "secret" ? [] : [{ label: "CSV", detail: "Spreadsheet" }],
     },
   ]
   const replies: object[] = []
   let complete!: (error?: string) => void
-  let publish!: (resolution?: string, state?: object) => void
+  let publish!: (update?: Update) => void
   await page.routeWebSocket("**/ws", (ws) => {
     ws.onMessage((raw) => {
       const { op, id, view, key, answers } = JSON.parse(String(raw))
@@ -37,24 +39,29 @@ async function chat(page: Page, isMobile: boolean, kind: "request" | "assistant"
       if (op === "list") return reply({ items: [] })
       if (op === "open") {
         currentView = view
-        publish = (resolution, state) => {
+        publish = ({ resolution, state, answers } = {}) => {
           const rows = ["one", "two"].map((id) => ({
             id,
             turn: "active",
             message: { kind: "lazyAction", count: 1 },
           }))
           const row = blocking
-            ? { id: "prompt", turn: "active", message: { kind: "input", id: "ask", questions, resolution } }
+            ? {
+                id: "prompt",
+                turn: "active",
+                message: { kind: "input", id: "ask", questions, resolution, answers },
+              }
             : {
                 id: "reply",
                 role: "assistant",
                 final: true,
-                message: { kind: "markdown", text: "Ready for export." },
+                message: { kind: "markdown", text },
                 prompt: {
                   kind: "input",
                   id: "reply",
                   questions: [{ ...questions[1], id: "0", header: "" }],
                   resolution,
+                  answers,
                 },
               }
           ws.send(
@@ -93,7 +100,7 @@ async function chat(page: Page, isMobile: boolean, kind: "request" | "assistant"
   return {
     replies,
     complete: (error?: string) => complete(error),
-    publish: (resolution?: string, state?: object) => publish(resolution, state),
+    publish: (update: Update) => publish(update),
     get view() {
       return currentView
     },
@@ -110,25 +117,14 @@ test("answer inline questions beside folded actions and retry a rejected reply",
   await expect(page.getByText("Which clients?")).toBeVisible()
   await expect(page.getByText("Desktop and phone")).toBeVisible()
   const submit = page.getByRole("button", { name: "Submit" })
-  const both = page.getByRole("radio", { name: /Both/ })
-  const csv = page.getByRole("radio", { name: /CSV/ })
+  const both = page.getByRole("button", { name: /Both/ })
   const custom = page.getByPlaceholder("Your answer")
-  await both.check()
-  await expect(submit).toBeDisabled()
-  await csv.check()
-  await expect(submit).toBeEnabled()
+  await both.click()
   await custom.fill("   ")
-  await expect(csv).not.toBeChecked()
   await expect(submit).toBeDisabled()
   await custom.fill("JSON lines")
-  const other = page.getByRole("radio", { name: "Other", exact: true })
-  await expect(other).toBeChecked()
-  await csv.check()
-  await expect(other).not.toBeChecked()
-  await expect(custom).toHaveValue("")
-  await other.check()
-  await expect(custom).toHaveValue("JSON lines")
-  await expect(both).toBeChecked()
+  await expect(submit).toBeEnabled()
+  expect(replies).toEqual([])
 
   const response = {
     op: "respond",
@@ -146,43 +142,77 @@ test("answer inline questions beside folded actions and retry a rejected reply",
   await expect.poll(() => replies).toEqual([response, response])
   complete()
   await expect(submit).toBeDisabled()
-  publish("Answered")
-  await expect(page.getByText("Answered")).toBeVisible()
+  publish({ resolution: "Answer sent", answers: response.answers })
+  const cards = page.locator(".questions fieldset")
+  await expect(cards.filter({ hasText: "Which clients?" })).toContainText("Both")
+  await expect(cards.filter({ hasText: "Which file format?" })).toContainText("JSON lines")
   await expect(submit).toHaveCount(0)
   await expect(custom).toHaveCount(0)
+  await expect(both).toHaveCount(0)
 })
 
-test("reply to assistant questions without replacing the composer draft", async ({ page, isMobile }) => {
-  const session = await chat(page, isMobile, "assistant")
+test("the final suggestion sends all answers and keeps secrets masked", async ({ page, isMobile }) => {
+  const session = await chat(page, isMobile, "secret")
+  const custom = page.getByPlaceholder("Your answer")
+  await expect(custom).toHaveAttribute("type", "password")
+  await custom.fill("private-value")
+  await page.getByRole("button", { name: /Both/ }).click()
+  await expect
+    .poll(() => session.replies)
+    .toEqual([
+      { op: "respond", key: "ask", view: session.view, answers: { scope: "Both", format: "private-value" } },
+    ])
+  session.complete()
+  session.publish({ resolution: "Answer sent", answers: { scope: "Both" } })
+  await expect(custom).toHaveCount(0)
+  await expect(page.locator(".questions")).toContainText("Both")
+  await expect(page.locator(".questions")).toContainText("••••••")
+  await expect(page.locator("body")).not.toContainText("private-value")
+})
+
+test("a single tap answers an assistant question and preserves prose and composer draft", async ({
+  page,
+  isMobile,
+}) => {
+  const session = await chat(page, isMobile, "assistant", "Ready for export.")
   await expect(page.getByText("Ready for export.")).toBeVisible()
   const composer = page.getByLabel("Message", { exact: true })
   await composer.fill("Keep this draft")
-  await page.getByRole("radio", { name: /CSV/ }).check()
-  await page.getByRole("button", { name: "Submit" }).click()
+  const csv = page.getByRole("button", { name: /CSV/ })
+  await csv.click()
   await expect
     .poll(() => session.replies)
     .toEqual([{ op: "answer", key: "reply", view: session.view, answers: { "0": "CSV" } }])
+  await expect(csv).toBeDisabled()
   session.complete()
-  session.publish("Answer sent")
-  await expect(page.getByText("Answer sent")).toBeVisible()
+  session.publish({ resolution: "Answer sent", answers: { "0": "CSV" } })
+  await expect(csv).toHaveCount(0)
+  await expect(page.locator(".questions")).toContainText("CSV")
+  await expect(page.getByText("Ready for export.")).toBeVisible()
   await expect(composer).toHaveValue("Keep this draft")
 })
 
-test("assistant questions follow chat permissions during a turn", async ({ page, isMobile }) => {
+test("question-only replies stay visible once and respect chat permissions", async ({ page, isMobile }) => {
+  // The host removes duplicate prose, leaving empty Markdown beside the prompt.
   const session = await chat(page, isMobile, "assistant")
-  const csv = page.getByRole("radio", { name: /CSV/ })
-  await csv.check()
-  const submit = page.getByRole("button", { name: "Submit" })
-  session.publish(undefined, { readOnly: true })
+  const question = page.getByText("Which file format?")
+  await expect(question).toBeVisible()
+  const csv = page.getByRole("button", { name: /CSV/ })
+  session.publish({ state: { readOnly: true } })
   await expect(csv).toBeDisabled()
   const running = { turn: "active", idle: false }
-  session.publish(undefined, running)
-  await expect(submit).toBeDisabled()
-  session.publish(undefined, { ...running, features: ["steer"] })
-  await expect(submit).toBeEnabled()
-  await submit.click()
-  await expect.poll(() => session.replies).toHaveLength(1)
+  session.publish({ state: running })
+  await expect(csv).toBeDisabled()
+  session.publish({ state: { ...running, features: ["steer"] } })
+  await expect(csv).toBeEnabled()
+  await page.getByPlaceholder("Your answer").fill("TSV")
+  await page.getByRole("button", { name: "Submit" }).click()
+  await expect
+    .poll(() => session.replies)
+    .toEqual([{ op: "answer", key: "reply", view: session.view, answers: { "0": "TSV" } }])
   session.complete()
-  session.publish("Closed")
-  await expect(submit).toHaveCount(0)
+  session.publish({ resolution: "Answer sent", answers: { "0": "TSV" } })
+  await expect(page.locator(".questions")).toContainText("TSV")
+  await expect(question).toBeVisible()
+  await expect(csv).toHaveCount(0)
 })
