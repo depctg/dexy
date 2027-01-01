@@ -267,6 +267,7 @@ public enum BackendInteractionReply: Sendable {
 
 public enum BackendInput: Sendable {
     case text(String)
+    case answer(String, promptID: String)
     case image(data: Data, mimeType: String)
     case file(name: String, data: Data)
     case uploadedFile(name: String, path: String)

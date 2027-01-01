@@ -330,7 +330,7 @@ extension CodexBackend {
     }
 
     public func send(_ input: [BackendInput], to sessionID: String, options: BackendTurnOptions) async throws -> BackendTurn {
-        try await startTurn(turnInput(input), to: sessionID, options: options)
+        try await startTurn(turnInput(input), to: sessionID, options: options, clientID: clientID(for: input))
     }
 
     public func replaceTurn(_ edit: BackendTurnEdit, with input: [BackendInput], options: BackendTurnOptions,
@@ -371,17 +371,25 @@ extension CodexBackend {
         return try await startTurn(prepared, to: edit.sessionID, options: options)
     }
 
-    private func startTurn(_ input: [TurnInput], to sessionID: String, options: BackendTurnOptions) async throws -> BackendTurn {
+    private func clientID(for input: [BackendInput]) -> String? {
+        guard input.count == 1, case let .answer(_, id) = input[0] else { return nil }
+        return "roxy-answer/" + id
+    }
+
+    private func startTurn(_ input: [TurnInput], to sessionID: String, options: BackendTurnOptions,
+                           clientID: String? = nil) async throws -> BackendTurn {
         struct Params: Encodable {
             let threadId: String
             let input: [TurnInput]
+            let clientUserMessageId: String?
             let model: String?
             let effort: String?
         }
         struct TurnReply: Decodable { let turn: CodexTurn }
         let reply = try await connection.request(
             "turn/start",
-            params: Params(threadId: sessionID, input: input, model: options.model, effort: options.reasoningEffort),
+            params: Params(threadId: sessionID, input: input, clientUserMessageId: clientID,
+                           model: options.model, effort: options.reasoningEffort),
             as: TurnReply.self
         )
         let turn = reply.turn.turn
@@ -393,10 +401,12 @@ extension CodexBackend {
             let threadId: String
             let expectedTurnId: String
             let input: [TurnInput]
+            let clientUserMessageId: String?
         }
         struct Reply: Decodable { let turnId: String }
         let reply = try await connection.request(
-            "turn/steer", params: Params(threadId: sessionID, expectedTurnId: turnID, input: turnInput(input)), as: Reply.self
+            "turn/steer", params: Params(threadId: sessionID, expectedTurnId: turnID, input: turnInput(input),
+                                         clientUserMessageId: clientID(for: input)), as: Reply.self
         )
         guard reply.turnId == turnID else { throw BackendConnectionError.invalidResponse }
     }
@@ -421,7 +431,7 @@ extension CodexBackend {
         var attachmentBytes = 0
         let parts = try input.map { item -> TurnInput in
             switch item {
-            case let .text(text):
+            case let .text(text), let .answer(text, _):
                 return TurnInput(type: "text", text: text, text_elements: [], url: nil)
             case let .image(data, mimeType):
                 guard ["image/png", "image/jpeg", "image/gif", "image/webp"].contains(mimeType), !data.isEmpty else {

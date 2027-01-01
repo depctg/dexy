@@ -49,18 +49,25 @@ final class AssignedBackend: SessionEnvironment {
     // Serialize submissions across browser windows during the two-step edit.
     var submitting: Set<String> = []
 
-    // Bridge the gap between a successful follow-up and its user message appearing
-    // on every open connection. History takes over when that message arrives.
-    private var answered: [(thread: String, key: String)] = []
+    // Successful replies bridge the delay before a user message appears. Tool
+    // requests have no saved transcript item, so retain their card here too.
+    private var answered: [(thread: String, card: AnsweredCard, bytes: Int)] = []
 
-    func lastAnswer(in thread: String) -> String? {
-        answered.last(where: { $0.thread == thread })?.key
+    func answers(in thread: String) -> [AnsweredCard] {
+        answered.compactMap { $0.thread == thread ? $0.card : nil }
     }
 
-    func rememberAnswer(_ key: String, in thread: String) {
+    func remember(_ card: AnsweredCard, in thread: String) {
+        let bytes = (try? JSONSerialization.data(withJSONObject: AppMessage.inputRequest(card.prompt).web).count) ?? 0
+        answered.append((thread, card, bytes))
+        var total = answered.reduce(0) { $0 + $1.bytes }
+        while answered.count > 128 || (total > 4 * 1024 * 1024 && answered.count > 1) {
+            total -= answered.removeFirst().bytes
+        }
+    }
+
+    func forgetAnswers(in thread: String) {
         answered.removeAll { $0.thread == thread }
-        answered.append((thread, key))
-        if answered.count > 128 { answered.removeFirst() }
     }
 
     func register(_ session: LiveSession, for view: UUID) { sessions[view] = session }

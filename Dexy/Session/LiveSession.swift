@@ -596,7 +596,7 @@ final class LiveSession {
             }
             lines.append(prompt.questions.count == 1 ? text : "\(question.question) \(text)")
         }
-        return await submit([.text(lines.joined(separator: "\n"))])
+        return await submit([.answer(lines.joined(separator: "\n"), promptID: id)])
     }
 
     private func submit(_ input: [BackendInput]) async -> Bool {

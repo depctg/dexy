@@ -160,6 +160,7 @@ struct TranscriptEntry: Identifiable, Equatable, Sendable {
     var message: AppMessage
     var role: Role? = nil
     var followUp: InputPrompt?
+    var answerTo: String?
     var isSetupNotice = false
     var openingItemID: String? = nil
     var endsTurn = false
@@ -357,6 +358,7 @@ struct InputPrompt: Equatable, Sendable {
     let id: String
     let questions: [InputQuestion]
     var resolution: String?
+    var answers: [String: String]?
 }
 
 struct InputQuestion: Equatable, Identifiable, Sendable {

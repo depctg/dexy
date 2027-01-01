@@ -140,7 +140,7 @@ extension TranscriptEntry {
         case let .turnActivities(rows):
             payload = ["kind": "activities", "rows": rows.map { $0.web(lazyOutput: lazyOutput, lazyToolOutput: lazyToolOutput, actions: actions) }]
         default:
-            payload = message.web
+            payload = followUp.map { message.removingQuestionText($0).web } ?? message.web
         }
         var result: Object = [
             "id": id, "message": payload, "role": role.map { String(describing: $0) } as Any,
@@ -220,7 +220,9 @@ extension AppMessage {
                 ["id": question.id, "header": question.header, "question": question.question, "secret": question.isSecret,
                  "other": question.allowsOther, "options": question.options.map { ["label": $0.label, "detail": $0.detail] }]
             }
-            return ["kind": "input", "questions": questions, "id": prompt.id, "resolution": prompt.resolution as Any]
+            var result: Object = ["kind": "input", "questions": questions, "id": prompt.id, "resolution": prompt.resolution as Any]
+            if let answers = prompt.answers { result["answers"] = answers }
+            return result
         case let .status(text): return ["kind": "status", "text": text]
         case let .preview(preview):
             var result: Object = ["kind": "preview", "title": preview.title]
@@ -238,26 +240,6 @@ extension AppMessage {
 }
 
 extension LiveSession {
-    func webEntries(fold: Bool, answered: String?) -> [TranscriptEntry] {
-        var visible = entries.filter { !$0.isSetupNotice }
-        var superseded = false
-        for index in visible.indices.reversed() {
-            if let prompt = visible[index].followUp {
-                if prompt.id == answered {
-                    visible[index].followUp?.resolution = "Answer sent"
-                } else if superseded {
-                    visible[index].followUp?.resolution = "Closed"
-                }
-                superseded = true
-            } else if visible[index].role == .user {
-                superseded = true
-            }
-            // Completion is a folding hint. Keep question cards outside folded activities.
-            if !fold || visible[index].followUp != nil { visible[index].completedTurnID = nil }
-        }
-        return fold ? TranscriptEntry.foldingActivities(in: visible) : visible
-    }
-
     func web(forkSource: UUID) -> Object {
         let source = canFork ? forkSource.uuidString : nil
         let info = displayStatus

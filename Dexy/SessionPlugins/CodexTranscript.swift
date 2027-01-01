@@ -565,6 +565,10 @@ struct CodexTranscript: SessionPlugin {
         }
         var entry = TranscriptEntry(id: itemID(received) ?? UUID().uuidString, message: rendered, role: role)
         // Async agent questions have no server request ID. A reply is a normal user message.
+        let prefix = "roxy-answer/"
+        if role == .user, let clientID = item?.string("clientId"), clientID.hasPrefix(prefix) {
+            entry.answerTo = String(clientID.dropFirst(prefix.count))
+        }
         if role == .assistant, let item, let id = itemID(received),
            let questions = item["questions"] as? [[String: Any]], !questions.isEmpty {
             var inputs: [InputQuestion] = []
