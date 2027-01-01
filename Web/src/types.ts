@@ -225,17 +225,19 @@ export function rowContaining(rows: Row[], id: string) {
   )
 }
 
-export function rowText(row: Row, output?: (key: string) => string) {
-  const text = messageText(row.message, output)
-  return row.prompt ? [text, messageText(row.prompt)].filter(Boolean).join("\n") : text
+type TextSearch = { output: (key: string) => string }
+
+export function rowText(row: Row, search?: TextSearch) {
+  const text = messageText(row.message, search)
+  return row.prompt ? [text, messageText(row.prompt, search)].filter(Boolean).join("\n") : text
 }
 
-export function messageText(m: Message, output?: (key: string) => string): string {
+export function messageText(m: Message, search?: TextSearch): string {
   switch (m.kind) {
     case "group":
-      return m.items.map((item) => messageText(item, output)).join("\n")
+      return m.items.map((item) => messageText(item, search)).join("\n")
     case "activities":
-      return m.rows.map((r) => messageText(r.message, output)).join("\n")
+      return m.rows.map((r) => messageText(r.message, search)).join("\n")
     case "detail":
       if (m.actions)
         return [m.title, ...m.actions.flatMap((a) => [a.title, a.status, a.summary, ...a.sites])].join("\n")
@@ -243,23 +245,26 @@ export function messageText(m: Message, output?: (key: string) => string): strin
         m.title,
         m.status,
         m.summary,
-        m.outputKey ? output?.(m.outputKey) : m.body && messageText(m.body, output),
+        m.outputKey ? search?.output(m.outputKey) : m.body && messageText(m.body, search),
       ].join("\n")
     case "lazyAction":
       return ""
     case "actionSummary":
       return m.label
     case "run":
-      return [m.command, m.output ?? (m.outputKey && output?.(m.outputKey)), m.status].join("\n")
+      return [m.command, m.output ?? (m.outputKey && search?.output(m.outputKey)), m.status].join("\n")
     case "approval":
       return [m.title, m.command, m.text].join("\n")
     case "input":
       return m.questions
-        .map((q) =>
-          [q.header, q.question, ...q.options.map((o) => [o.label, o.detail].filter(Boolean).join(" "))]
-            .filter(Boolean)
-            .join("\n"),
-        )
+        .flatMap((q) => {
+          // User answers belong in search, never in copied, shared or spoken assistant replies.
+          const details = m.resolution
+            ? [search && !q.secret && m.answers?.[q.id]]
+            : q.options.map((o) => [o.label, o.detail].filter(Boolean).join(" "))
+          return [q.header, q.question, ...details]
+        })
+        .filter(Boolean)
         .join("\n")
     case "plan":
       return [m.title, m.text, ...m.steps.map((s) => s.title)].join("\n")

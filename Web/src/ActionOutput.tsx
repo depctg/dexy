@@ -35,9 +35,10 @@ export function useActionOutput(rows: Row[], query: string, restoring: boolean) 
       if (value === null) failed = true
       return value ?? ""
     }
+    const search = { output }
     const text = query.toLowerCase()
     const hits = text
-      ? rows.flatMap((r, i) => (rowText(r, output).toLowerCase().includes(text) ? [i] : []))
+      ? rows.flatMap((r, i) => (rowText(r, search).toLowerCase().includes(text) ? [i] : []))
       : []
     return { hits, missing, failed }
   }, [rows, query, values, batchSize])
