@@ -59,7 +59,8 @@ struct TranscriptSearchSheet: View {
         let term = term
         guard !term.isEmpty else { return [] }
         return entries.reversed().compactMap { entry in
-            let text = [entry.message.searchableText, entry.interruption?.title].compactMap { $0 }.joined(separator: "\n")
+            let text = [entry.message.searchableText, entry.followUp?.transcriptText, entry.interruption?.title]
+                .compactMap { $0 }.joined(separator: "\n")
             guard let range = text.range(of: term, options: [.caseInsensitive, .diacriticInsensitive], locale: .current) else {
                 return nil
             }
@@ -108,7 +109,7 @@ private extension AppMessage {
         case let .approval(command, reason, prompt):
             [prompt?.title, command, reason].compactMap { $0 }.joined(separator: "\n")
         case let .inputRequest(prompt):
-            prompt.questions.map(\.question).joined(separator: "\n")
+            prompt.transcriptText
         case let .turnActivities(children):
             children.map { $0.message.searchableText }.joined(separator: "\n")
         case let .turnInterrupted(interruption):

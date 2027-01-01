@@ -1,5 +1,22 @@
 import SwiftUI
 
+private extension InputQuestion.Option {
+    var displayLabel: String { detail.isEmpty ? label : "\(label) · \(detail)" }
+}
+
+extension InputPrompt {
+    var transcriptText: String {
+        questions.map { question in
+            var lines = [question.question]
+            if !question.header.isEmpty { lines.insert(question.header, at: 0) }
+            for option in question.options {
+                lines.append("• \(option.displayLabel)")
+            }
+            return lines.joined(separator: "\n")
+        }.joined(separator: "\n\n")
+    }
+}
+
 struct InputPromptDraft {
     enum Selection: Hashable {
         case none
@@ -28,7 +45,7 @@ struct InputPromptView: View {
                         Picker("Answer", selection: binding(for: question)) {
                             Text("Choose an option").tag(InputPromptDraft.Selection.none)
                             ForEach(question.options) { option in
-                                Text(option.detail.isEmpty ? option.label : "\(option.label) · \(option.detail)")
+                                Text(option.displayLabel)
                                     .tag(InputPromptDraft.Selection.option(option.label))
                             }
                             if question.allowsOther {

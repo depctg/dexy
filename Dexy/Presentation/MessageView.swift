@@ -19,9 +19,11 @@ struct MessageView: View {
             entry(author) { Text(body).textSelection(.enabled) }
         case let .markdown(author, body):
             entry(author) {
-                TranscriptMarkdown(content: body)
-                    .equatable()
-                    .id(body)
+                if !body.text.characters.isEmpty {
+                    TranscriptMarkdown(content: body)
+                        .equatable()
+                        .id(body)
+                }
             }
         case let .run(run):
             activityRow("Run", icon: "terminal", tint: .blue, status: run.status, summary: run.summary) {
@@ -117,6 +119,7 @@ struct MessageView: View {
         case let .inputRequest(prompt):
             entry("Input requested") {
                 if let resolution = prompt.resolution {
+                    Text(prompt.transcriptText).textSelection(.enabled)
                     Text(resolution).foregroundStyle(.secondary)
                 } else {
                     InputPromptView(prompt: prompt, interactions: interactions, draft: inputDraft(prompt.id))

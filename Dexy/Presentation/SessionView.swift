@@ -119,6 +119,9 @@ struct SessionView<Footer: View>: View {
                         searchReveal: revealedResult?.row == entry.id ? revealedResult?.request : nil,
                         activitySearchTarget: revealedResult?.activity,
                         scrollToActivity: scrollToActivity)
+            if let prompt = entry.followUp {
+                Text(prompt.transcriptText).textSelection(.enabled)
+            }
             if let interruption = entry.interruption {
                 TurnInterruptionLabel(interruption: interruption)
             }
