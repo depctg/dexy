@@ -28,7 +28,7 @@ async function chat(page: Page, isMobile: boolean, kind: "request" | "assistant"
   ]
   const replies: object[] = []
   let complete!: (error?: string) => void
-  let publish!: (resolution?: string) => void
+  let publish!: (resolution?: string, state?: object) => void
   await page.routeWebSocket("**/ws", (ws) => {
     ws.onMessage((raw) => {
       const { op, id, view, key, answers } = JSON.parse(String(raw))
@@ -37,7 +37,7 @@ async function chat(page: Page, isMobile: boolean, kind: "request" | "assistant"
       if (op === "list") return reply({ items: [] })
       if (op === "open") {
         currentView = view
-        publish = (resolution) => {
+        publish = (resolution, state) => {
           const rows = ["one", "two"].map((id) => ({
             id,
             turn: "active",
@@ -73,6 +73,7 @@ async function chat(page: Page, isMobile: boolean, kind: "request" | "assistant"
                 connected: true,
                 features: [],
                 commands: [],
+                ...state,
               },
             }),
           )
@@ -80,7 +81,7 @@ async function chat(page: Page, isMobile: boolean, kind: "request" | "assistant"
         publish()
       }
       if (op === "respond" || op === "answer") {
-        replies.push({ op, key, answers, ...(op === "answer" && { view }) })
+        replies.push({ op, key, answers, view })
         complete = (error) => reply({}, error)
         return
       }
@@ -92,7 +93,7 @@ async function chat(page: Page, isMobile: boolean, kind: "request" | "assistant"
   return {
     replies,
     complete: (error?: string) => complete(error),
-    publish: (resolution: string) => publish(resolution),
+    publish: (resolution?: string, state?: object) => publish(resolution, state),
     get view() {
       return currentView
     },
@@ -103,7 +104,8 @@ test("answer inline questions beside folded actions and retry a rejected reply",
   page,
   isMobile,
 }) => {
-  const { replies, complete, publish } = await chat(page, isMobile, "request")
+  const session = await chat(page, isMobile, "request")
+  const { replies, complete, publish } = session
   await expect(page.getByText("Run 2 actions")).toBeVisible()
   await expect(page.getByText("Which clients?")).toBeVisible()
   await expect(page.getByText("Desktop and phone")).toBeVisible()
@@ -123,11 +125,17 @@ test("answer inline questions beside folded actions and retry a rejected reply",
   await expect(other).toBeChecked()
   await csv.check()
   await expect(other).not.toBeChecked()
+  await expect(custom).toHaveValue("")
   await other.check()
   await expect(custom).toHaveValue("JSON lines")
   await expect(both).toBeChecked()
 
-  const response = { op: "respond", key: "ask", answers: { scope: "Both", format: "JSON lines" } }
+  const response = {
+    op: "respond",
+    key: "ask",
+    view: session.view,
+    answers: { scope: "Both", format: "JSON lines" },
+  }
   await submit.click()
   await expect.poll(() => replies).toEqual([response])
   await expect(submit).toBeDisabled()
@@ -158,4 +166,23 @@ test("reply to assistant questions without replacing the composer draft", async 
   session.publish("Answer sent")
   await expect(page.getByText("Answer sent")).toBeVisible()
   await expect(composer).toHaveValue("Keep this draft")
+})
+
+test("assistant questions follow chat permissions during a turn", async ({ page, isMobile }) => {
+  const session = await chat(page, isMobile, "assistant")
+  const csv = page.getByRole("radio", { name: /CSV/ })
+  await csv.check()
+  const submit = page.getByRole("button", { name: "Submit" })
+  session.publish(undefined, { readOnly: true })
+  await expect(csv).toBeDisabled()
+  const running = { turn: "active", idle: false }
+  session.publish(undefined, running)
+  await expect(submit).toBeDisabled()
+  session.publish(undefined, { ...running, features: ["steer"] })
+  await expect(submit).toBeEnabled()
+  await submit.click()
+  await expect.poll(() => session.replies).toHaveLength(1)
+  session.complete()
+  session.publish("Closed")
+  await expect(submit).toHaveCount(0)
 })

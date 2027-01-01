@@ -36,6 +36,7 @@ import "katex/dist/katex.min.css"
 import hljs from "highlight.js/lib/common"
 import {
   messageText,
+  rowText,
   rowContaining,
   clock,
   duration,
@@ -164,20 +165,29 @@ function Disclosure({ label, children }: { label: ReactNode; children: ReactNode
   )
 }
 
-function Interaction({ m }: { m: Extract<Message, { kind: "approval" | "input" }> }) {
-  const { call, locked, error } = useContext(Actions)
+function Interaction({
+  m,
+  followUp = false,
+}: {
+  m: Extract<Message, { kind: "approval" | "input" }>
+  followUp?: boolean
+}) {
+  const { call, locked, view, canFollowUp } = useContext(Actions)
+  const unavailable = locked || (followUp && !canFollowUp)
+  const [failure, setFailure] = useState("")
   const [busy, setBusy] = useState(false)
   const respond = (data: object) => {
-    if (busy || locked || m.resolution) return
+    if (busy || unavailable || m.resolution) return
+    setFailure("")
     setBusy(true)
     // The reply acknowledgement can precede the resolved transcript row.
-    call("respond", { key: m.id, ...data }).catch((e) => {
+    call(followUp ? "answer" : "respond", { view, key: m.id, ...data }).catch((e) => {
       setBusy(false)
-      error(e.message)
+      setFailure(e.message)
     })
   }
   return (
-    <fieldset disabled={locked || busy || !!m.resolution}>
+    <fieldset disabled={unavailable || busy || !!m.resolution}>
       {m.kind === "approval" ? (
         <>
           <strong>{m.title}</strong>
@@ -200,9 +210,11 @@ function Interaction({ m }: { m: Extract<Message, { kind: "approval" | "input" }
       ) : m.resolution ? (
         m.questions.map((q) => <div key={q.id}>{q.question}</div>)
       ) : (
-        <QuestionForm questions={m.questions} respond={respond} />
+        <QuestionForm questions={m.questions} respond={respond} followUp={followUp} />
       )}
-      {m.resolution && <small>{m.resolution}</small>}
+      {m.resolution ? <small>{m.resolution}</small> : failure && (
+        <small className="error" role="alert">{failure}</small>
+      )}
     </fieldset>
   )
 }
@@ -574,15 +586,16 @@ function ReplyActions({ row, phone }: { row: Row; phone: boolean }) {
   const spokenText = () =>
     Array.from(tools.current!.parentElement!.querySelectorAll<HTMLElement>(":scope > .prose, :scope > .plain"))
       .map((block) => block.innerText)
+      .concat(row.prompt ? messageText(row.prompt) : [])
       .join("\n")
-  const copyReply = () => copy(messageText(row.message))
+  const copyReply = () => copy(rowText(row))
   return (
     <div ref={tools} className="reply-tools">
       <Icon icon={Copy} label="Copy reply" action={copyReply} />
       <ReadReply text={spokenText} />
       {phone && (
         <>
-          <Icon icon={Upload} label="Share reply" action={() => share(messageText(row.message))} />
+          <Icon icon={Upload} label="Share reply" action={() => share(rowText(row))} />
           <Popover className="reply-actions" label="Reply details" trigger={<Ellipsis size={18} />}>
             {(close) => (
               <div>
@@ -666,6 +679,7 @@ const Entry = memo(function Entry({
       ) : (
         <Block m={row.message} />
       )}
+      {row.prompt && <Interaction key={row.prompt.id} m={row.prompt} followUp />}
       {row.final && <ReplyActions row={row} phone={phone} />}
       {row.interruption && row.message.kind !== "interruption" && <small>{row.interruption}</small>}
       {((row.final && !phone) || (row.role === "user" && (!bubble || showTime))) && (

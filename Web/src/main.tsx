@@ -52,7 +52,7 @@ import { AgentHeader, Agents, agentEvents, useAgent } from "./Agents"
 import { Composer } from "./Composer"
 import { SessionDialog } from "./SessionSettings"
 import { accountLabel, Dialog, Icon, SettingDetails, SettingField } from "./ui"
-import { messageText, folder, type Row, type FileRef, type Thread } from "./types"
+import { canMessage, rowText, folder, type Row, type FileRef, type Thread } from "./types"
 import { useViewport } from "./viewport"
 import { useSwipe } from "./useSwipe"
 import "./style.css"
@@ -285,6 +285,10 @@ function App() {
     !session.archived &&
     !session.pending &&
     session.editRevision
+  // Unlike a blocking request, a question attached to a reply sends a chat message.
+  const view = usingChild || btw ? 0 : generation
+  const canFollowUp =
+    !!session && !session.archived && !session.pending && !creating && (!!btw || !edit) && canMessage(session)
   const actions = useMemo(
     () => ({
       call: usingChild ? child.call : call,
@@ -300,11 +304,15 @@ function App() {
       preview: (file: FileRef) =>
         setPreview((previous) => ({ file, owner: previewOwner, selection: (previous?.selection ?? 0) + 1 })),
       error: setError,
+      view,
+      canFollowUp,
       locked: !!agent || !connected || !session?.connected || session.readOnly,
     }),
     [
       call,
       child.call,
+      view,
+      canFollowUp,
       usingChild,
       revision,
       initialDraft,
@@ -455,7 +463,7 @@ function App() {
   function shareChat() {
     const text = displayed
       .filter((r) => r.role === "user" || r.final)
-      .map((r) => messageText(r.message))
+      .map((r) => rowText(r))
       .join("\n\n")
     return share(text, agent?.name || session?.title)
   }
@@ -807,7 +815,7 @@ function App() {
                 <Transcript
                   foldActions={foldActions}
                   actionSession={usingChild ? child.state : session}
-                  view={usingChild || btw ? 0 : generation}
+                  view={view}
                   phone={phone}
                   key={agent?.id || (btw ? "btw" : cut >= 0 ? "edit-" + generation : generation)}
                   rows={displayed}

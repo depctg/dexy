@@ -163,7 +163,8 @@ export function useTranscript(
   }, [])
 
   // Never strand a live request behind a stalled history page or bookmark.
-  const prompt = !!preview && rows.some((row) => needsResponse(row.message))
+  const prompt =
+    !!preview && rows.some((row) => (row.prompt && !row.prompt.resolution) || needsResponse(row.message))
   // Keep the preview inert until a live prepend bridges the gap or
   // automatic paging finishes, whichever comes first.
   const waitingForHistory = !!(

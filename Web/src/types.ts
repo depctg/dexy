@@ -54,7 +54,10 @@ export type Session = {
   goal?: { state: string; text: string }
   commands: { name: string; detail: string; argument: string }[]
 }
+export const canMessage = (s: Session) => s.idle || (!!s.turn && s.features.includes("steer"))
+
 export type Row = {
+  prompt?: Extract<Message, { kind: "input" }>
   editable?: boolean
   turn?: string
   actionStart?: number
@@ -186,6 +189,7 @@ export type Operation =
   | "effort"
   | "directory"
   | "profile"
+  | "answer"
   | "respond"
   | "stop"
 export type Call = <K extends Operation>(
@@ -221,6 +225,11 @@ export function rowContaining(rows: Row[], id: string) {
   )
 }
 
+export function rowText(row: Row, output?: (key: string) => string) {
+  const text = messageText(row.message, output)
+  return row.prompt ? [text, messageText(row.prompt)].filter(Boolean).join("\n") : text
+}
+
 export function messageText(m: Message, output?: (key: string) => string): string {
   switch (m.kind) {
     case "group":
@@ -246,7 +255,11 @@ export function messageText(m: Message, output?: (key: string) => string): strin
       return [m.title, m.command, m.text].join("\n")
     case "input":
       return m.questions
-        .map((q) => [q.header, q.question, ...q.options.map((o) => o.label + " " + o.detail)].join("\n"))
+        .map((q) =>
+          [q.header, q.question, ...q.options.map((o) => [o.label, o.detail].filter(Boolean).join(" "))]
+            .filter(Boolean)
+            .join("\n"),
+        )
         .join("\n")
     case "plan":
       return [m.title, m.text, ...m.steps.map((s) => s.title)].join("\n")

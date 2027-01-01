@@ -7,8 +7,10 @@ type Draft = { option?: string; text?: string }
 
 export function QuestionForm({
   questions,
+  followUp,
   respond,
 }: {
+  followUp: boolean
   questions: Questions
   respond: (data: { answers: Record<string, string> }) => void
 }) {
@@ -75,7 +77,7 @@ export function QuestionForm({
                 autoComplete="off"
                 placeholder="Your answer"
                 aria-label={"Your answer to " + q.question}
-                value={draft?.text ?? ""}
+                value={custom ? draft.text : ""}
                 onClick={() => write()}
                 onChange={(event) => write(event.target.value)}
               />
@@ -83,9 +85,12 @@ export function QuestionForm({
           </fieldset>
         )
       })}
-      <button className="solid" disabled={!ready}>
-        Submit
-      </button>
+      <div className="buttons">
+        {followUp && <small>Sends a chat reply</small>}
+        <button className="solid" disabled={!ready}>
+          Submit
+        </button>
+      </div>
     </form>
   )
 }

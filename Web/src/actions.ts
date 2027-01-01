@@ -7,6 +7,8 @@ export const Actions = createContext<{
   share: (text: string, title?: string) => Promise<void>
   preview: (file: FileRef) => void
   locked: boolean
+  view: number
+  canFollowUp: boolean
   edit?: (row: Row) => void
   error: (message: string) => void
 }>(null!)

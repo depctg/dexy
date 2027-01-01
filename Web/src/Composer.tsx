@@ -20,7 +20,7 @@ import {
   FileIcon,
   UsersRound,
 } from "lucide-react"
-import { folder, isRunningAgent, type Session } from "./types"
+import { canMessage, folder, isRunningAgent, type Session } from "./types"
 import { Dialog, Icon, Placeholder, Timer } from "./ui"
 import { Working, WorkingIcon } from "./ActivityProgress"
 import { Actions } from "./actions"
@@ -160,7 +160,7 @@ export function Composer({
     !s.pending &&
     (!edit || (!stale && s.idle && !s.turn && !s.readOnly && !s.loadingEarlier)) &&
     !busy &&
-    (stop ? s.canStop : hasDraft && (s.idle || (!!s.turn && s.features.includes("steer"))))
+    (stop ? s.canStop : hasDraft && canMessage(s))
   async function attach(files: File[]) {
     if (!files.length || busy || !s?.features.includes("attachments")) return
     if (attachments.length + files.length > 3) return error("Attach up to three files")

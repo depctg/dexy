@@ -9,7 +9,7 @@ import {
   useState,
 } from "react"
 import { Actions } from "./actions"
-import { messageText, type Row } from "./types"
+import { rowText, type Row } from "./types"
 
 // Output belongs to the mounted transcript, not to the cross-chat preview
 // cache. Commands and tools need only their summary until opened or searched.
@@ -37,7 +37,7 @@ export function useActionOutput(rows: Row[], query: string, restoring: boolean) 
     }
     const text = query.toLowerCase()
     const hits = text
-      ? rows.flatMap((r, i) => (messageText(r.message, output).toLowerCase().includes(text) ? [i] : []))
+      ? rows.flatMap((r, i) => (rowText(r, output).toLowerCase().includes(text) ? [i] : []))
       : []
     return { hits, missing, failed }
   }, [rows, query, values, batchSize])
