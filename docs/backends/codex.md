@@ -104,7 +104,8 @@ Codex can omit an unfinished assistant item from saved history after Stop. Dexy 
 | Plans, tools, hooks, and review | Labeled activity, plan checklists, and inline results |
 | Image viewing and generation | Image activity with a preview when bytes or a server path are available |
 | `item/commandExecution/requestApproval` and `item/fileChange/requestApproval` | Native approval controls for supported one-time decisions |
-| `item/tool/requestUserInput` | Native options and free-form input where the question allows it |
+| `item/tool/requestUserInput` | Suggested choices and free-form input where the question allows it |
+| `agentMessage.questions` | Roxy shows suggested choices and a custom reply alongside the assistant message |
 | Other known server requests | Informational notices for account, client tools, permissions, and MCP operations |
 | Transport, catalog, and raw response notifications | Background handling for metadata and duplicate envelopes |
 | Unknown method, unknown item type, or unsupported shape | An identifiable label and readable JSON |
@@ -150,6 +151,13 @@ In the CLI 0.180.0 schema, `account/read` returns a nullable ChatGPT email separ
 The workspace controls show the active permission profile, with the sandbox mode as a fallback, and the reported approval policy. The profile picker reads `permissionProfile/list` for the current working directory and respects each profile’s `allowed` flag. Changing the directory validates the path via `fs/getMetadata`. Dexy sends workspace changes and Plan mode through `thread/settings/update` and refreshes the displayed values from `thread/settings/updated`.
 
 The iOS app uses Textual for Markdown blocks, code, pipe tables, and LaTeX. Inline math accepts `$…$` and `\(…\)`. Display math accepts `$$…$$` and `\[…\]`. Dexy recognizes delimiters before Markdown processing to preserve TeX escapes, currency, and literal code. Math rendering preserves the plugin’s approved external links, file preview routing, and removal of remote image-loading attributes. [Textual documentation](https://github.com/gonzalezreal/textual)
+
+## Interactive replies
+
+Roxy handles two kinds of structured questions in the Codex CLI 0.180.0 experimental schema.
+
+* `item/tool/requestUserInput` is a server request. Reply on the original request ID with one string per question, for example `{"answers":{"variant":{"answers":["First"]}}}`. Roxy uses each question’s ID and sends the selected label verbatim. A question with no options or with `isOther` also accepts typed text. On a local app-server, the fixture model’s `request_user_input` with two choices reached Roxy with `isOther: true` and `isBlocking: false`. A custom answer reached the model through the tool response. A resolved request or an ended turn closes the controls.
+* An assistant item can carry `questions`, each with a `title` and optional string `options`. There is no request ID. Roxy sends a literal user message via `turn/steer` during a writable turn or `turn/start` when idle. For several questions it includes each title with the corresponding answer. A later question card or user message closes the preceding card. A bounded list of recent answered item IDs on the host covers the delay until the user message appears across windows. This path was checked using a schema-shaped item injected into a local app-server stream. The local CLI exposed plain asynchronous messages but did not offer `request_user_input_async`. Roxy leaves assistant prose without structured questions alone.
 
 Interactive replies preserve the server request ID’s integer or string type. Reject sends `decline`, and Cancel Request sends `cancel` when Codex offers cancellation instead. File approvals require a readable proposed patch from the associated item. Patch updates refresh pending approvals and invalidate taps on an older patch. Dexy opts into the experimental API for structured input and preserves unsupported requests for inspection.
 

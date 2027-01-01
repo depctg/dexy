@@ -563,7 +563,23 @@ struct CodexTranscript: SessionPlugin {
             }
             rendered = .detail(detail)
         }
-        return TranscriptEntry(id: itemID(received) ?? UUID().uuidString, message: rendered, role: role)
+        var entry = TranscriptEntry(id: itemID(received) ?? UUID().uuidString, message: rendered, role: role)
+        // Async agent questions have no server request ID. A reply is a normal user message.
+        if role == .assistant, let item, let id = itemID(received),
+           let questions = item["questions"] as? [[String: Any]], !questions.isEmpty {
+            var inputs: [InputQuestion] = []
+            for (index, question) in questions.enumerated() {
+                guard let title = question.string("title"), !title.isEmpty else { return entry }
+                var seen: Set<String> = []
+                let options = (question["options"] as? [String] ?? []).filter {
+                    !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && seen.insert($0).inserted
+                }
+                inputs.append(.init(id: String(index), header: "", question: title,
+                                    options: options.map { .init(label: $0, detail: "") }, allowsOther: true, isSecret: false))
+            }
+            entry.followUp = InputPrompt(id: id, questions: inputs)
+        }
+        return entry
     }
 
     private func lifecycleID(_ category: String, _ scope: [String]) -> String {

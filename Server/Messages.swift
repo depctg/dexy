@@ -147,6 +147,7 @@ extension TranscriptEntry {
             "final": endsTurn, "interruption": interruption?.title as Any,
             "time": timestamp?.timeIntervalSince1970 as Any, "duration": workDuration?.secondsValue as Any,
         ]
+        if let followUp { result["prompt"] = AppMessage.inputRequest(followUp).web }
         if editableParts != nil { result["editable"] = true }
         if let turnID { result["turn"] = turnID }
         if let actionStart { result["actionStart"] = actionStart.timeIntervalSince1970 }
@@ -237,13 +238,24 @@ extension AppMessage {
 }
 
 extension LiveSession {
-    func webEntries(fold: Bool) -> [TranscriptEntry] {
+    func webEntries(fold: Bool, answered: String?) -> [TranscriptEntry] {
         var visible = entries.filter { !$0.isSetupNotice }
-        if fold { return TranscriptEntry.foldingActivities(in: visible) }
-        // Completion is a folding hint, not part of the wire row. Inferring
-        // completion at the next turn can otherwise resend thousands of rows.
-        for index in visible.indices { visible[index].completedTurnID = nil }
-        return visible
+        var superseded = false
+        for index in visible.indices.reversed() {
+            if let prompt = visible[index].followUp {
+                if prompt.id == answered {
+                    visible[index].followUp?.resolution = "Answer sent"
+                } else if superseded {
+                    visible[index].followUp?.resolution = "Closed"
+                }
+                superseded = true
+            } else if visible[index].role == .user {
+                superseded = true
+            }
+            // Completion is a folding hint. Keep question cards outside folded activities.
+            if !fold || visible[index].followUp != nil { visible[index].completedTurnID = nil }
+        }
+        return fold ? TranscriptEntry.foldingActivities(in: visible) : visible
     }
 
     func web(forkSource: UUID) -> Object {

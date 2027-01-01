@@ -198,7 +198,7 @@ final class LiveSession {
 
     private var canAppend: Bool {
         connected && allowsWrites && !finishingSubmission && activeTurnID != nil && commandTurnID == nil &&
-        capabilities.contains(.turnSteering) && draftCommand == nil
+        capabilities.contains(.turnSteering)
     }
 
     private var isIdle: Bool {
@@ -566,7 +566,7 @@ final class LiveSession {
     }
 
     func send(literal: Bool = false) async {
-        guard let backend, let thread, canSubmit(literal: literal) else { return }
+        guard canSubmit(literal: literal) else { return }
         if !literal, let command = draftCommand {
             await run(command)
             return
@@ -577,6 +577,30 @@ final class LiveSession {
         if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { input.append(.text(text)) }
         input.append(contentsOf: attachments.map { .image(data: $0.jpeg, mimeType: "image/jpeg") })
         input.append(contentsOf: files.map { .file(name: $0.name, data: $0.data) })
+        guard await submit(input) else { return }
+        if draft == text { draft = "" }
+        let sent = Set(attachments.map(\.id))
+        images.removeAll { sent.contains($0.id) }
+        files.removeAll()
+    }
+
+    func answerFollowUp(id: String, answers: [String: String]) async -> Bool {
+        // Validate against the current transcript, even during the display coalescing interval.
+        guard isIdle || canAppend,
+              let prompt = transcript.entries.last(where: { $0.role == .user || $0.followUp != nil })?.followUp,
+              prompt.id == id, answers.count == prompt.questions.count else { return false }
+        var lines: [String] = []
+        for question in prompt.questions {
+            guard let text = answers[question.id], !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                return false
+            }
+            lines.append(prompt.questions.count == 1 ? text : "\(question.question) \(text)")
+        }
+        return await submit([.text(lines.joined(separator: "\n"))])
+    }
+
+    private func submit(_ input: [BackendInput]) async -> Bool {
+        guard let backend, let thread else { return false }
         let id = generation
         let activeTurn = transcript.activeTurnID
         let options = pendingOptions
@@ -595,14 +619,10 @@ final class LiveSession {
                 try await backend.steer(input, sessionID: thread.id, turnID: activeTurn)
             } else {
                 let turn = try await backend.send(input, to: thread.id, options: options ?? .init())
-                guard isCurrent(id) else { return }
+                guard isCurrent(id) else { return false }
                 submitted(turn, options: options, settingsRevision: settingsRevision)
             }
-            guard isCurrent(id) else { return }
-            if draft == text { draft = "" }
-            let sent = Set(attachments.map(\.id))
-            images.removeAll { sent.contains($0.id) }
-            files.removeAll()
+            return isCurrent(id)
         } catch let error as BackendConnectionError where activeTurn != nil {
             if isCurrent(id), case .rejected = error {
                 notice = "This turn couldn’t accept the follow-up. Your draft is still here."
@@ -613,6 +633,7 @@ final class LiveSession {
         } catch {
             if isCurrent(id) { report(error) }
         }
+        return false
     }
 
     func run(_ command: BackendSlashCommand) async {
@@ -685,15 +706,16 @@ final class LiveSession {
         }
     }
 
-    func respond(to action: SessionReply) async {
+    @discardableResult
+    func respond(to action: SessionReply) async -> Bool {
         guard connected, !readOnly, supports(action), let backend, let reply = transcript.reply(for: action),
-              sendingReplies.insert(action.id).inserted else { return }
+              sendingReplies.insert(action.id).inserted else { return false }
         let id = generation
         defer { if generation == id { sendingReplies.remove(action.id) } }
         notice = nil
         do {
             try await backend.respond(to: reply)
-            guard isCurrent(id) else { return }
+            guard isCurrent(id) else { return false }
             let status: String
             switch action {
             case .approval(_, .approve, _): status = "Approval sent"
@@ -702,8 +724,10 @@ final class LiveSession {
             case .input: status = "Answer sent"
             }
             transcript.resolve(action.id, status: status)
+            return true
         } catch {
             if isCurrent(id) { report(error) }
+            return false
         }
     }
 

@@ -4,6 +4,7 @@ import Crypto
 
 enum WebError: String, LocalizedError {
     case invalid = "Invalid request."
+    case replyFailed = "Couldn’t send your response. Check that the request is still open."
     case changedSettings = "Couldn’t start a new chat with the same workspace, permissions and model settings."
     case changedWorkspace = "Couldn’t open BTW with the same workspace and permissions."
     case disconnected = "Reconnect to the session first."
@@ -47,6 +48,20 @@ final class AssignedBackend: SessionEnvironment {
 
     // Serialize submissions across browser windows during the two-step edit.
     var submitting: Set<String> = []
+
+    // Bridge the gap between a successful follow-up and its user message appearing
+    // on every open connection. History takes over when that message arrives.
+    private var answered: [(thread: String, key: String)] = []
+
+    func lastAnswer(in thread: String) -> String? {
+        answered.last(where: { $0.thread == thread })?.key
+    }
+
+    func rememberAnswer(_ key: String, in thread: String) {
+        answered.removeAll { $0.thread == thread }
+        answered.append((thread, key))
+        if answered.count > 128 { answered.removeFirst() }
+    }
 
     func register(_ session: LiveSession, for view: UUID) { sessions[view] = session }
     func unregister(_ view: UUID) { sessions[view] = nil }

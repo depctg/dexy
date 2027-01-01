@@ -208,7 +208,7 @@ final class WebClient {
         publication &+= 1
         let current = publication
         var (state, visible) = withObservationTracking {
-            (live.web(forkSource: token), live.webEntries(fold: fold))
+            (live.web(forkSource: token), live.webEntries(fold: fold, answered: live.sessionID.flatMap(store.lastAnswer)))
         } onChange: { [weak self] in
             Task { @MainActor in
                 // An explicit publication before a history acknowledgement
@@ -525,13 +525,23 @@ final class WebClient {
             return ["items": profiles.map { ["id": $0.id, "description": $0.description as Any, "allowed": $0.allowed] as Object }]
         case "directory", "profile":
             try await live.updateWorkspace(action.op == "directory" ? .workingDirectory(value) : .permissionProfile(value))
+        case "answer":
+            guard action.view == view, let thread = live.sessionID, let key = action.key, let answers = action.answers,
+                  store.lastAnswer(in: thread) != key, store.submitting.insert(thread).inserted else { throw WebError.stale }
+            defer { store.submitting.remove(thread) }
+            guard await live.answerFollowUp(id: key, answers: answers) else { throw WebError.replyFailed }
+            store.rememberAnswer(key, in: thread)
+            publish(generation)
         case "respond":
+            if let requested = action.view, requested != view { throw WebError.stale }
             guard let key = action.key else { throw WebError.invalid }
+            let reply: SessionReply
             if let answers = action.answers {
-                await live.respond(to: .input(id: key, answers: answers))
+                reply = .input(id: key, answers: answers)
             } else if let choice = action.choice.flatMap(ApprovalChoice.init(rawValue:)) {
-                await live.respond(to: .approval(id: key, choice: choice, revision: action.revision))
+                reply = .approval(id: key, choice: choice, revision: action.revision)
             } else { throw WebError.invalid }
+            guard await live.respond(to: reply) else { throw WebError.replyFailed }
         case "preview":
             guard let url = URL(string: value),
                   let preview = CodexPreviews.reference(for: url, workingDirectory: live.displayStatus.workingDirectory)
