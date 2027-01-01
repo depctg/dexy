@@ -1,9 +1,8 @@
-import { expect, test } from "@playwright/test"
+import { expect, test, type Page } from "@playwright/test"
 
-test("answer inline questions beside folded actions and retry a rejected reply", async ({
-  page,
-  isMobile,
-}) => {
+async function chat(page: Page, isMobile: boolean, kind: "request" | "assistant") {
+  const blocking = kind === "request"
+  let currentView: number
   if (isMobile)
     await page.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true }))
   const questions = [
@@ -37,13 +36,27 @@ test("answer inline questions beside folded actions and retry a rejected reply",
       if (op === "targets") return reply({ items: [{ id: "work", name: "Work" }] })
       if (op === "list") return reply({ items: [] })
       if (op === "open") {
+        currentView = view
         publish = (resolution) => {
           const rows = ["one", "two"].map((id) => ({
             id,
             turn: "active",
             message: { kind: "lazyAction", count: 1 },
           }))
-          const input = { kind: "input", id: "ask", questions, resolution }
+          const row = blocking
+            ? { id: "prompt", turn: "active", message: { kind: "input", id: "ask", questions, resolution } }
+            : {
+                id: "reply",
+                role: "assistant",
+                final: true,
+                message: { kind: "markdown", text: "Ready for export." },
+                prompt: {
+                  kind: "input",
+                  id: "reply",
+                  questions: [{ ...questions[1], id: "0", header: "" }],
+                  resolution,
+                },
+              }
           ws.send(
             JSON.stringify({
               event: "state",
@@ -51,11 +64,12 @@ test("answer inline questions beside folded actions and retry a rejected reply",
               reset: true,
               at: 0,
               remove: 0,
-              rows: [...rows, { id: "prompt", turn: "active", message: input }],
+              rows: blocking ? [...rows, row] : [row],
               state: {
                 id: "chat",
                 title: "Chat",
-                turn: "active",
+                turn: blocking ? "active" : undefined,
+                idle: !blocking,
                 connected: true,
                 features: [],
                 commands: [],
@@ -65,8 +79,8 @@ test("answer inline questions beside folded actions and retry a rejected reply",
         }
         publish()
       }
-      if (op === "respond") {
-        replies.push({ key, answers })
+      if (op === "respond" || op === "answer") {
+        replies.push({ op, key, answers, ...(op === "answer" && { view }) })
         complete = (error) => reply({}, error)
         return
       }
@@ -75,6 +89,21 @@ test("answer inline questions beside folded actions and retry a rejected reply",
   })
 
   await page.goto("/")
+  return {
+    replies,
+    complete: (error?: string) => complete(error),
+    publish: (resolution: string) => publish(resolution),
+    get view() {
+      return currentView
+    },
+  }
+}
+
+test("answer inline questions beside folded actions and retry a rejected reply", async ({
+  page,
+  isMobile,
+}) => {
+  const { replies, complete, publish } = await chat(page, isMobile, "request")
   await expect(page.getByText("Run 2 actions")).toBeVisible()
   await expect(page.getByText("Which clients?")).toBeVisible()
   await expect(page.getByText("Desktop and phone")).toBeVisible()
@@ -98,7 +127,7 @@ test("answer inline questions beside folded actions and retry a rejected reply",
   await expect(custom).toHaveValue("JSON lines")
   await expect(both).toBeChecked()
 
-  const response = { key: "ask", answers: { scope: "Both", format: "JSON lines" } }
+  const response = { op: "respond", key: "ask", answers: { scope: "Both", format: "JSON lines" } }
   await submit.click()
   await expect.poll(() => replies).toEqual([response])
   await expect(submit).toBeDisabled()
@@ -113,4 +142,20 @@ test("answer inline questions beside folded actions and retry a rejected reply",
   await expect(page.getByText("Answered")).toBeVisible()
   await expect(submit).toHaveCount(0)
   await expect(custom).toHaveCount(0)
+})
+
+test("reply to assistant questions without replacing the composer draft", async ({ page, isMobile }) => {
+  const session = await chat(page, isMobile, "assistant")
+  await expect(page.getByText("Ready for export.")).toBeVisible()
+  const composer = page.getByLabel("Message", { exact: true })
+  await composer.fill("Keep this draft")
+  await page.getByRole("radio", { name: /CSV/ }).check()
+  await page.getByRole("button", { name: "Submit" }).click()
+  await expect
+    .poll(() => session.replies)
+    .toEqual([{ op: "answer", key: "reply", view: session.view, answers: { "0": "CSV" } }])
+  session.complete()
+  session.publish("Answer sent")
+  await expect(page.getByText("Answer sent")).toBeVisible()
+  await expect(composer).toHaveValue("Keep this draft")
 })
