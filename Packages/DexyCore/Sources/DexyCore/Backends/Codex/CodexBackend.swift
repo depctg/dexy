@@ -37,27 +37,31 @@ public struct CodexBackend: AgentBackend {
     func readHistoryPage<Value: Sendable>(
         _ read: @Sendable (CodexConnection) async throws -> Value
     ) async throws -> Value {
-        var retried = false
+        // A gateway can drop the reader during its handshake or mid-page.
+        // Both failures share one retry budget. Never replay a live operation.
+        var delays = [Duration.milliseconds(250), .seconds(1)].makeIterator()
         while true {
             try Task.checkCancellation()
-            let reader = try await connection.historyReader(make: {
-                CodexConnection(transport: try makeTransport(), receivesEvents: false)
-            }, initialize: { [clientVersion] socket in
-                _ = try await Self.initialize(socket, clientVersion: clientVersion)
-            })
+            var reader: CodexConnection?
             do {
+                let socket = try await connection.historyReader(make: {
+                    CodexConnection(transport: try makeTransport(), receivesEvents: false)
+                }, initialize: { [clientVersion] socket in
+                    _ = try await Self.initialize(socket, clientVersion: clientVersion)
+                })
+                reader = socket
                 try Task.checkCancellation()
-                return try await read(reader)
+                return try await read(socket)
             } catch let error as BackendConnectionError {
+                // Failed handshakes are already discarded by historyReader.
                 switch error {
-                case .closed, .network, .eventBufferFull:
-                    // A disconnected or saturated reader cannot be reused.
-                    // Retry only this idempotent read on a fresh connection.
-                    await connection.discardHistoryReader(reader)
-                    guard !retried else { throw error }
-                    retried = true
-                case .frameTooLarge, .timeout:
-                    await connection.discardHistoryReader(reader)
+                case .closed, .network(nil), .network(.networkConnectionLost), .network(.cannotConnectToHost),
+                     .eventBufferFull:
+                    if let reader { await connection.discardHistoryReader(reader) }
+                    guard let delay = delays.next() else { throw error }
+                    try await Task.sleep(for: delay)
+                case .frameTooLarge, .timeout, .network:
+                    if let reader { await connection.discardHistoryReader(reader) }
                     throw error
                 default:
                     throw error

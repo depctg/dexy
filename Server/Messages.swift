@@ -257,6 +257,7 @@ extension LiveSession {
             "id": sessionID as Any, "title": title, "target": target.id.uuidString, "archived": archived,
             "connected": connected, "connecting": connecting, "readOnly": readOnly, "earlier": hasEarlierHistory,
             "deleted": deleted, "loadingRecent": loadingRecent, "loadingEarlier": loadingEarlier, "refreshFailed": savedRefreshFailed,
+            "historyUnavailable": historyUnavailable,
             "issue": openIssue.map { $0.title + ". " + $0.detail } as Any, "notice": notice as Any,
             "agents": agents, "turn": activeTurnID as Any, "start": workingSince?.timeIntervalSince1970 as Any,
             "pending": finishingSubmission || updatingWorkspace, "canStop": canStop, "idle": canChangeWorkspace,

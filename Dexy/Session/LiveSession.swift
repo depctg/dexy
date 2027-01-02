@@ -49,6 +49,7 @@ final class LiveSession {
     private var receivedTurnState = false
     private var savedHistoryOnly = false
     private var observesExternalWriter = false
+    private(set) var historyUnavailable = false
     private(set) var savedRefreshFailed = false
     private(set) var nextCursor: String?
     private var earlierBuffer: [BackendMessage] = []
@@ -381,6 +382,7 @@ final class LiveSession {
         loadingEarlier = false
         loadingRecent = false
         notice = nil
+        historyUnavailable = false
         savedRefreshFailed = false
         savedFinishedTurns.removeAll()
         openingIssue = nil
@@ -806,8 +808,13 @@ final class LiveSession {
                     }
                 } catch {
                     guard isCurrent(id) else { return }
+                    historyUnavailable = true
                     if savedHistoryOnly {
                         savedRefreshFailed = true
+                        recordProtocolError(error)
+                    } else if !readOnly, case BackendConnectionError.network = error {
+                        openingIssue = .init(title: "Couldn’t load saved messages",
+                                             detail: "Live chat is connected. Retry to load history.")
                         recordProtocolError(error)
                     } else {
                         reportOpenIssue("Couldn’t load saved messages", error: error)
@@ -954,7 +961,10 @@ final class LiveSession {
                 ? refreshExternalTurns(backend, session: session, generation: id, previous: previousTurns) : nil
             do {
                 snapshot = try await refreshSavedHistory(backend, session: session, generation: id, previous: snapshot)
-                if isCurrent(id) { savedRefreshFailed = false }
+                if isCurrent(id) {
+                    historyUnavailable = false
+                    savedRefreshFailed = false
+                }
             } catch {
                 guard isCurrent(id) else { return }
                 savedRefreshFailed = true
