@@ -226,7 +226,9 @@ extension CodexBackend {
             let requestedSize = pageSize
             do {
                 return try await readHistoryPage { connection in
-                    try await self.readHistory(for: session, cursor: cursor, limit: requestedSize,
+                    // Keep replies small when the live event stream shares this socket.
+                    let limit = connection === self.connection ? min(requestedSize, session.historyFormat == "legacy" ? 1 : 8) : requestedSize
+                    return try await self.readHistory(for: session, cursor: cursor, limit: limit,
                                                deferringOutputIn: turnID, deferToolOutput: deferToolOutput, connection: connection)
                 }
             } catch BackendConnectionError.frameTooLarge where pageSize > 1 {
@@ -291,6 +293,16 @@ extension CodexBackend {
             let itemIds: [String]
         }
         return try await readHistoryPage { connection in
+            // An expansion can include dozens of outputs. Bound each live reply.
+            if connection === self.connection, itemIDs.count > 1 {
+                var outputs: [String: String] = [:]
+                for id in itemIDs {
+                    try Task.checkCancellation()
+                    let result = try await self.actionOutputs(sessionID: sessionID, turnID: turnID, itemIDs: [id])
+                    outputs[id] = result[id]
+                }
+                return outputs
+            }
             let frame = try await connection.requestFrame(
                 "thread/items/read", params: Params(threadId: sessionID, turnId: turnID, itemIds: itemIDs)
             )

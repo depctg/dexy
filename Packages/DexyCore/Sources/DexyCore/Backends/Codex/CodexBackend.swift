@@ -39,7 +39,7 @@ public struct CodexBackend: AgentBackend {
     ) async throws -> Value {
         // A gateway can drop the reader during its handshake or mid-page.
         // Both failures share one retry budget. Never replay a live operation.
-        var delays = [Duration.milliseconds(250), .seconds(1)].makeIterator()
+        var retries = 0
         while true {
             try Task.checkCancellation()
             var reader: CodexConnection?
@@ -53,13 +53,20 @@ public struct CodexBackend: AgentBackend {
                 try Task.checkCancellation()
                 return try await read(socket)
             } catch let error as BackendConnectionError {
+                guard reader !== connection else { throw error }
                 // Failed handshakes are already discarded by historyReader.
                 switch error {
                 case .closed, .network(nil), .network(.networkConnectionLost), .network(.cannotConnectToHost),
                      .eventBufferFull:
                     if let reader { await connection.discardHistoryReader(reader) }
-                    guard let delay = delays.next() else { throw error }
-                    try await Task.sleep(for: delay)
+                    if reader == nil, retries > 0 {
+                        try await connection.deferHistoryReader()
+                        try Task.checkCancellation()
+                        return try await read(connection)
+                    }
+                    guard retries < 2 else { throw error }
+                    retries += 1
+                    try await Task.sleep(for: retries == 1 ? .milliseconds(250) : .seconds(1))
                 case .frameTooLarge, .timeout, .network:
                     if let reader { await connection.discardHistoryReader(reader) }
                     throw error

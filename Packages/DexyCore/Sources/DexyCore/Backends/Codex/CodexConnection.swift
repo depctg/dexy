@@ -11,6 +11,7 @@ actor CodexConnection {
     private var pending: [BackendRequestID: PendingRequest] = [:]
     private var readers: [UUID: CodexConnection] = [:]
     private var history: (socket: CodexConnection, ready: Task<Void, Error>)?
+    private var readerRetryAfter: ContinuousClock.Instant?
     private var failure: BackendConnectionError?
 
     init(transport: any BackendTransport, receivesEvents: Bool = true) {
@@ -108,6 +109,7 @@ actor CodexConnection {
     ) async throws -> CodexConnection {
         if let failure { throw failure }
         if history == nil {
+            if let readerRetryAfter, .now < readerRetryAfter { return self }
             let socket = try make()
             history = (socket, Task { try await initialize(socket) })
         }
@@ -120,6 +122,13 @@ actor CodexConnection {
             await discardHistoryReader(history.socket)
             throw error
         }
+    }
+
+    // A gateway may have no free connection slots even though this session
+    // works. Share its request router for reads until a new reader is worth trying.
+    func deferHistoryReader() throws {
+        if let failure { throw failure }
+        readerRetryAfter = .now + .seconds(30)
     }
 
     func discardHistoryReader(_ socket: CodexConnection) async {
