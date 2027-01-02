@@ -46,6 +46,8 @@ Server entries also accept `accessClientID`, `accessClientSecret` and a `proxy` 
 
 ## Linux Docker
 
+Use Docker with BuildKit. SwiftPM and npm reuse downloaded dependencies on the builder. The Swift build caches Vapor and DexyCore separately, so a server edit rebuilds only the web host. The browser bundle builds independently.
+
 ```sh
 docker build --build-arg DEXY_DEFAULT_MODEL=gpt-6.3-astra --build-arg DEXY_DEFAULT_EFFORT=medium -t dexy-web .
 docker run --rm -p 127.0.0.1:8080:8080 \
@@ -62,7 +64,7 @@ docker run --rm --network host --entrypoint dexy-web \
   serve --hostname 127.0.0.1 --port 8080
 ```
 
-The image contains the Swift wrapper and built UI. Run the Codex app-server separately.
+The runtime image starts from scratch and contains the stripped Swift host, its linked libraries, trust roots, time zone data and built UI. It has no shell or package manager. Use `docker logs` and check the HTTP and WebSocket endpoints from outside the container. Run the Codex app-server separately.
 
 ### Compose with local Codex servers
 
