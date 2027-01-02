@@ -14,6 +14,10 @@ import { rowContaining, type Row, type Session, type Update } from "./types"
 
 type StatePacket = Extract<Update, { event: "state" }>
 
+function canPreview(session: Session | undefined, rows: Row[]) {
+  return session?.historyUnavailable ? !rows.length : !session?.connected && !session?.issue
+}
+
 // Keep cached presentation independent of the live row indices used by the
 // host. A partial preview or an edit must never become the next splice base.
 export function useTranscript(
@@ -96,21 +100,22 @@ export function useTranscript(
           live.current = updated
           setRows(updated)
         }
+        if (next.historyUnavailable && live.current.length) setPreview(undefined)
       },
     }
   }, [])
 
   // A cold read can race a session switch, a revert or the live handshake.
   const hasPreview = !!preview?.rows.length
+  const allowPreview = canPreview(session, rows)
   useEffect(() => {
-    if (!key || hasPreview || session?.connected || session?.issue) return
+    if (!key || hasPreview || !allowPreview) return
     let cancelled = false
     storedReading(key).then((snapshot) => {
       if (
         !cancelled &&
         revision.current === epoch &&
-        !latest.current?.connected &&
-        !latest.current?.issue &&
+        canPreview(latest.current, live.current) &&
         snapshot?.rows.length
       )
         setPreview(snapshot)
@@ -118,17 +123,20 @@ export function useTranscript(
     return () => {
       cancelled = true
     }
-  }, [key, epoch, hasPreview, session?.connected, session?.issue])
+  }, [key, epoch, hasPreview, allowPreview])
 
   const shown = preview?.rows.length ? preview.rows : rows
+  // If the history reader failed, live deltas still render but cannot
+  // replace a complete snapshot or clear a bookmark outside the live tail.
+  const partial = session?.historyUnavailable && !preview
   const reading = useMemo(
     () =>
-      key
+      key && !partial
         ? readingFor(key, shown, session, !!preview, () => {
-            if (latest.current?.connected) setPreview(undefined)
+            if (latest.current?.connected && !latest.current.historyUnavailable) setPreview(undefined)
           })
         : undefined,
-    [key, shown, preview, session?.earlier, session?.loadingRecent, session?.turn, session?.turnContext],
+    [key, shown, preview, partial, session?.earlier, session?.loadingRecent, session?.turn, session?.turnContext],
   )
   useLayoutEffect(() => {
     active.current = session?.connected ? reading : undefined
@@ -169,8 +177,9 @@ export function useTranscript(
   // automatic paging finishes, whichever comes first.
   const waitingForHistory = !!(
     preview &&
-    session?.loadingRecent &&
-    (preview.first || (session.earlier && hasHistoryGap(preview.rows, rows, session.turn)))
+    (session?.historyUnavailable ||
+      (session?.loadingRecent &&
+        (preview.first || (session.earlier && hasHistoryGap(preview.rows, rows, session.turn)))))
   )
 
   // One background page at a time after the host's automatic prepends.

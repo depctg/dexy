@@ -223,3 +223,65 @@ test("cached messages stay in place as history and composer controls arrive", as
     }
   }
 })
+
+test("a live tail without saved history leaves the last complete preview intact", async ({
+  page,
+  isMobile,
+}) => {
+  if (isMobile)
+    await page.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true }))
+  let failed = false
+  let stream!: () => void
+  await page.routeWebSocket("**/ws", (ws) => {
+    ws.onMessage((raw) => {
+      const { id, op, view, thread } = JSON.parse(String(raw))
+      const reply = (result = {}) => ws.send(JSON.stringify({ id, result }))
+      if (op === "targets") return reply({ items: [{ id: "s", name: "Server" }] })
+      if (op === "list") return reply({ items: [{ id: "t", title: "Saved", time: 1, status: "idle" }] })
+      if (op === "open" && thread) {
+        const publish = (reset: boolean, text?: string) =>
+          ws.send(
+            JSON.stringify({
+              event: "state",
+              view,
+              reset,
+              at: 0,
+              remove: 0,
+              state: {
+                id: thread,
+                title: "Saved",
+                features: [],
+                commands: [],
+                connected: true,
+                historyUnavailable: failed,
+                issue: failed ? "History unavailable" : undefined,
+              },
+              rows: text ? [{ id: text, role: "assistant", message: { kind: "markdown", text } }] : [],
+            }),
+          )
+        publish(true, failed ? undefined : "Full history")
+        stream = () => publish(false, "Live only")
+      }
+      reply()
+    })
+  })
+  const open = async (chat: boolean) => {
+    if (isMobile) await page.getByRole("button", { name: "Open sidebar" }).click()
+    if (chat) await page.locator("nav .thread button").first().click()
+    else await page.getByRole("button", { name: "New chat", exact: true }).click()
+  }
+  await page.goto("/")
+  await open(true)
+  await expect(page.locator(".transcript:not([inert])")).toContainText("Full history")
+  await open(false)
+  failed = true
+  await open(true)
+  await expect(page.locator("footer")).toContainText("History unavailable")
+  await expect(page.locator(".transcript[inert]")).toContainText("Full history")
+  stream()
+  await expect(page.locator(".transcript:not([inert])")).toContainText("Live only")
+  await open(false)
+  await page.reload()
+  await open(true)
+  await expect(page.locator(".transcript[inert]")).toContainText("Full history")
+})

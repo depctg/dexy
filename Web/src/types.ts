@@ -28,6 +28,7 @@ export type Session = {
   earlier: boolean
   loadingEarlier: boolean
   loadingRecent?: boolean
+  historyUnavailable?: boolean
   refreshFailed: boolean
   issue?: string
   notice?: string
