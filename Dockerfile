@@ -14,7 +14,8 @@ RUN mkdir -p Server Dexy/Session Dexy/SessionPlugins && \
 COPY Packages/DexyCore/Sources Packages/DexyCore/Sources
 RUN swift build --target DexyCore -c release -debug-info-format none -j 3 --disable-automatic-resolution && \
     rm Server/main.swift
-COPY Dexy Dexy
+COPY Dexy/Session Dexy/Session
+COPY Dexy/SessionPlugins Dexy/SessionPlugins
 COPY Server Server
 RUN swift build -c release -debug-info-format none -j 3 --disable-automatic-resolution && \
     strip --strip-unneeded .build/release/DexyWeb && \
@@ -41,7 +42,9 @@ FROM node:24-slim AS ui
 WORKDIR /src
 COPY Web/package*.json ./
 RUN --mount=type=cache,id=roxy-npm,target=/root/.npm npm ci --no-audit --no-fund
-COPY Web .
+COPY Web/tsconfig.json Web/vite.config.ts Web/index.html ./
+COPY Web/src src
+COPY Web/public public
 RUN npm run build
 
 FROM scratch
